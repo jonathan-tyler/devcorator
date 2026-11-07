@@ -1,0 +1,33 @@
+{
+  "name": "devcorator",
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": ".",
+    "target": "development",
+    "args": {
+      "USER_UID": "${localEnv:DEV_UID}",
+      "USER_GID": "${localEnv:DEV_GID}"
+    },
+    "options": ["--memory=4g", "--jobs=1"]
+  },
+  "containerUser": "nonroot",
+  "remoteUser": "nonroot",
+  "updateRemoteUserUID": false,
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "mounts": [
+    "source=${localEnv:DEV_PODMAN_SOCKET},target=/run/podman/podman.sock,type=bind,readonly"
+  ],
+  "containerEnv": {
+    "CONTAINER_HOST": "unix:///run/podman/podman.sock"
+  },
+  "runArgs": [
+    "--userns=keep-id",
+    "--security-opt=no-new-privileges",
+    "--security-opt=label=disable",
+    "--cpus=2",
+    "--memory=4g",
+    "--pids-limit=512"
+  ],
+  "postStartCommand": "/usr/local/bin/dev-environment-check"
+}

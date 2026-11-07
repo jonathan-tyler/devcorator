@@ -1,0 +1,4 @@
+*
+!Containerfile
+!dev-podman.sh
+!check-ready.sh

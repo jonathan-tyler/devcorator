@@ -1,0 +1,32 @@
+# Source: Hummingbird go 1.27.3-builder, stream 1.27, linux/amd64 child manifest.
+FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6 AS development
+ENV HOME=/home/nonroot \
+    GOPATH=/home/nonroot/go \
+    GOTOOLCHAIN=local \
+    GOTELEMETRY=off \
+    GOMAXPROCS=2 \
+    GOFLAGS=-p=2 \
+    PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/usr/sbin:/bin:/sbin
+USER 0
+ARG USER_UID=1000
+ARG USER_GID=1000
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+      ca-certificates git nodejs24 nodejs24-npm podman-remote jq findutils tar gzip && \
+    dnf clean all && \
+    groupadd --gid "${USER_GID}" nonroot && \
+    useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
+      --home-dir /home/nonroot --shell /bin/bash nonroot
+
+RUN npm install --global --ignore-scripts --no-audit --no-fund @devcontainers/cli@0.90.0 && \
+    npm cache clean --force && \
+    GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 && \
+    go clean -modcache -cache && \
+    chown -R nonroot:nonroot /home/nonroot
+
+COPY dev-podman.sh /usr/local/bin/dev-podman
+COPY check-ready.sh /usr/local/bin/dev-environment-check
+RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check
+USER nonroot
+WORKDIR /home/nonroot
+CMD ["sleep", "infinity"]

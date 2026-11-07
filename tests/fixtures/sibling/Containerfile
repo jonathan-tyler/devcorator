@@ -1,0 +1,12 @@
+# Source: Hummingbird go 1.27.3-builder, linux/amd64; same verified base as the outer image.
+FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6 AS development
+USER 0
+ARG USER_UID
+ARG USER_GID
+ARG FIXTURE_ID
+LABEL devcorator.fixture="${FIXTURE_ID}"
+RUN groupadd --gid "${USER_GID}" nonroot && \
+    useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home nonroot
+ENV HOME=/home/nonroot
+USER nonroot
+RUN printf 'sibling-image-built\n' > /tmp/sibling-build-marker
