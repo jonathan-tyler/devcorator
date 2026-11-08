@@ -79,3 +79,26 @@ func TestProfileInputsAndMissingFacilities(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableProfileIsRejectedBeforeFacilities(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "devcorator")
+
+	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, output)
+	}
+
+	profile, workspace := t.TempDir(), t.TempDir()
+	path := filepath.Join(profile, "devcontainer.json")
+
+	if err := os.WriteFile(path, []byte(`{"features":{}}`), 0000); err != nil {
+		t.Fatal(err)
+	}
+
+	command := exec.Command(binary, "up", "--workspace-folder", workspace, "--profile", profile)
+	command.Env = []string{"PATH=/nonexistent", "HOME=" + t.TempDir()}
+	output, err := command.CombinedOutput()
+
+	if err == nil || !strings.Contains(string(output), "read "+path) || !strings.Contains(string(output), "permission denied") {
+		t.Fatalf("expected actionable unreadable input rejection: %v\n%s", err, output)
+	}
+}

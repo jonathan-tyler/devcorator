@@ -100,6 +100,14 @@ printf 'Profile subject initial=absent workspace=%s config=.devcontainer/devcont
 sources=("$run/project/.devcontainer/"* "$run/profile/devcontainer.json" "$run/profile/proof/"*)
 sha256sum "${sources[@]}" > "$run/sources.before"
 
+if CONTAINER_HOST="unix://$run/absent.sock" native up --workspace-folder "$run/project" --profile "$run/profile" > "$run/engine-missing.json" 2> "$run/engine-missing.log"; then
+  printf 'Unavailable engine incorrectly accepted\n' >&2
+  exit 1
+fi
+
+grep -F 'accessible rootless linux/amd64 Podman engine' "$run/engine-missing.log"
+[[ ! -s "$run/engine-missing.json" ]]
+
 native up --workspace-folder "$run/project" --profile "$run/profile" > "$run/fresh.json" 2> "$run/fresh.log"
 subject=$(jq -er .containerId "$run/fresh.json")
 effective=$(jq -er .effectiveWorkspace "$run/fresh.json")
