@@ -1,0 +1,15 @@
+# Source: Hummingbird core-runtime 2.43-builder, latest stream, linux/amd64 child manifest.
+FROM registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
+ENV HOME=/home/nonroot
+USER 0
+ARG USER_UID=1000
+ARG USER_GID=1000
+ARG FIXTURE_OWNER
+LABEL devcorator.agent-fixture="${FIXTURE_OWNER}"
+RUN groupadd --gid "${USER_GID}" nonroot && \
+    useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
+      --home-dir /home/nonroot --shell /bin/bash nonroot && \
+    printf 'seeded sample\n' > /home/nonroot/.vimrc && \
+    chown nonroot:nonroot /home/nonroot/.vimrc
+USER nonroot
+CMD ["sleep", "infinity"]

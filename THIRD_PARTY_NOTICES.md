@@ -51,6 +51,19 @@ an attribution or modification entry.
 - `tests/profiles/verify.sh` binds the developer-installed OpenCode executable
   read-only into a disposable synthetic runtime for credential discovery. The
   executable remains an external test tool, not a bundled or redistributed asset.
+- `examples/profiles/agent/.devcontainer/agent-tools/` downloads the official
+  [OpenCode release](https://github.com/anomalyco/opencode/releases) selected by
+  `release.env`, without modifying its binary. OpenCode's
+  [MIT license](https://github.com/anomalyco/opencode/blob/v1.19.5/LICENSE),
+  copyright (c) 2025 opencode, is hash-verified and installed in the image at
+  `/usr/local/share/licenses/opencode/LICENSE`; no upstream binary/source is
+  vendored here. Embedded dependencies retain their upstream licenses.
+  The Feature also installs signed Hummingbird Vim and prerequisite RPMs; their
+  package license/notice files remain in the image.
+- `tests/agent-features/fixture/Containerfile` references the same Hummingbird
+  core-runtime builder family described above. The agent selection, installers
+  and synthetic configuration are original project work, not copied upstream
+  Feature source.
 
 When adding third-party source or assets, inventory each affected repository
 path, upstream origin, license, required attribution and material modifications
