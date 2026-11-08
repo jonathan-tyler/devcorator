@@ -6,7 +6,7 @@ set -euo pipefail
 tools=$PWD/.devcontainer/agent-tools/install.sh
 dotfiles=$PWD/.devcontainer/agent-dotfiles/install.sh
 scratch=$(mktemp -d)
-trap 'rm -f "$scratch/install.sh" "$scratch/release.env"; rmdir "$scratch"' EXIT
+trap 'rm -f "$scratch/install.sh" "$scratch/release.env" "$scratch/sentinel"; rmdir "$scratch"' EXIT
 
 rejects() {
   local expected=$1
@@ -28,6 +28,14 @@ rejects 'Unknown remote user' env _REMOTE_USER=missing-synthetic-user _REMOTE_US
 rejects 'existing absolute home' env _REMOTE_USER=nonroot _REMOTE_USER_HOME=relative bash "$dotfiles"
 rejects 'existing absolute home' env _REMOTE_USER=nonroot _REMOTE_USER_HOME=/root bash "$dotfiles"
 rejects 'existing absolute home' env _REMOTE_USER=root _REMOTE_USER_HOME=/root bash "$dotfiles"
+
+printf 'untouched\n' > "$scratch/sentinel"
+mv /home/nonroot/.vimrc /home/nonroot/.vimrc.saved
+ln -s "$scratch/sentinel" /home/nonroot/.vimrc
+rejects 'Refusing symlink destination' env _REMOTE_USER=nonroot _REMOTE_USER_HOME=/home/nonroot bash "$dotfiles"
+[[ $(<"$scratch/sentinel") == untouched ]]
+rm /home/nonroot/.vimrc
+mv /home/nonroot/.vimrc.saved /home/nonroot/.vimrc
 
 cp "$tools" "$scratch/install.sh"
 rejects 'release.env: No such file' bash "$scratch/install.sh"

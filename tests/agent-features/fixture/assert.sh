@@ -34,6 +34,7 @@ editor=vi' ]]
 for relative in .vimrc .config/devcorator/agent.conf; do
   target=$HOME/$relative
   [[ $(stat -c '%u:%g %a' "$target") == "$(id -u):$(id -g) 644" ]]
+  cmp ".devcontainer/agent-dotfiles/target.files/$relative" "$target"
   sha256sum "$target"
   printf 'Synthetic overwrite/destination: %s owner/mode=%s\n' "$relative" "$(stat -c '%u:%g %a' "$target")"
 done
