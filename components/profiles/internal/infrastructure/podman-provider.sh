@@ -24,9 +24,9 @@ done
 if [ "$1" = build ]; then
   shift
 
-  # The CLI also embeds the content image in its first FROM, ahead of the project stage.
+  # Resolve the CLI's content FROM without replacing any project build stage.
   if [ "$content_source" = true ]; then
-    set -- --from "$content_tag" "$@"
+    set -- --build-context "dev_container_feature_content_temp=container-image://$content_tag" "$@"
   fi
 
   exec podman build --jobs=1 --memory=512m "$@"
