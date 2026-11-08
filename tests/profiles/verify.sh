@@ -15,7 +15,10 @@ esac
 
 prefix=${PROFILE_TEST_PREFIX:-devcorator-profile}
 owner=$prefix-$(basename "$run")
-mkdir "$run/project" "$run/project/.devcontainer" "$run/profile" "$run/tmp"
+mkdir "$run/project" "$run/project/.devcontainer" "$run/profile" "$run/tmp" "$run/docker-config"
+printf '{}\n' > "$run/registry-auth.json"
+export DOCKER_CONFIG="$run/docker-config"
+export REGISTRY_AUTH_FILE="$run/registry-auth.json"
 cp tests/profiles/fixture/project/* "$run/project/.devcontainer/"
 cp -R tests/profiles/fixture/profile/. "$run/profile/"
 export PROFILE_IMAGE="localhost/devcorator-profile:$owner"
@@ -100,6 +103,8 @@ sha256sum "${sources[@]}" > "$run/sources.before"
 native up --workspace-folder "$run/project" --profile "$run/profile" > "$run/fresh.json" 2> "$run/fresh.log"
 subject=$(jq -er .containerId "$run/fresh.json")
 effective=$(jq -er .effectiveWorkspace "$run/fresh.json")
+cp "$effective/.devcontainer/devcontainer-lock.json" "$run/effective-lock.json"
+jq -e '.features["ghcr.io/devcontainers/feature-starter/hello:1.0.2"].resolved == "ghcr.io/devcontainers/feature-starter/hello@sha256:ab618d6e7c3f5e12e722b5cecbc2fe537fa18675c5c08963ea6cfbc1a0f0b74b"' "$run/effective-lock.json" >/dev/null
 printf 'Profile subject ID=%s effective=%s\n' "$subject" "$effective"
 [[ $(jq -r .workspaceFolder "$run/fresh.json") == "$run/project" ]]
 podman inspect "$subject" > "$run/fresh-inspect.json"
@@ -111,6 +116,7 @@ cp "$run/project/events.log" "$run/fresh.events"
 podman stop "$subject" >/dev/null
 native up --workspace-folder "$run/project" --profile "$run/profile" > "$run/restart.json" 2> "$run/restart.log"
 [[ $(jq -er .containerId "$run/restart.json") == "$subject" && $(jq -r .reused "$run/restart.json") == true ]]
+cmp "$run/effective-lock.json" "$effective/.devcontainer/devcontainer-lock.json"
 cp "$run/project/events.log" "$run/restart.events"
 config=$(jq -er .effectiveConfig "$run/restart.json")
 devcontainer run-user-commands --workspace-folder "$effective" --config "$config" --container-id "$subject" \

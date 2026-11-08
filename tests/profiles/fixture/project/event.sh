@@ -10,6 +10,7 @@ else
   [[ -f /run/.containerenv || -f /.dockerenv ]]
   [[ $(id -un) == nonroot && "$HOME" == /home/nonroot ]]
   [[ $(</usr/local/share/profile-proof.txt) == 'selected-option:synthetic profile resource' ]]
+  hello | grep -F 'profile-oci-proof, nonroot!' >/dev/null
   scope=container
 fi
 

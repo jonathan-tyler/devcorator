@@ -19,7 +19,8 @@ an attribution or modification entry.
 - `examples/features/` implements the [Feature specification](https://containers.dev/implementors/features/)
   and [local distribution rules](https://containers.dev/implementors/features-distribution/).
   No starter/sample repository code or assets are included.
-- `Containerfile` and `tests/features/fixture/Containerfile` reference
+- `Containerfile`, `tests/features/fixture/Containerfile` and
+  `tests/profiles/fixture/Containerfile` reference
   [Project Hummingbird images](https://hummingbird-project.io/), maintained by
   Red Hat/Project Hummingbird. Image labels, package licenses and upstream notices
   govern their contents; see the pinned images' RPM/SBOM inventories.
@@ -35,6 +36,16 @@ an attribution or modification entry.
 - `.devcontainer/` uses the upstream Dev Container CLI, gopls and development RPMs.
   These are environment tools, not copied project source. Installation does not
   transfer their copyright to this project.
+- `tests/profiles/fixture/profile/devcontainer.json` references the published
+  [Dev Containers Feature starter hello Feature](https://github.com/devcontainers/feature-starter/tree/main/src/hello).
+  Its upstream source is MIT-licensed, copyright Microsoft Corporation; the
+  [upstream license](https://github.com/devcontainers/feature-starter/blob/main/LICENSE)
+  governs the fetched package. The fixture supplies a greeting option but does
+  not copy or modify upstream source. The test observes the resolved OCI digest
+  in its disposable lockfile and does not publish its fixture image.
+- `tests/profiles/verify.sh` binds the developer-installed OpenCode executable
+  read-only into a disposable synthetic runtime for credential discovery. The
+  executable remains an external test tool, not a bundled or redistributed asset.
 
 When adding third-party source or assets, inventory each affected repository
 path, upstream origin, license, required attribution and material modifications

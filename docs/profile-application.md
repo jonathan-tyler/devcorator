@@ -79,3 +79,7 @@ It uses the host-installed OpenCode executable for auth discovery only. Go tests
 assert recorded event identities/order/recurrence and scan named Feature, build,
 image/layer, argument and diagnostic artifact classes for known dummy bytes.
 This is not a general secrets audit or proof of authenticated provider usefulness.
+The small public hello Feature exercises OCI selection/options alongside the
+independent local Feature; its disposable lock records the resolved digest and
+remains unchanged on reuse. Registry configuration for this fixture is synthetic,
+not the developer's registry credentials.
