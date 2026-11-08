@@ -14,7 +14,8 @@ export FEATURE_TEST_OWNER
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
 subject=
 sentinel=
-provider=(--workspace-folder "$workspace" --docker-path podman --docker-compose-path /usr/bin/false)
+install -m 0700 components/profiles/internal/infrastructure/podman-provider.sh "$run/podman-provider"
+provider=(--workspace-folder "$workspace" --docker-path "$run/podman-provider" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$workspace" --id-label "devcorator.feature-test=$FEATURE_TEST_OWNER")
 
 finish() {
@@ -68,13 +69,13 @@ podman run --rm --name "$FEATURE_TEST_OWNER-base-probe" --user 0 --cpus=2 --memo
   --mount "type=bind,source=$repo/tests/features/base-assert.sh,target=/base-assert.sh,readonly" \
   "$base" /base-assert.sh | tee "$run/base.log"
 sentinel=$(podman create --name "$FEATURE_TEST_OWNER-sentinel" --label "devcorator.feature-sentinel=$FEATURE_TEST_OWNER" "$base")
-devcontainer build "${provider[@]}" --no-cache > "$run/build.json" 2> "$run/build.log"
+devcontainer build "${provider[@]}" --buildkit=never --no-cache > "$run/build.json" 2> "$run/build.log"
 # Native ordering must override the deliberately reversed declaration in the fixture.
 tools_line=$(grep -n -m1 'Tools installed:' "$run/build.log" | cut -d: -f1)
 dotfiles_line=$(grep -n -m1 'Dotfiles copied to' "$run/build.log" | cut -d: -f1)
 [[ "$tools_line" -lt "$dotfiles_line" ]]
 printf 'Native Feature order: tools line=%s before dotfiles line=%s\n' "$tools_line" "$dotfiles_line"
-devcontainer up "${provider[@]}" "${labels[@]}" > "$run/up.json" 2> "$run/up.log"
+devcontainer up "${provider[@]}" --buildkit=never "${labels[@]}" > "$run/up.json" 2> "$run/up.log"
 subject=$(jq -er .containerId "$run/up.json")
 printf 'Feature subject ID: %s\n' "$subject"
 podman inspect "$subject" | jq '.[0] | {Id,Image,User:.Config.User,Mounts}' > "$run/identity.json"

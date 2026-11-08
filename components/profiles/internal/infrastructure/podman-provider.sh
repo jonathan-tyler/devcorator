@@ -2,7 +2,7 @@
 set -eu
 
 # The CLI's non-BuildKit route otherwise overwrites one engine-global staging tag.
-content_tag=devcorator-feature-content-$(basename "$(dirname "$0")")
+content_tag=devcorator-feature-content-$(basename "$(dirname "$0")" | tr '[:upper:]' '[:lower:]')
 content_source=false
 remaining=$#
 

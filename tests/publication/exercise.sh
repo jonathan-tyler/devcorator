@@ -7,6 +7,7 @@ set -euo pipefail
 : "${FEATURE_OUTPUT:?Run through with-registry.sh}"
 
 repo=$(pwd -P)
+install -m 0700 components/profiles/internal/infrastructure/podman-provider.sh "$FEATURE_OUTPUT/podman-provider"
 outer=
 sentinel=
 runtime=
@@ -123,7 +124,7 @@ observe() {
 
   tag=$FEATURE_OWNER-$phase:latest
   tags+=("$tag")
-  devcontainer build --workspace-folder "$workspace" --docker-path podman --docker-compose-path /usr/bin/false \
+  devcontainer build --workspace-folder "$workspace" --buildkit=never --docker-path "$FEATURE_OUTPUT/podman-provider" --docker-compose-path /usr/bin/false \
     --image-name "$tag" > "$FEATURE_OUTPUT/$phase-build.json" 2> "$FEATURE_OUTPUT/$phase-build.log"
   jq -e --arg ref "$ref" --arg digest "$digest" '.features[$ref].integrity == $digest' \
     "$workspace/.devcontainer/devcontainer-lock.json" >/dev/null

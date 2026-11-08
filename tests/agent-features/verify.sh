@@ -14,7 +14,8 @@ AGENT_TEST_OWNER=$(basename "$run")
 AGENT_TEST_OWNER=${AGENT_TEST_OWNER,,}
 export AGENT_TEST_OWNER
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
-provider=(--workspace-folder "$workspace" --docker-path podman --docker-compose-path /usr/bin/false)
+install -m 0700 components/profiles/internal/infrastructure/podman-provider.sh "$run/podman-provider"
+provider=(--workspace-folder "$workspace" --docker-path "$run/podman-provider" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$workspace" --id-label "devcorator.agent-test=$AGENT_TEST_OWNER")
 sentinel=
 
@@ -73,7 +74,7 @@ jq --slurpfile profile "$profile/devcontainer.json" '. + $profile[0]' \
   tests/agent-features/fixture/devcontainer.json > "$workspace/.devcontainer/devcontainer.json"
 printf 'Feature subject workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$workspace" "$AGENT_TEST_OWNER"
 sentinel=$(podman create --name "$AGENT_TEST_OWNER-sentinel" "$base")
-devcontainer build "${provider[@]}" --no-cache --image-name "$AGENT_TEST_OWNER" > "$run/build.json" 2> "$run/build.log"
+devcontainer build "${provider[@]}" --buildkit=never --no-cache --image-name "$AGENT_TEST_OWNER" > "$run/build.json" 2> "$run/build.log"
 tools_line=$(grep -n -m1 'Agent tools installed:' "$run/build.log" | cut -d: -f1)
 dotfiles_line=$(grep -n -m1 'Agent dotfiles installed:' "$run/build.log" | cut -d: -f1)
 [[ "$tools_line" -lt "$dotfiles_line" ]]
