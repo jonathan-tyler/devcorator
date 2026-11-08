@@ -35,3 +35,21 @@ RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check
 USER nonroot
 WORKDIR /home/nonroot
 CMD ["sleep", "infinity"]
+
+FROM build-base AS build
+ENV CGO_ENABLED=0 GOMAXPROCS=2 GOFLAGS=-p=2
+WORKDIR /src
+COPY go.mod ./
+COPY components/ ./components/
+COPY cmd/ ./cmd/
+COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
+RUN go build -trimpath -ldflags=-s -o /out/devcorator ./cmd/devcorator
+
+# Source: Hummingbird static, latest stream/default variant, linux/amd64 child manifest.
+FROM registry.access.redhat.com/hi/static@sha256:cd0c0b118b3e34caec574495676b0455f5bd9edc5f2eaa3c76dbcb278d044ecf AS runtime
+COPY --from=build --chown=65532:65532 /out/devcorator /usr/local/bin/devcorator
+COPY --from=build /usr/share/licenses/golang/ /usr/share/licenses/go/
+COPY --from=build /src/LICENSE.md /src/THIRD_PARTY_NOTICES.md /usr/share/licenses/devcorator/
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/devcorator"]
+CMD []

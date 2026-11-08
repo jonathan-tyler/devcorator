@@ -1,0 +1,6 @@
+{
+  "id": "tools",
+  "version": "1.0.0",
+  "name": "JSON tools",
+  "description": "Install jq from the signed Hummingbird RPM repository."
+}

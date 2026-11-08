@@ -1,0 +1,30 @@
+{
+  "name": "devcorator-feature-examples",
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": ".",
+    "args": {
+      "USER_UID": "${localEnv:DEV_UID}",
+      "USER_GID": "${localEnv:DEV_GID}",
+      "FIXTURE_OWNER": "${localEnv:FEATURE_TEST_OWNER}"
+    },
+    "options": ["--memory=2g", "--jobs=1"]
+  },
+  "features": {
+    "./dotfiles": {},
+    "./tools": {}
+  },
+  "containerUser": "nonroot",
+  "remoteUser": "nonroot",
+  "updateRemoteUserUID": false,
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "runArgs": [
+    "--userns=keep-id",
+    "--security-opt=no-new-privileges",
+    "--security-opt=label=disable",
+    "--cpus=2",
+    "--memory=1g",
+    "--pids-limit=256"
+  ]
+}

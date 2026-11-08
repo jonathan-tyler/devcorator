@@ -4,3 +4,11 @@
 .devcontainer/*
 !.devcontainer/dev-podman.sh
 !.devcontainer/check-ready.sh
+!go.mod
+!LICENSE.md
+!THIRD_PARTY_NOTICES.md
+!components/
+!components/**
+!cmd/
+!cmd/**
+**/*_test.go

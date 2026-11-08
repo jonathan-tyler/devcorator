@@ -29,8 +29,10 @@ The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
 and tool pins live in that source, not in this guide. RPM repositories are rolling,
 so rebuilds are not promised bit-identical. The root `.containerignore` allows
-only the build definition and installed probes; tests, source, output, Git state,
-and credentials are not image inputs. Keep secrets outside the build context.
+only the build definition, installed probes and application source/module inputs;
+tests, examples, output, Git state and credentials are not image inputs. The separate
+`build` and `runtime` targets are described in [application architecture](architecture.md).
+Keep secrets outside the build context.
 
 ## Socket and workspace constraints
 

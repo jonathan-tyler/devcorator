@@ -1,0 +1,7 @@
+{
+  "id": "dotfiles",
+  "version": "1.0.0",
+  "name": "Synthetic dotfiles",
+  "description": "Copy bundled harmless configuration to the intended user's home.",
+  "installsAfter": ["./tools"]
+}
