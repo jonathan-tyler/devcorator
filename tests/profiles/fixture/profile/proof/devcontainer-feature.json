@@ -1,0 +1,6 @@
+{
+  "id": "proof",
+  "version": "1.0.0",
+  "name": "Synthetic installation proof",
+  "options": {"message": {"type": "string", "default": "default-option"}}
+}

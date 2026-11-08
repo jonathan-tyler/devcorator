@@ -10,6 +10,6 @@ func Describe() Description {
 	return Description{
 		Name:       "Devcorator",
 		Purpose:    "Development environment decoration.",
-		Capability: "Application information only; environment commands are not implemented.",
+		Capability: "Native up applies one Feature profile; the distroless image provides help information only.",
 	}
 }
