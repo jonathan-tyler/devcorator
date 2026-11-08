@@ -1,0 +1,6 @@
+{
+  "id": "greeting",
+  "version": "1.0.0",
+  "name": "Synthetic greeting",
+  "description": "Installs only an original harmless text fixture."
+}
