@@ -1,0 +1,6 @@
+{
+  "id": "agent-tools",
+  "version": "1.0.0",
+  "name": "Agent tools",
+  "description": "Vim vi and a digest-verified, explicit OpenCode release for Hummingbird Linux amd64 builders."
+}

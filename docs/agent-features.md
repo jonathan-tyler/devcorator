@@ -1,0 +1,55 @@
+# Local agent payloads
+
+`examples/profiles/agent/.devcontainer/` contains a native Feature selection and
+its original local sources. The profile's `devcontainer.json` has only `name` and
+`features`; it is selection input, not a complete environment or an application
+loader. Keep local references relative to that file and beneath `.devcontainer/`.
+An environment consumer supplies its own base, user, workspace and runtime policy.
+No profile application command or publisher is implemented.
+
+## Tools and synthetic files
+
+`agent-tools` supports Hummingbird Linux/amd64 builders with DNF and root during
+Feature installation. It prefers `vim-minimal`, which provides Vim's `vi`, rather
+than a Neovim replacement. Hummingbird also supplies CA certificates, curl,
+tar/gzip. The builder's glibc provides the standalone OpenCode binary's dynamic
+runtime libraries, exercised by actual startup. No Fedora supplemental repository
+is required for this package set.
+Package signatures remain enabled; package versions follow the configured
+Hummingbird repository, not a locked RPM snapshot.
+
+`agent-tools/release.env` is the explicit OpenCode release/build input. Updating it
+requires selecting a stable major-1 release from the official upstream releases,
+reviewing its Linux x64 glibc archive, and updating both archive and license hashes.
+The installer never resolves `latest`. GitHub's asset SHA-256 detects mismatched
+downloads; it is not independent publisher-signature verification. The versioned
+MIT notice is installed alongside the binary under `/usr/local/share/licenses/`.
+
+`agent-dotfiles` uses native `installsAfter` metadata to follow `agent-tools` even
+though the selection lists dotfiles first. Both Features must be selected: soft
+ordering does not install dependencies. The dotfiles installer requires the
+existing nonroot account's actual absolute home and refuses destination symlinks.
+It deliberately overwrites `.vimrc` and `.config/devcorator/agent.conf` with
+synthetic rendered bytes, owned by that user/group, with file mode `0644` and
+configuration directory mode `0755`. These are not personal dotfiles, a renderer,
+credential configuration, plugins, or a general dotfile synchronization service.
+The minimal `vi` reads `.virc` by default; `.vimrc` is an overwrite/ownership sample,
+not a claim that minimal `vi` loads that file automatically.
+
+## Verification
+
+Run `bash tests/agent-features/verify.sh` from a supported rootless Podman host
+with the installed Dev Container CLI. It supplies a pinned Hummingbird
+core-runtime builder and real nonroot home around the unchanged native selection,
+then uses actual CLI build/up/exec. It checks a functional Vim edit, exact OpenCode
+version and help without provider authentication, dynamic runtime libraries,
+synthetic overwrite bytes/hashes/ownership/modes, native ordering and invalid
+installer inputs. Original jq/dotfile examples are separate and unchanged.
+
+The fixture explicitly provides a bounded `1777` `/tmp` tmpfs. With CLI/Podman
+Feature-layer materialization, `/tmp` can otherwise end up at `0755`, even when
+an installer restores its mode. Environment consumers must supply a writable
+temporary directory too; these Features do not repair the external engine/CLI.
+The fixture uses no auth/home mounts or fixed ports. Its uniquely labelled
+disposable containers/images are removed; shared images and unrelated subjects
+are preserved. Raw logs stay beneath ignored `tests/output/`.
