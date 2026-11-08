@@ -24,6 +24,11 @@ an attribution or modification entry.
   [Project Hummingbird images](https://hummingbird-project.io/), maintained by
   Red Hat/Project Hummingbird. Image labels, package licenses and upstream notices
   govern their contents; see the pinned images' RPM/SBOM inventories.
+- `tests/publication/` contains original synthetic Feature source and disposable
+  registry checks implementing the same native Feature distribution contract.
+  Its registry fixture references Hummingbird Distribution; the payload build
+  reuses the accepted Hummingbird core-runtime base. These images are not
+  vendored or relicensed, and their upstream image/package notices still apply.
 - The compiled application uses the [Go standard library](https://go.dev/LICENSE),
   under Go's BSD-style license. The toolchain's own license and third-party
   notices apply to its runtime code linked into the executable; this is not
