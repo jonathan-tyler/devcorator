@@ -1,0 +1,6 @@
+*
+!Containerfile
+!.devcontainer
+.devcontainer/*
+!.devcontainer/dev-podman.sh
+!.devcontainer/check-ready.sh

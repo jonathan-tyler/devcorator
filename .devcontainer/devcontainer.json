@@ -1,8 +1,8 @@
 {
   "name": "devcorator",
   "build": {
-    "dockerfile": "Containerfile",
-    "context": ".",
+    "dockerfile": "../Containerfile",
+    "context": "..",
     "target": "development",
     "args": {
       "USER_UID": "${localEnv:DEV_UID}",

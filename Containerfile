@@ -1,5 +1,10 @@
 # Source: Hummingbird go 1.27.3-builder, stream 1.27, linux/amd64 child manifest.
-FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6 AS development
+FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6 AS build-base
+ENV GOTOOLCHAIN=local GOTELEMETRY=off
+USER 0
+RUN dnf install -y --setopt=install_weak_deps=False ca-certificates git && dnf clean all
+
+FROM build-base AS development
 ENV HOME=/home/nonroot \
     GOPATH=/home/nonroot/go \
     GOTOOLCHAIN=local \
@@ -12,7 +17,7 @@ ARG USER_UID=1000
 ARG USER_GID=1000
 
 RUN dnf install -y --setopt=install_weak_deps=False \
-      ca-certificates git nodejs24 nodejs24-npm podman-remote jq findutils tar gzip && \
+      nodejs24 nodejs24-npm podman-remote jq findutils tar gzip && \
     dnf clean all && \
     groupadd --gid "${USER_GID}" nonroot && \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
@@ -24,8 +29,8 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund @devcontainers/cl
     go clean -modcache -cache && \
     chown -R nonroot:nonroot /home/nonroot
 
-COPY dev-podman.sh /usr/local/bin/dev-podman
-COPY check-ready.sh /usr/local/bin/dev-environment-check
+COPY .devcontainer/dev-podman.sh /usr/local/bin/dev-podman
+COPY .devcontainer/check-ready.sh /usr/local/bin/dev-environment-check
 RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check
 USER nonroot
 WORKDIR /home/nonroot

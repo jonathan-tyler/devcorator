@@ -1,5 +1,5 @@
 {
-  "name": "socket-smoke-sibling",
+  "name": "socket-verification-sibling",
   "build": {
     "dockerfile": "Containerfile",
     "target": "development",
