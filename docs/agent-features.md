@@ -5,7 +5,8 @@ its original local sources. The profile's `devcontainer.json` has only `name` an
 `features`; it is selection input, not a complete environment or an application
 loader. Keep local references relative to that file and beneath `.devcontainer/`.
 An environment consumer supplies its own base, user, workspace and runtime policy.
-No profile application command or publisher is implemented.
+Native application is described in [Profile application](profile-application.md);
+publication remains an explicit external CLI operation, not part of `up`.
 
 ## Tools and synthetic files
 
@@ -36,6 +37,13 @@ credential configuration, plugins, or a general dotfile synchronization service.
 The minimal `vi` reads `.virc` by default; `.vimrc` is an overwrite/ownership sample,
 not a claim that minimal `vi` loads that file automatically.
 
+When publishing copies of these sources, change the dotfiles Feature's
+`installsAfter` entry from `./agent-tools` to the tools Feature's fully qualified
+OCI identity without its version, e.g., `registry.example/team/agent-tools`.
+The native CLI matches distribution identities; a local path does not order a
+published Feature. Keep the original local example unchanged when preparing
+publication copies. There is no implicit dependency rewrite or publication in `up`.
+
 ## Verification
 
 Run `bash tests/agent-features/verify.sh` from a supported rootless Podman host
@@ -53,3 +61,13 @@ temporary directory too; these Features do not repair the external engine/CLI.
 The fixture uses no auth/home mounts or fixed ports. Its uniquely labelled
 disposable containers/images are removed; shared images and unrelated subjects
 are preserved. Raw logs stay beneath ignored `tests/output/`.
+
+`bash tests/assembled-agent/verify.sh` combines the disposable HTTPS publication
+fixture with native `up` and real installed agent payloads. Run it on the host
+with exclusive access to the engine build slot. It requires network access to
+the pinned images and official OpenCode releases, and container Go builds the
+native executable. It checks ordered installation, immutable resolution,
+dotfiles-only cache reuse, an explicit release-input change, lifecycle recurrence,
+runtime-only dummy auth and unchanged source/sentinel state. Its development
+container is stopped and retained; disposable registry/consumer/secret resources
+are removed, while shared image/cache state is retained.

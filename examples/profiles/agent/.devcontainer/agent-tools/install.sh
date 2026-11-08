@@ -33,5 +33,6 @@ curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
   --output "$archive/LICENSE"
 printf '%s  %s\n' "$OPENCODE_LICENSE_SHA256" "$archive/LICENSE" | sha256sum --check
 install -D -m 0644 "$archive/LICENSE" /usr/local/share/licenses/opencode/LICENSE
-[[ $(opencode --version) == "$OPENCODE_VERSION" ]]
+# Build-time startup must not create root-owned application state in the consumer's home.
+[[ $(env -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME=/root opencode --version) == "$OPENCODE_VERSION" ]]
 printf 'Agent tools installed: vi=%s OpenCode=%s\n' "$(command -v vi)" "$OPENCODE_VERSION"

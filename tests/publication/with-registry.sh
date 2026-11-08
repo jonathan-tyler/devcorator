@@ -8,9 +8,13 @@ cd "$repo"
 source .devcontainer/setup-host.sh
 [[ $# -gt 0 ]] || { printf 'Usage: bash %s command [args...]\n' "$0" >&2; exit 2; }
 mkdir -p tests/output
-FEATURE_OUTPUT=$(mktemp -d "$repo/tests/output/publication.XXXXXX")
+FEATURE_OUTPUT=$(mktemp -d "$repo/tests/output/${FEATURE_TEST_PREFIX:-}publication.XXXXXX")
 suffix=$(basename "$FEATURE_OUTPUT")
-FEATURE_OWNER=${FEATURE_TEST_PREFIX:-devcorator-publication-}${suffix,,}
+FEATURE_OWNER=${suffix,,}
+
+if [[ -z ${FEATURE_TEST_PREFIX:-} ]]; then
+  FEATURE_OWNER=devcorator-publication-${suffix,,}
+fi
 FEATURE_NETWORK=$FEATURE_OWNER-network
 FEATURE_OUTER_REGISTRY=$FEATURE_OWNER-registry:5000
 FEATURE_CA=$FEATURE_OUTPUT/tls/ca.crt

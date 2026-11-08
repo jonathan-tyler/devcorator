@@ -45,6 +45,22 @@ func TestDummyAuthExcludedFromNamedArtifacts(t *testing.T) {
 		"arguments and diagnostics":          {"native-arguments.txt", "fresh-inspect.json", "auth-inspect.json", "fresh.log", "restart.log", "attach.log", "failure.log", "missing.log", "auth.log", "image-build.log", "package.log", "auth-process.log", "auth-omitted-process.log"},
 	}
 
+	if os.Getenv("PROFILE_PUBLISHED_AGENT_PROOF") == "1" {
+		for _, pattern := range []string{"*.log", "*.json", "*.tgz", "*.txt", "*.env"} {
+			paths, err := filepath.Glob(filepath.Join(directory, pattern))
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, path := range paths {
+				if filepath.Base(path) != "dummy-auth.json" {
+					classes["published payloads and assembled diagnostics"] = append(classes["published payloads and assembled diagnostics"], filepath.Base(path))
+				}
+			}
+		}
+	}
+
 	for class, paths := range classes {
 		t.Run(class, func(t *testing.T) {
 			files := 0
