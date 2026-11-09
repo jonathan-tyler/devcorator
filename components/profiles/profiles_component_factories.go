@@ -10,5 +10,5 @@ import (
 func CreateNativeProfilesComponent(diagnostics io.Writer) ProfilesComponent {
 	adapter := infrastructure.NativeEnvironment{Diagnostics: diagnostics}
 
-	return ProfilesComponent{application: core.ProfilesComponentApplication{Sources: adapter, Runtime: adapter}}
+	return core.ProfilesComponentApplication{Sources: adapter, Runtime: adapter}
 }

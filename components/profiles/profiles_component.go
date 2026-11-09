@@ -10,10 +10,8 @@ import (
 type ProfilesApplyRequest = core.ApplyRequest
 type ProfilesEnvironment = core.Environment
 
-type ProfilesComponent struct {
-	application core.ProfilesComponentApplication
+type ProfilesComponent interface {
+	Apply(context.Context, ProfilesApplyRequest) (ProfilesEnvironment, error)
 }
 
-func (component ProfilesComponent) Apply(ctx context.Context, request ProfilesApplyRequest) (ProfilesEnvironment, error) {
-	return component.application.Apply(ctx, request)
-}
+var _ ProfilesComponent = core.ProfilesComponentApplication{}
