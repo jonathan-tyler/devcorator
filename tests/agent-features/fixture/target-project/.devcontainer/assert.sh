@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Container-only: real tools in the installed Feature image, without authentication.
 set -euo pipefail
+
 trap 'printf "Assertion failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 printf 'Runtime identity: user=%s uid=%s home=%s\n' "$(id -un)" "$(id -u)" "$HOME"
@@ -33,6 +34,7 @@ editor=vi' ]]
 
 for relative in .vimrc .config/devcorator/agent.conf; do
   target=$HOME/$relative
+
   [[ $(stat -c '%u:%g %a' "$target") == "$(id -u):$(id -g) 644" ]]
   source_hash=$(sha256sum ".devcontainer/dotfiles-agent/target.files/$relative")
   target_hash=$(sha256sum "$target")

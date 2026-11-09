@@ -8,6 +8,7 @@ set -euo pipefail
 
 repo=$(pwd -P)
 install -m 0700 components/profiles/internal/infrastructure/podman-provider.sh "$FEATURE_OUTPUT/podman-provider"
+
 [[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
 
 sentinel=
@@ -55,6 +56,7 @@ observe() {
   local phase=$1 version=$2 expected=$3
   local ref=$FEATURE_REGISTRY/synthetic/greeting:1
   local canonical digest layer manifest_digest workspace tag
+
   devcontainer features info manifest "$ref" --output-format json > "$FEATURE_OUTPUT/$phase-cli.json"
   canonical=$(jq -er .canonicalId "$FEATURE_OUTPUT/$phase-cli.json")
   digest=${canonical##*@}

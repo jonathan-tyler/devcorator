@@ -14,10 +14,12 @@ func command(t *testing.T, name string, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+
 	// Keep CLI build diagnostics beside the disposable workspace, including on failure.
 	if name == "devcontainer" && len(args) > 2 && args[0] == "up" {
 		if writeErr := os.WriteFile(filepath.Join(args[2], "up.log"), []byte(stderr.String()), 0644); writeErr != nil {

@@ -94,12 +94,14 @@ native() {
 
 publish() {
   local phase=$1 feature=$2
+
   devcontainer features package "$profile/$feature" --output-folder "$run/packages/$phase-$feature" > "$run/$phase-$feature-package.log" 2>&1
   devcontainer features publish "$profile/$feature" --registry "$FEATURE_REGISTRY" --namespace agent > "$run/$phase-$feature-publish.log" 2>&1
 }
 
 resolve() {
   local phase=$1 feature=$2 ref canonical layer digest
+
   ref=$FEATURE_REGISTRY/agent/$feature:1
   devcontainer features info manifest "$ref" --output-format json > "$run/$phase-$feature.json"
   canonical=$(jq -er .canonicalId "$run/$phase-$feature.json")
@@ -116,6 +118,7 @@ resolve() {
 
 fresh() {
   local phase=$1 version=$2 revision=$3 effective feature ref digest
+
   native up --workspace-folder "$project" --profile "$profile" > "$run/$phase.json" 2> "$run/$phase.log"
   [[ $(grep -c 'Resolving Feature dependencies for' "$run/$phase.log") == 2 ]]
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 phase=$1
+
 [[ $(<.devcontainer/resource.txt) == 'synthetic adjacent resource' ]]
 
 if [[ "$phase" == initialize ]]; then

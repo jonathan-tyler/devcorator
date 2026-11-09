@@ -107,7 +107,20 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 		t.Fatalf("project semantics changed: %s", data)
 	}
 
-	resource, err := os.ReadFile(filepath.Join(environment.EffectiveWorkspace, ".devcontainer", "sources", "1", "0", "proof", "resource.txt"))
+	features := effective["features"].(map[string]any)
+	localReference := ""
+
+	for reference := range features {
+		if strings.HasPrefix(reference, "./") {
+			localReference = reference
+		}
+	}
+
+	if localReference == "" || features["example.test/features/remote:1"] == nil {
+		t.Fatalf("native local/OCI selections missing: %v", features)
+	}
+
+	resource, err := os.ReadFile(filepath.Join(filepath.Dir(environment.EffectiveConfig), localReference, "resource.txt"))
 
 	if err != nil || string(resource) != "profile-relative bytes" {
 		t.Fatalf("profile-relative source: %q %v", resource, err)
