@@ -138,7 +138,7 @@ jq --arg network "$FEATURE_NETWORK" --arg name "$FEATURE_OWNER-lab" \
 provider+=(--override-config "$FEATURE_OUTPUT/outer-config.json")
 printf 'Development subject: workspace=%s canonical=.devcontainer/devcontainer.json override=%s initial=absent owner=%s\n' \
   "$repo" "$FEATURE_OUTPUT/outer-config.json" "$FEATURE_OWNER"
-devcontainer up "${provider[@]}" "${labels[@]}" > "$FEATURE_OUTPUT/outer-up.json" 2> "$FEATURE_OUTPUT/outer-up.log"
+timeout --signal=TERM 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$FEATURE_OUTPUT/outer-up.json" 2> "$FEATURE_OUTPUT/outer-up.log"
 outer=$(jq -er .containerId "$FEATURE_OUTPUT/outer-up.json")
 printf 'Development subject ID: %s\n' "$outer"
 podman inspect "$outer" > "$FEATURE_OUTPUT/outer-identity.json"
