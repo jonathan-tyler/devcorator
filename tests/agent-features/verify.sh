@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Host-only: enter installers only through the installed Dev Container CLI and Podman.
+# Outer-only: build Features and assert their behavior in target siblings.
 set -euo pipefail
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
 cd "$repo"
-# shellcheck source=.devcontainer/setup-host.sh
-source .devcontainer/setup-host.sh
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/${AGENT_TEST_OWNER_PREFIX:-devcorator-agent-}features.XXXXXX")
-workspace=$run/workspace
+workspace=$run/target-project
 mkdir -p "$workspace/.devcontainer"
 AGENT_TEST_OWNER=$(basename "$run")
 AGENT_TEST_OWNER=${AGENT_TEST_OWNER,,}
@@ -43,18 +42,18 @@ finish() {
   fi
 
   # The unique workspace contains only our copied synthetic inputs and CLI lockfile.
-  if [[ -d "$workspace/.devcontainer/agent-tools" ]]; then
-    rm -f "$workspace/.devcontainer/agent-tools/"{install.sh,devcontainer-feature.json,release.env}
-    rmdir "$workspace/.devcontainer/agent-tools" || exit_code=1
+  if [[ -d "$workspace/.devcontainer/tools-agent" ]]; then
+    rm -f "$workspace/.devcontainer/tools-agent/"{install.sh,devcontainer-feature.json,release.env}
+    rmdir "$workspace/.devcontainer/tools-agent" || exit_code=1
   fi
 
-  if [[ -d "$workspace/.devcontainer/agent-dotfiles" ]]; then
-    rm -f "$workspace/.devcontainer/agent-dotfiles/"{install.sh,devcontainer-feature.json} \
-      "$workspace/.devcontainer/agent-dotfiles/target.files/.vimrc" \
-      "$workspace/.devcontainer/agent-dotfiles/target.files/.config/devcorator/agent.conf"
-    rmdir "$workspace/.devcontainer/agent-dotfiles/target.files/.config/devcorator" \
-      "$workspace/.devcontainer/agent-dotfiles/target.files/.config" \
-      "$workspace/.devcontainer/agent-dotfiles/target.files" "$workspace/.devcontainer/agent-dotfiles" || exit_code=1
+  if [[ -d "$workspace/.devcontainer/dotfiles-agent" ]]; then
+    rm -f "$workspace/.devcontainer/dotfiles-agent/"{install.sh,devcontainer-feature.json} \
+      "$workspace/.devcontainer/dotfiles-agent/target.files/.vimrc" \
+      "$workspace/.devcontainer/dotfiles-agent/target.files/.config/devcorator/agent.conf"
+    rmdir "$workspace/.devcontainer/dotfiles-agent/target.files/.config/devcorator" \
+      "$workspace/.devcontainer/dotfiles-agent/target.files/.config" \
+      "$workspace/.devcontainer/dotfiles-agent/target.files" "$workspace/.devcontainer/dotfiles-agent" || exit_code=1
   fi
 
   rm -f "$workspace/.devcontainer/"{Containerfile,devcontainer.json,devcontainer-lock.json,assert.sh,invalid-inputs.sh,invalid-release.env}
@@ -67,11 +66,12 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 profile=examples/profiles/agent/.devcontainer
-cp tests/agent-features/fixture/{Containerfile,assert.sh,invalid-inputs.sh,invalid-release.env} "$workspace/.devcontainer/"
-cp -R "$profile/agent-tools" "$profile/agent-dotfiles" "$workspace/.devcontainer/"
+fixture=tests/agent-features/fixture/target-project/.devcontainer
+cp "$fixture/"{Containerfile,assert.sh,invalid-inputs.sh,invalid-release.env} "$workspace/.devcontainer/"
+cp -R "$profile/tools-agent" "$profile/dotfiles-agent" "$workspace/.devcontainer/"
 # Supply only the test environment around the unchanged native profile selection.
 jq --slurpfile profile "$profile/devcontainer.json" '. + $profile[0]' \
-  tests/agent-features/fixture/devcontainer.json > "$workspace/.devcontainer/devcontainer.json"
+  "$fixture/devcontainer.json" > "$workspace/.devcontainer/devcontainer.json"
 printf 'Feature subject workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$workspace" "$AGENT_TEST_OWNER"
 sentinel=$(podman create --name "$AGENT_TEST_OWNER-sentinel" "$base")
 devcontainer build "${provider[@]}" --buildkit=never --no-cache --image-name "$AGENT_TEST_OWNER" > "$run/build.json" 2> "$run/build.log"
@@ -93,7 +93,7 @@ jq -e --arg workspace "$workspace" \
 devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/assert.sh | tee "$run/assert.log"
 podman exec --user 0 --workdir "$workspace" "$subject" bash .devcontainer/invalid-inputs.sh | tee "$run/invalid-inputs.log"
 
-for feature in agent-tools agent-dotfiles; do
+for feature in tools-agent dotfiles-agent; do
   if devcontainer exec "${provider[@]}" "${labels[@]}" \
     env _REMOTE_USER=nonroot _REMOTE_USER_HOME=/home/nonroot \
     bash ".devcontainer/$feature/install.sh" > "$run/nonroot-$feature.log" 2>&1; then
@@ -102,7 +102,7 @@ for feature in agent-tools agent-dotfiles; do
   fi
 done
 
-grep -F 'require root during build' "$run/nonroot-agent-tools.log"
-grep -F 'Expected root during build' "$run/nonroot-agent-dotfiles.log"
-diff -r "$profile/agent-tools" "$workspace/.devcontainer/agent-tools"
-diff -r "$profile/agent-dotfiles" "$workspace/.devcontainer/agent-dotfiles"
+grep -F 'require root during build' "$run/nonroot-tools-agent.log"
+grep -F 'Expected root during build' "$run/nonroot-dotfiles-agent.log"
+diff -r "$profile/tools-agent" "$workspace/.devcontainer/tools-agent"
+diff -r "$profile/dotfiles-agent" "$workspace/.devcontainer/dotfiles-agent"

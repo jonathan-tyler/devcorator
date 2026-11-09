@@ -31,7 +31,7 @@ func TestOuterCLICreatesSiblingThroughHostEngine(t *testing.T) {
 
 	owner := os.Getenv("DEV_TEST_OWNER") + "-sibling"
 
-	if !strings.HasPrefix(owner, "devcorator-environment.") {
+	if os.Getenv("DEV_TEST_OWNER") != filepath.Base(output) || !strings.HasPrefix(owner, "devcorator-") {
 		t.Fatal("DEV_TEST_OWNER must name the host bootstrap's unique run")
 	}
 

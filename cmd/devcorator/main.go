@@ -8,16 +8,14 @@ import (
 	"io"
 	"os"
 
-	"github.com/jonathan-tyler/devcorator/components/application"
 	"github.com/jonathan-tyler/devcorator/components/profiles"
 )
 
 func main() {
-	component := application.ApplicationComponent{}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, component))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer, component application.ApplicationComponent) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "up" {
 		return up(args[1:], stdout, stderr)
 	}
@@ -27,8 +25,7 @@ func run(args []string, stdout, stderr io.Writer, component application.Applicat
 		return 2
 	}
 
-	description := component.Describe()
-	_, err := fmt.Fprintf(stdout, "%s — %s\n\nUsage: devcorator [-h | --help]\n       devcorator up --workspace-folder DIR --profile DIR [--auth-secret NAME]\n\nNative up applies one Feature profile using installed Dev Container CLI and rootless Podman.\nThe distroless image provides help information only; external execution tools are not bundled.\n\nOptions:\n  -h, --help  Show this help.\n", description.Name, description.Purpose)
+	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator [-h | --help]\n       devcorator up --workspace-folder DIR --profile DIR [--auth-secret NAME]\n\nNative up applies one Feature profile using installed Dev Container CLI and rootless Podman.\nThe distroless image provides help information only; external execution tools are not bundled.\n\nOptions:\n  -h, --help  Show this help.\n")
 
 	if err != nil {
 		fmt.Fprintf(stderr, "devcorator: write help: %v\n", err)
@@ -56,7 +53,30 @@ func up(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	component := profiles.CreateLocalProfilesComponent(stderr)
+	configured, err := configuredAuthSecret()
+
+	if err != nil {
+		fmt.Fprintf(stderr, "devcorator: %v\n", err)
+		return 1
+	}
+
+	explicit := false
+	flags.Visit(func(option *flag.Flag) {
+		if option.Name == "auth-secret" {
+			explicit = true
+		}
+	})
+
+	if explicit && !validSecretName(request.AuthSecret) {
+		fmt.Fprintln(stderr, "devcorator: --auth-secret must be a nonempty Podman secret name, not a path or credential value")
+		return 2
+	}
+
+	if !explicit {
+		request.AuthSecret = configured
+	}
+
+	component := profiles.CreateNativeProfilesComponent(stderr)
 	environment, err := component.Apply(context.Background(), request)
 
 	if err != nil {

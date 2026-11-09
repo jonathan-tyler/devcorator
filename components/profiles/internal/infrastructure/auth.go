@@ -14,7 +14,7 @@ type authAccount struct {
 	Directories []string
 }
 
-func (local Local) authBinding(ctx context.Context, image string, config map[string]any, name string) (string, authAccount, error) {
+func (native NativeEnvironment) authBinding(ctx context.Context, image string, config map[string]any, name string) (string, authAccount, error) {
 	user, _ := config["remoteUser"].(string)
 	containerUser, _ := config["containerUser"].(string)
 
@@ -30,14 +30,14 @@ func (local Local) authBinding(ctx context.Context, image string, config map[str
 		return "", authAccount{}, fmt.Errorf("auth binding requires updateRemoteUserUID=false for the declared account")
 	}
 
-	if _, err := local.command(ctx, "podman", "image", "inspect", image); err != nil {
-		if _, err := local.command(ctx, "podman", "pull", "--platform=linux/amd64", image); err != nil {
+	if _, err := native.command(ctx, "podman", "image", "inspect", image); err != nil {
+		if _, err := native.command(ctx, "podman", "pull", "--platform=linux/amd64", image); err != nil {
 			return "", authAccount{}, err
 		}
 	}
 
 	// Query only account metadata in the image, never host auth or secret contents.
-	output, err := local.command(ctx, "podman", "run", "--rm", "--name", name+"-account-probe", "--network=none", "--read-only",
+	output, err := native.command(ctx, "podman", "run", "--rm", "--name", name+"-account-probe", "--network=none", "--read-only",
 		"--cpus=1", "--memory=128m", "--pids-limit=64", "--user", user, "--entrypoint", "/bin/sh", image,
 		"-c", `id -u; id -g; getent passwd "$(id -u)"; printf '%s\n' "${XDG_DATA_HOME-}" "${HOME-}"`)
 

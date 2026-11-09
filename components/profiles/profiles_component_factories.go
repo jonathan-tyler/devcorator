@@ -7,8 +7,8 @@ import (
 	"github.com/jonathan-tyler/devcorator/components/profiles/internal/infrastructure"
 )
 
-func CreateLocalProfilesComponent(diagnostics io.Writer) ProfilesComponent {
-	adapter := infrastructure.Local{Diagnostics: diagnostics}
+func CreateNativeProfilesComponent(diagnostics io.Writer) ProfilesComponent {
+	adapter := infrastructure.NativeEnvironment{Diagnostics: diagnostics}
 
-	return ProfilesComponent{application: core.Application{Sources: adapter, Runtime: adapter}}
+	return ProfilesComponent{application: core.ProfilesComponentApplication{Sources: adapter, Runtime: adapter}}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host-only consumer of the disposable registry fixture.
+# Outer-only publication, resolution and target-sibling assertions.
 set -euo pipefail
 
 : "${FEATURE_REGISTRY:?Run through with-registry.sh}"
@@ -8,13 +8,12 @@ set -euo pipefail
 
 repo=$(pwd -P)
 install -m 0700 components/profiles/internal/infrastructure/podman-provider.sh "$FEATURE_OUTPUT/podman-provider"
-outer=
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
+
 sentinel=
 runtime=
 tags=()
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
-provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
-labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.publication=$FEATURE_OWNER")
 
 finish() {
   local exit_code=$?
@@ -22,18 +21,6 @@ finish() {
 
   if [[ -n "$runtime" ]] && podman container exists "$runtime"; then
     podman rm -f "$runtime" >/dev/null || exit_code=1
-  fi
-
-  if [[ -z "$outer" ]]; then
-    outer=$(podman ps -aq --filter "label=devcorator.publication=$FEATURE_OWNER" \
-      --filter "label=devcontainer.local_folder=$repo")
-  fi
-
-  if [[ -n "$outer" ]]; then
-    podman stop "$outer" >/dev/null || exit_code=1
-    [[ $(podman inspect --format '{{.State.Status}}' "$outer") == exited ]] || exit_code=1
-    podman network disconnect "$FEATURE_NETWORK" "$outer" >/dev/null || exit_code=1
-    printf 'Development subject: %s stopped-retained, registry network detached\n' "$outer"
   fi
 
   for tag in "${tags[@]}"; do
@@ -59,31 +46,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 git ls-files -z -- .devcontainer Containerfile go.mod cmd components architecture examples LICENSE.md THIRD_PARTY_NOTICES.md \
   | xargs -0 sha256sum > "$FEATURE_OUTPUT/sources.sha256"
-# Rootless pasta cannot be attached to a bridge after startup; scope the bridge to this subject.
-jq --arg repo "$repo" --arg network "$FEATURE_NETWORK" --arg name "$FEATURE_OWNER-outer" \
-  '.build.dockerfile = ($repo + "/Containerfile") | .build.context = $repo |
-   .runArgs += [("--network=" + $network), ("--name=" + $name)]' \
-  .devcontainer/devcontainer.json > "$FEATURE_OUTPUT/outer-config.json"
-provider+=(--override-config "$FEATURE_OUTPUT/outer-config.json")
-printf 'Development subject: workspace=%s config=%s/outer-config.json base=.devcontainer/devcontainer.json initial=absent owner=%s\n' \
-  "$repo" "$FEATURE_OUTPUT" "$FEATURE_OWNER"
-[[ -z $(podman ps -aq --filter "label=devcorator.publication=$FEATURE_OWNER" \
-  --filter "label=devcontainer.local_folder=$repo") ]]
-devcontainer up "${provider[@]}" "${labels[@]}" > "$FEATURE_OUTPUT/outer-up.json" 2> "$FEATURE_OUTPUT/outer-up.log"
-outer=$(jq -er .containerId "$FEATURE_OUTPUT/outer-up.json")
-printf 'Development subject ID: %s\n' "$outer"
-[[ $(podman inspect --format '{{index .Config.Labels "devcorator.publication"}}' "$outer") == "$FEATURE_OWNER" ]]
-podman inspect "$outer" | jq '.[0] | {Id,Image,Mounts,User:.Config.User}' > "$FEATURE_OUTPUT/outer-identity.json"
-jq -e --arg repo "$repo" 'any(.Mounts[]; .Source == $repo and .Destination == $repo)' \
-  "$FEATURE_OUTPUT/outer-identity.json" >/dev/null
-devcontainer exec "${provider[@]}" "${labels[@]}" bash tests/container-checks.sh > "$FEATURE_OUTPUT/source-checks.log" 2>&1
-devcontainer exec "${provider[@]}" "${labels[@]}" sh -c 'id; devcontainer --version; node --version; go version' \
-  > "$FEATURE_OUTPUT/outer-client.txt"
-printf 'Host client: uid=%s cli=%s node=%s\n' "$(id -u)" "$(devcontainer --version)" "$(node --version)"
+{ id; devcontainer --version; node --version; go version; podman version; } > "$FEATURE_OUTPUT/outer-client.txt"
+printf 'Outer publication client: uid=%s workspace=%s registry=%s\n' "$(id -u)" "$repo" "$FEATURE_REGISTRY"
 podman pull "$base" > "$FEATURE_OUTPUT/base-pull.log" 2>&1
 sentinel=$(podman create --name "$FEATURE_OWNER-sentinel" --label "devcorator.publication=$FEATURE_OWNER-sentinel" "$base")
-outer_cli=(podman exec --workdir "$repo" --env "NODE_EXTRA_CA_CERTS=$FEATURE_CA" \
-  --env "DOCKER_CONFIG=$FEATURE_OUTPUT/docker" "$outer" devcontainer)
 
 observe() {
   local phase=$1 version=$2 expected=$3
@@ -105,15 +71,11 @@ observe() {
     "https://$FEATURE_REGISTRY/v2/synthetic/greeting/blobs/$layer" > "$FEATURE_OUTPUT/$phase-layer.tgz"
   [[ "sha256:$(sha256sum "$FEATURE_OUTPUT/$phase-layer.tgz" | cut -d' ' -f1)" == "$layer" ]]
   [[ $(tar -xOf "$FEATURE_OUTPUT/$phase-layer.tgz" ./message.txt) == "$expected" ]]
-  "${outer_cli[@]}" features info manifest "$FEATURE_OUTER_REGISTRY/synthetic/greeting:1" \
-    --output-format json > "$FEATURE_OUTPUT/$phase-outer-cli.json"
-  [[ $(jq -er .canonicalId "$FEATURE_OUTPUT/$phase-outer-cli.json") == "$FEATURE_OUTER_REGISTRY/synthetic/greeting@$digest" ]]
-
-  workspace=$FEATURE_OUTPUT/$phase
+  workspace=$FEATURE_OUTPUT/$phase/target-project
   mkdir -p "$workspace/.devcontainer"
-  cp tests/publication/fixture/Containerfile "$workspace/.devcontainer/"
+  cp tests/publication/fixture/target-project/.devcontainer/Containerfile "$workspace/.devcontainer/"
   printf '// Native JSONC Feature profile; no publication-specific schema.\n' > "$workspace/.devcontainer/devcontainer.json"
-  jq --arg ref "$ref" '.features = {($ref): {}}' tests/publication/fixture/devcontainer.json \
+  jq --arg ref "$ref" '.features = {($ref): {}}' tests/publication/fixture/target-project/.devcontainer/devcontainer.json \
     > "$workspace/profile.json"
 
   if [[ "$phase" == new ]]; then
@@ -140,6 +102,8 @@ observe() {
 }
 
 cp -R tests/publication/feature "$FEATURE_OUTPUT/feature"
+devcontainer features package "$FEATURE_OUTPUT/feature" --output-folder "$FEATURE_OUTPUT/packages-old" \
+  > "$FEATURE_OUTPUT/package-old.log" 2>&1
 devcontainer features publish "$FEATURE_OUTPUT/feature" \
   --registry "$FEATURE_REGISTRY" --namespace synthetic > "$FEATURE_OUTPUT/publish-old.log" 2>&1
 observe old 1.0.0 'Hello from the first revision.'
@@ -148,6 +112,8 @@ observe old 1.0.0 'Hello from the first revision.'
 jq '.version = "1.1.0"' "$FEATURE_OUTPUT/feature/devcontainer-feature.json" > "$FEATURE_OUTPUT/changed.json"
 mv "$FEATURE_OUTPUT/changed.json" "$FEATURE_OUTPUT/feature/devcontainer-feature.json"
 printf 'Hello from the changed revision.\n' > "$FEATURE_OUTPUT/feature/message.txt"
+devcontainer features package "$FEATURE_OUTPUT/feature" --output-folder "$FEATURE_OUTPUT/packages-new" \
+  > "$FEATURE_OUTPUT/package-new.log" 2>&1
 devcontainer features publish "$FEATURE_OUTPUT/feature" \
   --registry "$FEATURE_REGISTRY" --namespace synthetic > "$FEATURE_OUTPUT/publish-new.log" 2>&1
 observe new 1.1.0 'Hello from the changed revision.'

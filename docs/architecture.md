@@ -8,19 +8,15 @@ See [profile application](profile-application.md) for supported inputs and runti
 
 ## Ownership and dependencies
 
-- `components/application` is the supported application component surface.
-  `ApplicationComponent.Describe` owns identity and available-capability meaning.
-- Component policy lives in `internal/core`. `internal/infrastructure` is the
-  component-local adapter location; it has no adapter or speculative port because
-  application information currently has no external dependencies.
-- `cmd/devcorator` composes the component explicitly and owns argument validation,
-  terminal rendering, diagnostics and process exit codes. It is a driving adapter,
-  not a business component.
+- `cmd/devcorator` owns help, argument/settings input, auth-name precedence,
+  terminal rendering, diagnostics and process exit codes. It composes profiles
+  explicitly as a driving adapter, not a business component. Static help needs
+  neither a separate component nor configuration access.
 - `components/profiles` owns profile validation, environment selection and the
   invariant that reuse is not an update. Its public `ProfilesComponent.Apply`
   returns the selected container and effective-state identities. Core owns source
-  and runtime ports; local filesystem, Dev Container CLI and Podman adapters stay
-  behind the component's construction boundary. No shared workflow model is needed.
+  and runtime ports; filesystem, installed Dev Container CLI and Podman access stay
+behind the component's construction boundary. No shared workflow model is needed.
 
 Keep one module. Consumers use component root packages, never sibling internals.
 Core must not depend on infrastructure; components must not depend on commands.
@@ -41,11 +37,13 @@ native orchestration. The build-context allowlist includes only application
 source, its module file and the existing environment probes, not examples,
 verification fixtures, output, Git state or personal configuration.
 
-Run `bash tests/verify.sh` on the supported rootless Podman host. It uses the
-selected development container for Go checks/native process tests, checks the
-actual runtime without mounts/network, and builds the local Feature fixture
-through the installed Dev Container CLI. No host Go installation is needed.
-The profile suite also binds the host-installed OpenCode executable read-only into
-its synthetic runtime to verify auth discovery, without a provider login or request.
+Run `bash tests/host/verify.sh` on the supported rootless Podman host. The canonical
+outer environment runs Go checks, component/process tests, explicit Feature
+packaging/publication and target-sibling runtime assertions. No host Go or OpenCode
+installation is needed. Runtime auth discovery uses the actual tools Feature.
+Component tests and their controlled-tool fixtures live under `components/profiles`
+and run independently of assembled output. CLI/settings cases stay with the command;
+architecture policy stays under `architecture`. Live publication, lifecycle and
+artifact-exclusion assertions stay with their broader interaction owner under `tests/`.
 See [development environment](development-environment.md) for the separate
 environment/socket/sibling verification entrypoint.

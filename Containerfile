@@ -17,7 +17,8 @@ ARG USER_UID=1000
 ARG USER_GID=1000
 
 RUN dnf install -y --setopt=install_weak_deps=False \
-      nodejs24 nodejs24-npm podman-remote jq findutils tar gzip && \
+      nodejs24 nodejs24-npm podman-remote jq findutils tar gzip \
+      curl openssl diffutils ShellCheck && \
     dnf clean all && \
     groupadd --gid "${USER_GID}" nonroot && \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
@@ -31,7 +32,8 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund @devcontainers/cl
 
 COPY .devcontainer/dev-podman.sh /usr/local/bin/dev-podman
 COPY .devcontainer/check-ready.sh /usr/local/bin/dev-environment-check
-RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check
+RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check && \
+    ln -s /usr/local/bin/dev-podman /usr/local/bin/podman
 USER nonroot
 WORKDIR /home/nonroot
 CMD ["sleep", "infinity"]

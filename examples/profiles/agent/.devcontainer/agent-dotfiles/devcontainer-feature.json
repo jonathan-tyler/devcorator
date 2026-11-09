@@ -1,7 +1,0 @@
-{
-  "id": "agent-dotfiles",
-  "version": "1.0.0",
-  "name": "Synthetic agent dotfiles",
-  "description": "Install original synthetic rendered files into the declared nonroot home, overwriting matching samples.",
-  "installsAfter": ["./agent-tools"]
-}

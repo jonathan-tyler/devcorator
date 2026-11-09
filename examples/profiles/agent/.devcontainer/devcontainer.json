@@ -1,7 +1,7 @@
 {
   "name": "agent",
   "features": {
-    "./agent-dotfiles": {},
-    "./agent-tools": {}
+    "./dotfiles-agent": {},
+    "./tools-agent": {}
   }
 }

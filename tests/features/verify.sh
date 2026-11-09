@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Host-only: real CLI build/start/exec, never direct host installer execution.
+# Outer-only: real CLI build/start/exec and target-sibling assertions.
 set -euo pipefail
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
 cd "$repo"
-# shellcheck source=.devcontainer/setup-host.sh
-source .devcontainer/setup-host.sh
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-features.XXXXXX")
-workspace=$(mktemp -d "$repo/tests/features/.workspace.XXXXXX")
-FEATURE_TEST_OWNER="${TEST_RUN_PREFIX:-devcorator}-$(basename "$workspace")"
+workspace=$run/target-project
+mkdir "$workspace"
+FEATURE_TEST_OWNER=$(basename "$run")
 export FEATURE_TEST_OWNER
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
 subject=
@@ -61,8 +61,8 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$workspace/.devcontainer"
-cp tests/features/fixture/* "$workspace/.devcontainer/"
-jq --arg name "$FEATURE_TEST_OWNER-subject" '.runArgs += ["--name="+$name]' tests/features/fixture/devcontainer.json > "$workspace/.devcontainer/devcontainer.json"
+cp tests/features/fixture/target-project/.devcontainer/* "$workspace/.devcontainer/"
+jq --arg name "$FEATURE_TEST_OWNER-subject" '.runArgs += ["--name="+$name]' tests/features/fixture/target-project/.devcontainer/devcontainer.json > "$workspace/.devcontainer/devcontainer.json"
 cp -R examples/features/tools examples/features/dotfiles "$workspace/.devcontainer/"
 printf 'Feature subject: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$workspace" "$FEATURE_TEST_OWNER"
 podman run --rm --name "$FEATURE_TEST_OWNER-base-probe" --user 0 --cpus=2 --memory=1g --entrypoint /bin/bash \

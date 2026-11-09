@@ -11,7 +11,7 @@ type ProfilesApplyRequest = core.ApplyRequest
 type ProfilesEnvironment = core.Environment
 
 type ProfilesComponent struct {
-	application core.Application
+	application core.ProfilesComponentApplication
 }
 
 func (component ProfilesComponent) Apply(ctx context.Context, request ProfilesApplyRequest) (ProfilesEnvironment, error) {

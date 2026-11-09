@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 phase=$1
+
 [[ $(<.devcontainer/resource.txt) == 'synthetic adjacent resource' ]]
 
 if [[ "$phase" == initialize ]]; then
-  [[ ! -f /run/.containerenv && ! -f /.dockerenv ]]
-  scope=host
+  [[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
+  scope=outer-cli
 else
   [[ -f /run/.containerenv || -f /.dockerenv ]]
   [[ $(id -un) == nonroot && "$HOME" == /home/nonroot ]]

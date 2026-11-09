@@ -9,10 +9,11 @@ Dev Container CLI operation; application startup never publishes anything.
 On the supported [rootless Podman host](development-environment.md), run:
 
 ```bash
-bash tests/publication/verify.sh
+bash tests/publication/host/with-registry.sh bash tests/publication/exercise.sh
 ```
 
-The host also needs OpenSSL, curl, tar, jq and ShellCheck. Serialize engine-backed
+The host also needs OpenSSL, curl and jq. The outer lab supplies Go, ShellCheck,
+tar and the publication CLI. Serialize engine-backed
 checks with other work on a shared host using the host's scheduling mechanism.
 The runner records capacity before building and preserves the development
 environment's resource limits. Feature builds are serial and bounded separately.
@@ -25,8 +26,8 @@ use only the native `features` field; the second profile omits the optional
 `name`. Missing CA trust must reject both resolution and publication, leave the
 major unchanged and leave the rejected version absent.
 
-Publishing and image-building resolution run in the host CLI. An exclusively
-owned outer environment also resolves both manifests using its installed CLI.
+Explicit packaging, publishing and image-building resolution run in the canonical
+outer lab using its installed CLI; payload assertions run in target siblings.
 The host endpoint is a random port bound only to `127.0.0.1`; the outer uses the
 registry's unique DNS name and port 5000 on an isolated bridge. Outer loopback is
 not host loopback. A generated override adds that bridge at outer startup,
@@ -35,10 +36,11 @@ canonical workspace path.
 
 ## Reuse the registry fixture
 
-`with-registry.sh command [args...]` owns startup, HTTPS readiness and cleanup.
-It exports `FEATURE_REGISTRY` (host authority), `FEATURE_OUTER_REGISTRY` (bridge
-authority), `FEATURE_NETWORK`, `FEATURE_CA`, `FEATURE_OWNER` and `FEATURE_OUTPUT`
-to its child. It provides process-scoped `NODE_EXTRA_CA_CERTS` and an empty
+`host/with-registry.sh command [args...]` owns registry/outer startup, HTTPS readiness,
+exact-ID outer shutdown and cleanup. It enters the outer lab to execute its child,
+with `FEATURE_REGISTRY` set to the bridge authority and `FEATURE_CA`, `FEATURE_OWNER`
+and `FEATURE_OUTPUT` identifying disposable resources. It provides process-scoped
+`NODE_EXTRA_CA_CERTS` and an empty
 `DOCKER_CONFIG`; curl consumers must pass `--cacert "$FEATURE_CA"`. It never
 changes host trust, services or credential files. Use trusted synthetic payloads
 only; the registry deliberately has no authentication.
@@ -46,7 +48,7 @@ only; the registry deliberately has no authentication.
 For explicit native publication without the complete check:
 
 ```bash
-bash tests/publication/with-registry.sh bash -c \
+bash tests/publication/host/with-registry.sh bash -c \
   'devcontainer features publish tests/publication/feature \
     --registry "$FEATURE_REGISTRY" --namespace synthetic'
 ```
@@ -56,8 +58,8 @@ The resulting native reference has the form
 it directly as a key in a JSONC profile's `features` object, with `{}` as its
 options. References are observations, not a new pipeline schema. They are
 consumable only while the fixture runs and only from a client that can reach the
-authority and trusts the fixture CA. The child owns stopping and detaching any
-development subjects it creates before returning.
+authority and trusts the fixture CA. Child runners own disposable consumers;
+the host wrapper owns its development subject and the registry.
 
 ## Ownership, cleanup and provenance
 
@@ -72,9 +74,8 @@ An uncatchable interruption requires reconciling the printed exact identities
 before cleanup. Do not operate on another run's resources.
 
 The registry image pin and platform provenance are colocated in
-`tests/publication/with-registry.sh`. The Feature and scripts are original MIT
-project work, implementing the [native Feature distribution contract][distribution];
-no upstream sample source is copied. This local HTTPS fixture does not establish
+`tests/publication/host/with-registry.sh`. The Feature implements the
+[native Feature distribution contract][distribution]. This local HTTPS fixture does not establish
 real private-registry security, authentication, cache reuse or public-release
 readiness.
 

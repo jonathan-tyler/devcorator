@@ -1,7 +1,7 @@
 # Local agent payloads
 
 `examples/profiles/agent/.devcontainer/` contains a native Feature selection and
-its original local sources. The profile's `devcontainer.json` has only `name` and
+its local sources. The profile's `devcontainer.json` has only `name` and
 `features`; it is selection input, not a complete environment or an application
 loader. Keep local references relative to that file and beneath `.devcontainer/`.
 An environment consumer supplies its own base, user, workspace and runtime policy.
@@ -10,7 +10,7 @@ publication remains an explicit external CLI operation, not part of `up`.
 
 ## Tools and synthetic files
 
-`agent-tools` supports Hummingbird Linux/amd64 builders with DNF and root during
+`tools-agent` supports Hummingbird Linux/amd64 builders with DNF and root during
 Feature installation. It prefers `vim-minimal`, which provides Vim's `vi`, rather
 than a Neovim replacement. Hummingbird also supplies CA certificates, curl,
 tar/gzip. The builder's glibc provides the standalone OpenCode binary's dynamic
@@ -19,16 +19,17 @@ is required for this package set.
 Package signatures remain enabled; package versions follow the configured
 Hummingbird repository, not a locked RPM snapshot.
 
-`agent-tools/release.env` is the explicit OpenCode release/build input. Updating it
+`tools-agent/release.env` is the explicit OpenCode release/build input. Updating it
 requires selecting a stable major-1 release from the official upstream releases,
 reviewing its Linux x64 glibc archive, and updating both archive and license hashes.
 The installer never resolves `latest`. GitHub's asset SHA-256 detects mismatched
 downloads; it is not independent publisher-signature verification. The versioned
 MIT notice is installed alongside the binary under `/usr/local/share/licenses/`.
 
-`agent-dotfiles` uses native `installsAfter` metadata to follow `agent-tools` even
+`dotfiles-agent` uses native `installsAfter` metadata to follow `tools-agent` even
 though the selection lists dotfiles first. Both Features must be selected: soft
-ordering does not install dependencies. The dotfiles installer requires the
+ordering does not install dependencies. Copying does not require either executable.
+The dotfiles installer requires the
 existing nonroot account's actual absolute home and refuses destination symlinks.
 It deliberately overwrites `.vimrc` and `.config/devcorator/agent.conf` with
 synthetic rendered bytes, owned by that user/group, with file mode `0644` and
@@ -38,16 +39,16 @@ The minimal `vi` reads `.virc` by default; `.vimrc` is an overwrite/ownership sa
 not a claim that minimal `vi` loads that file automatically.
 
 When publishing copies of these sources, change the dotfiles Feature's
-`installsAfter` entry from `./agent-tools` to the tools Feature's fully qualified
-OCI identity without its version, e.g., `registry.example/team/agent-tools`.
+`installsAfter` entry from `./tools-agent` to the tools Feature's fully qualified
+OCI identity without its version, e.g., `registry.example/team/tools-agent`.
 The native CLI matches distribution identities; a local path does not order a
 published Feature. Keep the original local example unchanged when preparing
 publication copies. There is no implicit dependency rewrite or publication in `up`.
 
 ## Verification
 
-Run `bash tests/agent-features/verify.sh` from a supported rootless Podman host
-with the installed Dev Container CLI. It supplies a pinned Hummingbird
+Run `bash tests/host/verify.sh` from a supported rootless Podman host.
+Its outer-only `tests/agent-features/verify.sh` supplies a pinned Hummingbird
 core-runtime builder and real nonroot home around the unchanged native selection,
 then uses actual CLI build/up/exec. It checks a functional Vim edit, exact OpenCode
 version and help without provider authentication, dynamic runtime libraries,
@@ -62,9 +63,10 @@ The fixture uses no auth/home mounts or fixed ports. Its uniquely labelled
 disposable containers/images are removed; shared images and unrelated subjects
 are preserved. Raw logs stay beneath ignored `tests/output/`.
 
-`bash tests/assembled-agent/verify.sh` combines the disposable HTTPS publication
-fixture with native `up` and real installed agent payloads. Run it on the host
-with exclusive access to the engine build slot. It requires network access to
+The outer-only `tests/assembled-agent/exercise.sh` combines the disposable HTTPS
+publication fixture with native `up` and real installed agent payloads. The host
+bootstrap serializes these checks; callers must also serialize shared engine work.
+It requires network access to
 the pinned images and official OpenCode releases, and container Go builds the
 native executable. It checks ordered installation, immutable resolution,
 dotfiles-only cache reuse, an explicit release-input change, lifecycle recurrence,

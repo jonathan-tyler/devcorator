@@ -6,8 +6,10 @@ This is a trusted development environment, **not a sandbox**.
 ## Prerequisites and usage
 
 The host needs `devcontainer`, Podman with an active rootless Unix socket, Bash,
-and ordinary Linux utilities. Verification also needs jq and ShellCheck. Host Go
-is not required. Configure the user socket outside this repository if needed;
+and ordinary Linux utilities. Verification also needs jq, OpenSSL and curl; the
+focused environment bootstrap uses host ShellCheck. The canonical outer lab owns
+Go, Feature packaging/publication and the remaining check tooling. Host Go and
+OpenCode are not required. Configure the user socket outside this repository if needed;
 see [Podman's service guide][service]. No helper installs packages, starts host
 services, or changes permissions.
 
@@ -15,7 +17,7 @@ From the checkout on the host:
 
 ```bash
 cd "$(pwd -P)"
-source .devcontainer/setup-host.sh
+source .devcontainer/host/setup.sh
 devcontainer up --workspace-folder "$PWD" --docker-path podman --docker-compose-path /usr/bin/false
 devcontainer exec --workspace-folder "$PWD" --docker-path podman --docker-compose-path /usr/bin/false bash
 ```
@@ -58,7 +60,7 @@ or permission broadening as a workaround.
 On the **host**, run the explicitly host-only bootstrap:
 
 ```bash
-bash .devcontainer/tests/host-verify.sh
+bash .devcontainer/tests/host/verify.sh
 ```
 
 It checks shell/JSON inputs and launches through direct host `devcontainer up` and

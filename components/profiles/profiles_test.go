@@ -1,0 +1,133 @@
+package profiles_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jonathan-tyler/devcorator/components/profiles"
+)
+
+func writeFile(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProfileValidationPrecedesFacilities(t *testing.T) {
+	t.Setenv("PATH", "/nonexistent")
+
+	for _, scenario := range []struct{ name, fragment, want string }{
+		{"malformed", `{"features":`, "parse"},
+		{"no features", `{"name":"profile"}`, "requires native features"},
+		{"null features", `{"features":null}`, "features must be an object"},
+		{"wrong options", `{"features":{"./proof":42}}`, "native boolean, string or object"},
+		{"image override", `{"features":{},"image":"unexpected"}`, "unsupported profile field"},
+		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "install devcontainer"},
+		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "install devcontainer"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			workspace, profile := t.TempDir(), t.TempDir()
+			writeFile(t, filepath.Join(profile, "devcontainer.json"), scenario.fragment, 0600)
+			_, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
+				WorkspaceFolder: workspace, ProfileFolder: profile,
+			})
+
+			if err == nil || !strings.Contains(err.Error(), scenario.want) {
+				t.Fatalf("expected %s before facilities: %v", scenario.want, err)
+			}
+		})
+	}
+}
+
+func TestUnreadableProfile(t *testing.T) {
+	workspace, profile := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{}}`, 0000)
+	_, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
+		WorkspaceFolder: workspace, ProfileFolder: profile,
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("expected unreadable profile diagnostic: %v", err)
+	}
+}
+
+func TestNativeProfileCreateAndReuse(t *testing.T) {
+	bin, workspace, profile, temporary := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("TMPDIR", temporary)
+	t.Setenv("PROFILE_TEST_EXISTING", "")
+	t.Setenv("PROFILE_TEST_AUTH", "")
+
+	for _, tool := range []string{"podman", "devcontainer"} {
+		data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		writeFile(t, filepath.Join(bin, tool), string(data), 0700)
+	}
+
+	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer.json"), `{"image":"example.test/project@sha256:fixed","remoteUser":"nonroot","postStartCommand":"echo ready"}`, 0600)
+	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer-lock.json"), `{"features":{}}`, 0600)
+	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{"./proof":{"enabled":true},"example.test/features/remote:1":{}}}`, 0600)
+	writeFile(t, filepath.Join(profile, "proof", "resource.txt"), "profile-relative bytes", 0600)
+	component := profiles.CreateNativeProfilesComponent(io.Discard)
+	request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile}
+	environment, err := component.Apply(context.Background(), request)
+
+	if err != nil || environment.Reused || environment.ContainerID != "controlled-container" || environment.WorkspaceFolder != workspace {
+		t.Fatalf("fresh creation: %+v %v", environment, err)
+	}
+
+	data, err := os.ReadFile(environment.EffectiveConfig)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var effective map[string]any
+
+	if err := json.Unmarshal(data, &effective); err != nil {
+		t.Fatal(err)
+	}
+
+	if effective["image"] != "example.test/project@sha256:fixed" || effective["remoteUser"] != "nonroot" || effective["postStartCommand"] != "echo ready" {
+		t.Fatalf("project semantics changed: %s", data)
+	}
+
+	resource, err := os.ReadFile(filepath.Join(environment.EffectiveWorkspace, ".devcontainer", "sources", "1", "0", "proof", "resource.txt"))
+
+	if err != nil || string(resource) != "profile-relative bytes" {
+		t.Fatalf("profile-relative source: %q %v", resource, err)
+	}
+
+	t.Setenv("PROFILE_TEST_EXISTING", environment.EffectiveWorkspace)
+	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{"./unavailable":{}}}`, 0600)
+	reused, err := component.Apply(context.Background(), request)
+
+	if err != nil || !reused.Reused || reused != (profiles.ProfilesEnvironment{
+		ContainerID: environment.ContainerID, WorkspaceFolder: workspace,
+		EffectiveWorkspace: environment.EffectiveWorkspace, EffectiveConfig: environment.EffectiveConfig, Reused: true,
+	}) {
+		t.Fatalf("reuse must retain the existing identity and effective state: %+v %v", reused, err)
+	}
+
+	t.Setenv("PROFILE_TEST_AUTH", "another-binding")
+	_, err = component.Apply(context.Background(), request)
+
+	if err == nil || !strings.Contains(err.Error(), "reuse is not an update") {
+		t.Fatalf("changed binding accepted: %v", err)
+	}
+}

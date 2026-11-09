@@ -26,8 +26,10 @@ other engines, platforms, SELinux arrangements and arbitrary users are not verif
 The CLI's local Feature containment rule requires a disposable effective workspace.
 Only the selected local Feature trees and project lockfile are copied there. The
 effective configuration retains the project's image, workspace mount, user, hooks
-and workspace substitutions. Host initialization commands retain their original
-workspace cwd and string/argv/parallel-object semantics. Other lifecycle commands
+and workspace substitutions. Initialization commands retain their original
+workspace cwd and string/argv/parallel-object semantics in the CLI invocation
+context: the physical host for host invocation, or the outer environment for
+outer invocation. Other lifecycle commands
 run natively in the project's container workspace. Parallel object entries have
 no promised ordering relative to each other.
 
@@ -53,8 +55,26 @@ container ID. `exec` does not itself establish an attach event.
 
 ## Runtime auth
 
-Omitting `--auth-secret` adds no auth binding. Supplying it names an existing Podman
-secret; it never supplies credential bytes or reads host auth. The supported account
+The CLI reads optional JSONC at `$XDG_CONFIG_HOME/devcorator/config.jsonc`, falling
+back to `~/.config/devcorator/config.jsonc` when XDG_CONFIG_HOME is unset or empty:
+
+```jsonc
+{
+  // A secret name only, never credential bytes or an auth-file path.
+  "authSecret": "existing-podman-secret-name",
+}
+```
+
+An explicit `--auth-secret NAME` overrides this setting. A missing file/key/flag
+means no injection. An explicit empty flag is invalid, not a disable switch.
+Malformed JSONC and invalid supplied names fail before launch, even when overridden;
+only the selected secret's existence/access is checked. Names use letters, digits,
+underscore, dot or hyphen, beginning with a letter or digit. Help never reads
+settings, and the CLI never writes them. Unknown keys are left available for future
+extensions at this same path. This does not add profile discovery or runtime defaults.
+
+The resolved name identifies an existing Podman secret; it never supplies credential
+bytes or reads host auth. The supported account
 must be declared, have consistent image/project `HOME`, and use
 `updateRemoteUserUID: false`. The auth target is
 `$XDG_DATA_HOME/opencode/auth.json`, falling back to
@@ -71,15 +91,16 @@ and removes only its own generated dummy secret.
 
 ## Verification
 
-`bash tests/verify.sh` builds the native process with container Go, runs process
-validation and architecture checks, then exercises synthetic profile installation,
+`bash tests/host/verify.sh` builds the native process with outer Go, runs independent
+component/settings/process validation and architecture checks, then exercises synthetic installation,
 all lifecycle phases, unchanged-container restart, explicit attach, required-hook
 failure, auth omission/missing-secret/read-only behavior and source preservation.
-It uses the host-installed OpenCode executable for auth discovery only. Go tests
+It uses Feature-installed OpenCode for auth discovery, not a host substitute. Go tests
 assert recorded event identities/order/recurrence and scan named Feature, build,
 image/layer, argument and diagnostic artifact classes for known dummy bytes.
 This is not a general secrets audit or proof of authenticated provider usefulness.
-The small public hello Feature exercises OCI selection/options alongside the
-independent local Feature; its disposable lock records the resolved digest and
-remains unchanged on reuse. Registry configuration for this fixture is synthetic,
-not the developer's registry credentials.
+The focused `tests/profile-runtime/host/verify.sh` smoke additionally proves physical-
+host initialization and native fresh/reuse with a container-built binary. Its
+`target-project/.devcontainer` and `overlay-profiles/agent` fixtures are separate
+from the outer development definition. Registry and auth configuration are isolated,
+not the developer's credentials.

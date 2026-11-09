@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Host-only: build and run the actual distroless image without development mounts.
+# Outer-only: build and assert the actual distroless target sibling without development mounts.
 set -euo pipefail
+
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
 cd "$repo"
