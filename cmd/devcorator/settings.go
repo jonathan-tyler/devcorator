@@ -125,6 +125,16 @@ func settingsObject(data []byte) (map[string]json.RawMessage, error) {
 		} else if character == '"' {
 			inString = true
 		} else if character == ',' {
+			previous := index - 1
+
+			for previous >= 0 && (data[previous] == ' ' || data[previous] == '\n' || data[previous] == '\r' || data[previous] == '\t') {
+				previous--
+			}
+
+			if previous < 0 || data[previous] == '{' || data[previous] == '[' || data[previous] == ',' || data[previous] == ':' {
+				return nil, fmt.Errorf("expected a value before comma")
+			}
+
 			next := index + 1
 
 			for next < len(data) && (data[next] == ' ' || data[next] == '\n' || data[next] == '\r' || data[next] == '\t') {

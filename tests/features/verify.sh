@@ -5,6 +5,10 @@ set -euo pipefail
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
 cd "$repo"
 [[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
+export DEV_UID DEV_GID
+DEV_UID=$(id -u)
+DEV_GID=$(id -g)
+
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-features.XXXXXX")
 workspace=$run/target-project

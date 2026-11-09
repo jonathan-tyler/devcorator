@@ -18,7 +18,7 @@ func TestDummyAuthExcludedFromNamedArtifacts(t *testing.T) {
 	directory := os.Getenv("PROFILE_PROOF_DIR")
 
 	if directory == "" {
-		t.Skip("requires host native runtime-auth proof")
+		t.Skip("requires live assembled-agent runtime-auth observations")
 	}
 
 	data, err := os.ReadFile(filepath.Join(directory, "dummy-auth.json"))

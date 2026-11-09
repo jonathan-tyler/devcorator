@@ -18,6 +18,8 @@ outer=
 engine=(podman --remote --url "$CONTAINER_HOST")
 provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.verification=$owner")
+jq --arg name "$owner-development" '.runArgs += ["--name="+$name]' .devcontainer/devcontainer.json > "$run/outer-config.json"
+provider+=(--config "$repo/.devcontainer/devcontainer.json" --override-config "$run/outer-config.json")
 
 finish() {
   local exit_code=$?

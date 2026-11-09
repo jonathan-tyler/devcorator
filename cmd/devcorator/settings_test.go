@@ -27,6 +27,7 @@ func TestAuthSettingsSelection(t *testing.T) {
 		{name: "absent file", want: "no-auth-selected"},
 		{name: "absent key and extensible reader", settings: `{"future":{"url":"https://example.test/"}}`, want: "no-auth-selected"},
 		{name: "malformed", settings: `{"authSecret":`, want: "settings"},
+		{name: "comma without value", settings: `{,}`, want: "settings"},
 		{name: "unclosed comment", settings: `{/*`, want: "settings"},
 		{name: "null object", settings: `null`, want: "settings"},
 		{name: "empty configured", settings: `{"authSecret":""}`, want: "authSecret"},
