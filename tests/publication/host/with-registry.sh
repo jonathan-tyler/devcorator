@@ -23,7 +23,7 @@ registry=
 network=
 volume=
 outer=
-provider=(--workspace-folder "$repo" --config "$repo/.devcontainer/devcontainer.json" --docker-path podman --docker-compose-path /usr/bin/false)
+provider=(--workspace-folder "$repo" --config "$repo/.devcontainer/devcontainer.json" --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.publication-lab=$FEATURE_OWNER")
 
 # Source: Hummingbird Distribution 3.1.2 default, verified Linux/amd64 child manifest.
@@ -138,6 +138,9 @@ jq --arg network "$FEATURE_NETWORK" --arg name "$FEATURE_OWNER-lab" \
 provider+=(--override-config "$FEATURE_OUTPUT/outer-config.json")
 printf 'Development subject: workspace=%s canonical=.devcontainer/devcontainer.json override=%s initial=absent owner=%s\n' \
   "$repo" "$FEATURE_OUTPUT/outer-config.json" "$FEATURE_OWNER"
+export DEV_PODMAN_EVENTS_SINCE
+DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
+printf 'Startup events since: %s\n' "$DEV_PODMAN_EVENTS_SINCE"
 timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$FEATURE_OUTPUT/outer-up.json" 2> "$FEATURE_OUTPUT/outer-up.log"
 outer=$(jq -er .containerId "$FEATURE_OUTPUT/outer-up.json")
 printf 'Development subject ID: %s\n' "$outer"

@@ -16,7 +16,7 @@ run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-environment.X
 owner=$(basename "$run")
 outer=
 engine=(podman --remote --url "$CONTAINER_HOST")
-provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
+provider=(--workspace-folder "$repo" --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.verification=$owner")
 jq --arg name "$owner-development" '.runArgs += ["--name="+$name]' .devcontainer/devcontainer.json > "$run/outer-config.json"
 provider+=(--config "$repo/.devcontainer/devcontainer.json" --override-config "$run/outer-config.json")
@@ -59,6 +59,9 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf 'Outer subject: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s final=stopped-retained\n' "$repo" "$owner"
+export DEV_PODMAN_EVENTS_SINCE
+DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
+printf 'Startup events since: %s\n' "$DEV_PODMAN_EVENTS_SINCE"
 timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$run/outer-up.json" 2> "$run/outer-up.log"
 outer=$(jq -er '.containerId' "$run/outer-up.json")
 printf 'Outer ID: %s\n' "$outer"
