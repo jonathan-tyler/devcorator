@@ -59,7 +59,7 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 printf 'Outer subject: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s final=stopped-retained\n' "$repo" "$owner"
-timeout --signal=TERM 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$run/outer-up.json" 2> "$run/outer-up.log"
+timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$run/outer-up.json" 2> "$run/outer-up.log"
 outer=$(jq -er '.containerId' "$run/outer-up.json")
 printf 'Outer ID: %s\n' "$outer"
 [[ $("${engine[@]}" inspect --format '{{index .Config.Labels "devcorator.verification"}}' "$outer") == "$owner" ]]
