@@ -38,10 +38,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 func up(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("up", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+
 	var request profiles.ProfilesApplyRequest
+
 	flags.StringVar(&request.WorkspaceFolder, "workspace-folder", "", "Project workspace directory (required)")
 	flags.StringVar(&request.ProfileFolder, "profile", "", "Native Feature profile directory (required)")
 	flags.StringVar(&request.AuthSecret, "auth-secret", "", "Existing Podman secret name; runtime read-only OpenCode auth binding")
+
 	err := flags.Parse(args)
 
 	if err == flag.ErrHelp {
@@ -61,6 +64,7 @@ func up(args []string, stdout, stderr io.Writer) int {
 	}
 
 	explicit := false
+
 	flags.Visit(func(option *flag.Flag) {
 		if option.Name == "auth-secret" {
 			explicit = true
