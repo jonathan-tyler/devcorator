@@ -193,6 +193,11 @@ if [[ $action == finish-profile ]]; then
 fi
 
 [[ ! -e $state && ! -L $state ]] || die 'Unfinished/stale trial exists. Run finish-profile to reconcile it; do not replace it.'
+
+# Lab exec also forwards stdin. Reserve the user's stream for target entry, not preparation.
+exec 8<&0
+exec </dev/null
+
 printf '%s\n' \
   'WARNING: trusted profile code executes with host-engine authority.' \
   'Private profile inputs may persist in local images, caches, logs and effective state.' \
@@ -299,5 +304,5 @@ save --arg id "$target" --arg effective "$effective" --arg config "$effective_co
   '.targetId = $id | .effectiveWorkspace = $effective | .effectiveConfig = $config | .phase = "ready"'
 printf 'Trial ready: revision=%s dirty=%s; private identity/state=%s\n' "$revision" "$([[ -z $dirty ]] && printf no || printf yes)" "$state"
 devcontainer exec --workspace-folder "$effective" --config "$effective_config" --container-id "$target" \
-  --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false "${entry[@]}"
+  --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false "${entry[@]}" <&8
 printf 'Entry exited; run finish-profile to remove the target and reconcile the lab. No verdict recorded.\n'

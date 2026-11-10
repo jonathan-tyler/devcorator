@@ -67,6 +67,7 @@ trap 'exit 143' TERM
 
 git ls-files -z examples/profiles/agent | xargs -0 sha256sum > "$run/sources.before"
 bash "$runner" try-profile "$profile" -- bash < tests/profile-trial/inside.sh > "$run/fresh.log" 2>&1
+grep -Fx 'Synthetic target entry, tools, dotfiles and writable tmp passed' "$run/fresh.log"
 cp "$state" "$run/fresh-state.json"
 lab=$(jq -er .labId "$state")
 target=$(jq -er .targetId "$state")
@@ -89,6 +90,7 @@ cmp "$run/sources.before" "$run/sources.after"
 
 # A completed entry with no finish simulates a later process recovering persisted state.
 just devcontainer try-profile "$profile" < tests/profile-trial/inside.sh > "$run/recovery.log" 2>&1
+grep -Fx 'Synthetic target entry, tools, dotfiles and writable tmp passed' "$run/recovery.log"
 cp "$state" "$run/recovery-state.json"
 [[ $(jq -r .labInitial "$state") == exited ]]
 bash "$runner" finish-profile --outcome fail --note dotfiles > "$run/recovered.json"
@@ -204,6 +206,7 @@ jq -n --arg key "$(openssl rand -hex 32)" '{synthetic:{type:"api",key:$key}}' | 
 mkdir -p "$XDG_CONFIG_HOME/devcorator"
 jq -n --arg name "$secret" '{authSecret:$name}' > "$XDG_CONFIG_HOME/devcorator/config.jsonc"
 bash "$runner" try-profile "$profile" -- bash < tests/profile-trial/inside-auth.sh > "$run/auth-configured.log" 2>&1
+grep -Fx 'Synthetic runtime auth is readable and read-only' "$run/auth-configured.log"
 cp "$state" "$run/borrowed-state.json"
 [[ $(jq -r .labInitial "$state") == running ]]
 bash "$runner" finish-profile > "$run/borrowed-finish.json"
@@ -216,6 +219,7 @@ podman image exists "$image"
 # The configured missing selection must be overridden by an explicit existing dummy name.
 jq -n --arg name "$secret-missing" '{authSecret:$name}' > "$XDG_CONFIG_HOME/devcorator/config.jsonc"
 bash "$runner" try-profile "$profile" --auth-secret "$secret" -- bash < tests/profile-trial/inside-auth.sh > "$run/auth-override.log" 2>&1
+grep -Fx 'Synthetic runtime auth is readable and read-only' "$run/auth-override.log"
 bash "$runner" finish-profile > "$run/override-finish.json"
 [[ $(podman inspect --format '{{.State.Status}}' "$lab") == running ]]
 [[ $(podman inspect --format '{{.State.Status}}' "$sentinel") == running ]]
