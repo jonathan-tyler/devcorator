@@ -65,6 +65,10 @@ host, then enters the exact returned target through Dev Container CLI `exec`.
 It preserves the canonical workspace identity, relative Feature sources and
 original profile files. The Hummingbird/nonroot target is based on the existing
 profile-runtime fixture, with CPU/memory/PID limits and a bounded writable `/tmp`.
+The existing host provider replays real start events from each startup's recorded
+invocation time, so fast starts are not mistaken for missing readiness. Lab startup
+has a 300-second TERM/10-second KILL bound; native target preparation has a
+600-second TERM/10-second KILL bound. Interactive target entry is not timed out.
 
 Private ignored `.profile-trial/` holds the active journal, actual source revision
 and dirty-file disclosure, binary hash/build provenance, engine socket, exact

@@ -35,10 +35,10 @@ check() {
 
 printf 'Exact verification: base=%s result=%s start=%s worktree=clean output=%s\n' "$base" "$result" "$(date -u +%FT%TZ)" "$run"
 check bash tests/profile-trial/public.sh
-check shellcheck -x profile-trial/run.sh tests/profile-trial/inside.sh tests/profile-trial/inside-auth.sh \
+check shellcheck -x profile-trial/run.sh profile-trial/podman.sh tests/profile-trial/inside.sh tests/profile-trial/inside-auth.sh \
   tests/profile-trial/live.sh tests/profile-trial/public.sh tests/profile-trial/verify-result.sh
 
-for script in profile-trial/run.sh tests/profile-trial/*.sh; do
+for script in profile-trial/*.sh tests/profile-trial/*.sh; do
   check bash -n "$script"
 done
 

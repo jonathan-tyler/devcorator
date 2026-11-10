@@ -290,8 +290,21 @@ jq --arg image "$image" --arg owner "$owner" --arg name "$resource_prefix-$owner
   "$repo/tests/profile-runtime/fixture/target-project/.devcontainer/devcontainer.json" > "$project/.devcontainer/devcontainer.json"
 "${engine[@]}" build --jobs=1 --memory=512m --tag "$image" "$repo/tests/profile-runtime/fixture" > "$session/image-build.log" 2>&1
 
+# Native up's CLI child needs the same real-event replay as lab startup. Scope the provider
+# lookup to this native invocation; product inputs and the physical host boundary stay unchanged.
+mkdir "$session/bin"
+ln -s "$repo/profile-trial/podman.sh" "$session/bin/podman"
+target_since=$(date -u +%FT%TZ)
+# shellcheck disable=SC2016 # jq owns these variables.
+save --arg since "$target_since" '.targetStartupSince = $since'
+
 # No settings are synthesized or rewritten: native JSONC validation and precedence remain authoritative.
-TMPDIR=$session/tmp "$session/devcorator" up --workspace-folder "$project" --profile "$profile" "${auth[@]}" > "$session/target-up.json" 2> "$session/target-up.log"
+host_path=$PATH
+PATH=$session/bin:$host_path PROFILE_TRIAL_HOST_PATH=$host_path \
+  PROFILE_TRIAL_STARTUP_PROVIDER=$repo/.devcontainer/host/startup-podman.sh \
+  DEV_PODMAN_EVENTS_SINCE=$target_since TMPDIR=$session/tmp \
+  timeout --signal=TERM --kill-after=10s 600s "$session/devcorator" up \
+  --workspace-folder "$project" --profile "$profile" "${auth[@]}" > "$session/target-up.json" 2> "$session/target-up.log"
 target=$(jq -er '.containerId' "$session/target-up.json")
 effective=$(jq -er '.effectiveWorkspace' "$session/target-up.json")
 effective_config=$(jq -er '.effectiveConfig' "$session/target-up.json")
