@@ -11,15 +11,17 @@ bash -n .devcontainer/host/setup.sh .devcontainer/check-ready.sh .devcontainer/d
 jq -e . .devcontainer/devcontainer.json >/dev/null
 jq -e . .devcontainer/tests/fixtures/sibling/devcontainer.json >/dev/null
 git diff --check
+
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-environment.XXXXXX")
 owner=$(basename "$run")
-outer=
+lab=
 engine=(podman --remote --url "$CONTAINER_HOST")
 provider=(--workspace-folder "$repo" --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.verification=$owner")
-jq --arg name "$owner-development" '.runArgs += ["--name="+$name]' .devcontainer/devcontainer.json > "$run/outer-config.json"
-provider+=(--config "$repo/.devcontainer/devcontainer.json" --override-config "$run/outer-config.json")
+
+jq --arg name "$owner-development" '.runArgs += ["--name="+$name]' .devcontainer/devcontainer.json > "$run/lab-config.json"
+provider+=(--config "$repo/.devcontainer/devcontainer.json" --override-config "$run/lab-config.json")
 
 finish() {
   local exit_code=$?
@@ -41,14 +43,14 @@ finish() {
   done
 
   # Recover only this invocation's subject if startup failed before returning JSON.
-  if [[ -z "$outer" ]]; then
-    outer=$("${engine[@]}" ps -aq --filter "label=devcorator.verification=$owner")
+  if [[ -z "$lab" ]]; then
+    lab=$("${engine[@]}" ps -aq --filter "label=devcorator.verification=$owner")
   fi
 
-  if [[ -n "$outer" ]]; then
-    "${engine[@]}" stop "$outer" >/dev/null || exit_code=1
-    [[ $("${engine[@]}" inspect --format '{{.State.Status}}' "$outer") == exited ]] || exit_code=1
-    printf 'Outer disposition: %s stopped-retained\n' "$outer"
+  if [[ -n "$lab" ]]; then
+    "${engine[@]}" stop "$lab" >/dev/null || exit_code=1
+    [[ $("${engine[@]}" inspect --format '{{.State.Status}}' "$lab") == exited ]] || exit_code=1
+    printf 'Physical-host-verified development subject: %s stopped-retained\n' "$lab"
   fi
 
   printf 'Verification output: %s\n' "$run"
@@ -58,27 +60,31 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-printf 'Outer subject: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s final=stopped-retained\n' "$repo" "$owner"
+
+printf 'Development subject: workspace=%s canonical=.devcontainer/devcontainer.json override=%s initial=absent owner=%s\n' "$repo" "$run/lab-config.json" "$owner"
 export DEV_PODMAN_EVENTS_SINCE
 DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
 printf 'Startup events since: %s\n' "$DEV_PODMAN_EVENTS_SINCE"
-timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$run/outer-up.json" 2> "$run/outer-up.log"
-outer=$(jq -er '.containerId' "$run/outer-up.json")
-printf 'Outer ID: %s\n' "$outer"
-[[ $("${engine[@]}" inspect --format '{{index .Config.Labels "devcorator.verification"}}' "$outer") == "$owner" ]]
-[[ $("${engine[@]}" exec "$outer" id -u) == "$DEV_UID" ]]
-[[ $("${engine[@]}" exec "$outer" id -g) == "$DEV_GID" ]]
-"${engine[@]}" inspect "$outer" | jq '.[0] | {Id,Image,Mounts,User:.Config.User}' > "$run/outer-identity.json"
+timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$run/lab-up.json" 2> "$run/lab-up.log"
+lab=$(jq -er '.containerId' "$run/lab-up.json")
+printf 'Development subject ID: %s\n' "$lab"
+[[ $("${engine[@]}" inspect --format '{{index .Config.Labels "devcorator.verification"}}' "$lab") == "$owner" ]]
+[[ $(devcontainer exec "${provider[@]}" "${labels[@]}" id -u) == "$DEV_UID" ]]
+[[ $(devcontainer exec "${provider[@]}" "${labels[@]}" id -g) == "$DEV_GID" ]]
+"${engine[@]}" inspect "$lab" | jq '.[0] | {Id,Image,Mounts,User:.Config.User}' > "$run/lab-identity.json"
 jq -e --arg repo "$repo" --arg socket "$DEV_PODMAN_SOCKET" \
   '(.Mounts | length) == 2 and any(.Mounts[]; .Source == $repo and .Destination == $repo) and any(.Mounts[]; .Source == $socket and .Destination == "/run/podman/podman.sock" and .RW == false)' \
-  "$run/outer-identity.json" >/dev/null
+  "$run/lab-identity.json" >/dev/null
+
 before=$(stat -c '%a %u:%g' "$DEV_PODMAN_SOCKET")
-base_image=$("${engine[@]}" inspect --format '{{.Image}}' "$outer")
+base_image=$("${engine[@]}" inspect --format '{{.Image}}' "$lab")
+
 devcontainer exec "${provider[@]}" "${labels[@]}" env DEV_TEST_OUTPUT="$run" DEV_TEST_OWNER="$owner" DEV_TEST_BASE_IMAGE="$base_image" \
   go test -count=1 -v ./.devcontainer/tests | tee "$run/environment-tests.log"
 devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/tests/container-source-checks.sh
 
-if "${engine[@]}" exec --user 65534:65534 "$outer" dev-podman info > "$run/inaccessible-socket.log" 2>&1; then
+# Deliberately bypass the configured remote user to test engine-specific socket rejection.
+if "${engine[@]}" exec --user 65534:65534 "$lab" dev-podman info > "$run/inaccessible-socket.log" 2>&1; then
   printf 'Inaccessible socket incorrectly accepted.\n' >&2
   exit 1
 fi

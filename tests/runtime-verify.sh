@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outer-only: build and assert the actual distroless target sibling without development mounts.
+# Development-lab-only: build/assert the distroless target sibling without development mounts.
 set -euo pipefail
 
 [[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
@@ -31,6 +31,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 [[ $(podman info --format '{{.Host.Security.Rootless}} {{.Host.Arch}}') == 'true amd64' ]]
 podman build --no-cache --jobs=1 --memory=4g --target runtime --tag "$image" . > "$run/build.log" 2>&1
 podman image inspect "$image" | jq '.[0] | {Id,Digest,Architecture,Os,User:.Config.User,Entrypoint:.Config.Entrypoint,Cmd:.Config.Cmd}' | tee "$run/image.json"

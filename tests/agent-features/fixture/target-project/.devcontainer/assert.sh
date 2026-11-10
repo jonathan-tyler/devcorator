@@ -8,11 +8,14 @@ printf 'Runtime identity: user=%s uid=%s home=%s\n' "$(id -un)" "$(id -u)" "$HOM
 [[ $(id -un) == nonroot && $(id -u) != 0 && "$HOME" == /home/nonroot ]]
 printf 'Runtime /tmp mode=%s\n' "$(stat -c '%a' /tmp)"
 [[ $(stat -c '%a' /tmp) == 1777 ]]
+
 editor=$(command -v vi)
 rpm -qf "$editor"
 version=$(vi --version)
 printf '%s\n' "${version%%$'\n'*}"
+
 edit=$(mktemp)
+
 trap 'rm -f "$edit"' EXIT
 printf 'before\n' > "$edit"
 vi -u NONE -i NONE -n -es "$edit" -c '%s/before/after/' -c 'wq'
@@ -29,6 +32,7 @@ printf 'OpenCode non-auth startup: 1.19.5\n'
 
 [[ $(<"$HOME/.vimrc") == 'set nocompatible
 set backspace=indent,eol,start' ]]
+
 [[ $(<"$HOME/.config/devcorator/agent.conf") == 'environment=synthetic
 editor=vi' ]]
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outer-only: native process, published Features and target-sibling lifecycle/auth assertions.
+# Development-lab-only: native process, published Features and target-sibling lifecycle/auth.
 set -euo pipefail
 
 : "${FEATURE_OUTPUT:?Run through the publication host bootstrap}"
@@ -62,21 +62,27 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 git ls-files -z | xargs -0 sha256sum > "$run/repository.before"
 mkdir -p "$project/.devcontainer" "$profile" "$run/tmp" "$run/packages" "$XDG_CONFIG_HOME/devcorator"
 printf '{}\n' > "$REGISTRY_AUTH_FILE"
 { id; go version; gopls version; devcontainer --version; podman version; } > "$run/container-toolchain.txt"
+
 env CGO_ENABLED=0 go build -o "$run/devcorator" ./cmd/devcorator
 podman build --jobs=1 --memory=512m --tag "$PROFILE_IMAGE" tests/agent-features/fixture/target-project/.devcontainer > "$run/image-build.log" 2>&1
 podman image inspect "$PROFILE_IMAGE" > "$run/project-image.json"
+
 sentinel=$(podman create --name "$owner-sentinel" "$base")
 podman inspect "$sentinel" > "$run/sentinel.before"
+
 cp tests/profile-runtime/fixture/target-project/.devcontainer/* "$project/.devcontainer/"
 cp tests/assembled-agent/{event.sh,assert.sh} "$project/.devcontainer/"
 jq --arg image "$PROFILE_IMAGE" '.image=$image | .runArgs += ["--tmpfs=/tmp:rw,mode=1777,size=64m"]' \
   tests/profile-runtime/fixture/target-project/.devcontainer/devcontainer.json > "$project/.devcontainer/devcontainer.json"
+
 cp -R examples/profiles/agent/.devcontainer/{tools-agent,dotfiles-agent} "$profile/"
 printf 'environment=synthetic\neditor=vi\nrevision=first\n' > "$profile/dotfiles-agent/target.files/.config/devcorator/agent.conf"
+
 tools=$FEATURE_REGISTRY/agent/tools-agent:1
 dotfiles=$FEATURE_REGISTRY/agent/dotfiles-agent:1
 
@@ -142,6 +148,8 @@ fresh() {
   jq -e --arg workspace "$project" '.[0] | .Config.User == "nonroot" and any(.Mounts[]; .Source == $workspace and .Destination == $workspace)' "$run/$phase-inspect.json" >/dev/null
   podman image inspect "$(podman inspect --format '{{.Image}}' "$subject")" > "$run/$phase-image.json"
   podman history --no-trunc "$(podman inspect --format '{{.Image}}' "$subject")" > "$run/$phase-history.txt"
+
+  # Direct engine entry asserts the exact target sibling returned by native up, not the lab.
   podman exec --workdir "$project" "$subject" bash .devcontainer/assert.sh "$version" "$revision" | tee "$run/$phase-runtime.log"
 }
 
@@ -153,6 +161,7 @@ tar -xOf "$run/fresh-tools-agent.tgz" ./release.env > "$run/published-release.en
 cmp "$profile/tools-agent/release.env" "$run/published-release.env"
 tar -xOf "$run/fresh-dotfiles-agent.tgz" ./target.files/.config/devcorator/agent.conf > "$run/published-dotfiles.txt"
 cmp "$profile/dotfiles-agent/target.files/.config/devcorator/agent.conf" "$run/published-dotfiles.txt"
+
 fresh fresh 1.19.5 first
 tools_line=$(grep -n -m1 'Agent tools installed:' "$run/fresh.log" | cut -d: -f1)
 dotfiles_line=$(grep -n -m1 'Agent dotfiles installed:' "$run/fresh.log" | cut -d: -f1)
@@ -160,15 +169,18 @@ dotfiles_line=$(grep -n -m1 'Agent dotfiles installed:' "$run/fresh.log" | cut -
 podman exec "$subject" opencode --pure providers list > "$run/auth-omitted-process.log" 2>&1
 grep -F '0 credentials' "$run/auth-omitted-process.log"
 cp "$project/events.log" "$run/fresh.events"
+
 podman stop "$subject" >/dev/null
 native up --workspace-folder "$project" --profile "$profile" > "$run/restart.json" 2> "$run/restart.log"
 [[ $(jq -er .containerId "$run/restart.json") == "$subject" && $(jq -r .reused "$run/restart.json") == true ]]
 effective=$(jq -er .effectiveWorkspace "$run/restart.json")
 cmp "$run/fresh-lock.json" "$effective/.devcontainer/devcontainer-lock.json"
 cp "$project/events.log" "$run/restart.events"
+
 devcontainer run-user-commands --workspace-folder "$effective" --config "$(jq -er .effectiveConfig "$run/restart.json")" \
   --container-id "$subject" --docker-path podman --docker-compose-path /usr/bin/false > "$run/attach.json" 2> "$run/attach.log"
 cp "$project/events.log" "$run/attach.events"
+
 touch "$project/fail-required-hook"
 podman stop "$subject" >/dev/null
 
@@ -213,6 +225,7 @@ grep -F 'Agent dotfiles installed:' "$run/dotfiles.log"
 jq -e --slurpfile old "$run/fresh-image.json" \
   '.[0].RootFS.Layers as $new | $old[0][0].RootFS.Layers as $old | ($new|length)==($old|length) and $new[:-2]==$old[:-2] and $new[-2]!=$old[-2] and $new[-1]!=$old[-1]' \
   "$run/dotfiles-image.json" >/dev/null
+
 podman rm -f "$subject" >/dev/null
 jq '.version="1.1.0"' "$profile/tools-agent/devcontainer-feature.json" > "$run/changed.json"
 mv "$run/changed.json" "$profile/tools-agent/devcontainer-feature.json"
@@ -233,6 +246,7 @@ grep -F 'Agent dotfiles installed:' "$run/tools.log"
 jq -e --slurpfile old "$run/dotfiles-image.json" \
   '.[0].RootFS.Layers as $new | $old[0][0].RootFS.Layers as $old | ($new|length)==($old|length) and $new[-4]!=$old[-4] and $new[-3]!=$old[-3] and $new[-2]!=$old[-2] and $new[-1]!=$old[-1]' \
   "$run/tools-image.json" >/dev/null
+
 podman rm -f "$subject" >/dev/null
 jq -n --arg name "$secret-missing" '{authSecret:$name}' > "$XDG_CONFIG_HOME/devcorator/config.jsonc"
 
@@ -243,10 +257,13 @@ fi
 
 grep -F 'cannot access named Podman auth secret' "$run/missing.log"
 [[ ! -s "$run/missing.json" ]]
+
 (umask 077; { printf '{"synthetic":{"type":"api","key":"'; openssl rand -hex 32 | tr -d '\n'; printf '"}}'; } > "$run/dummy-auth.json")
 podman secret create "$secret" "$run/dummy-auth.json" > "$run/secret-create.txt"
+
 jq -n --arg name "$secret" '{authSecret:$name}' > "$XDG_CONFIG_HOME/devcorator/config.jsonc"
 cp "$XDG_CONFIG_HOME/devcorator/config.jsonc" "$run/settings.before"
+
 native up --workspace-folder "$project" --profile "$profile" > "$run/auth.json" 2> "$run/auth.log"
 cmp "$run/settings.before" "$XDG_CONFIG_HOME/devcorator/config.jsonc"
 subject=$(jq -er .containerId "$run/auth.json")
@@ -265,14 +282,17 @@ if podman exec "$subject" bash -c 'printf invalid > /home/nonroot/.local/share/o
 fi
 
 podman exec -i "$subject" bash -c '[[ $(</home/nonroot/.local/share/opencode/auth.json) == "$(</dev/stdin)" ]]' < "$run/dummy-auth.json"
+
 jq -n --arg name "$secret-missing" '{authSecret:$name}' > "$XDG_CONFIG_HOME/devcorator/config.jsonc"
 cp "$XDG_CONFIG_HOME/devcorator/config.jsonc" "$run/override-settings.before"
+
 native up --workspace-folder "$project" --profile "$profile" --auth-secret "$secret" > "$run/auth-override.json" 2> "$run/auth-override.log"
 [[ $(jq -er .containerId "$run/auth-override.json") == "$subject" ]]
 cmp "$run/override-settings.before" "$XDG_CONFIG_HOME/devcorator/config.jsonc"
+
 podman save --format oci-archive --output "$run/image.oci.tar" "$(podman inspect --format '{{.Image}}' "$subject")"
 devcontainer features package "$profile" --output-folder "$run/packages/final" > "$run/package.log" 2>&1
 sha256sum "$project/.devcontainer/"* "$profile/devcontainer.json" > "$run/sources.after"
 cmp "$run/sources.before" "$run/sources.after"
 PROFILE_PROOF_DIR="$run" PROFILE_PUBLISHED_AGENT_PROOF=1 go test -count=1 -v ./tests/assembled-agent | tee "$run/observations.log"
-printf 'Published agent, update/cache/tools-input, outer-initialize/target-lifecycle, configured/override/omitted/missing auth and source safety passed\n'
+printf 'Published agent, update/cache/tools-input, lab-initialize/target-lifecycle, configured/override/omitted/missing auth and source safety passed\n'

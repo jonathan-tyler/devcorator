@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # Container-only: observe installed published bytes, not a host tool bind mount.
 set -euo pipefail
+
 version=$1
 revision=$2
+
 [[ $(id -un) == nonroot && $(id -u) == 1000 && "$HOME" == /home/nonroot ]]
 [[ $(stat -c '%a' /tmp) == 1777 ]]
 [[ $(opencode --version) == "$version" ]]
 opencode --help >/dev/null 2>&1
 rpm -qf "$(command -v vi)"
+
 edit=$(mktemp)
+
 trap 'rm -f "$edit"' EXIT
 printf 'before\n' > "$edit"
 vi -u NONE -i NONE -n -es "$edit" -c '%s/before/after/' -c 'wq'
 [[ $(<"$edit") == after ]]
+
 [[ $(<"$HOME/.vimrc") == 'set nocompatible
 set backspace=indent,eol,start' ]]
 [[ $(<"$HOME/.config/devcorator/agent.conf") == "environment=synthetic

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outer-only: real CLI build/start/exec and target-sibling assertions.
+# Development-lab-only: real CLI build/start/exec and target-sibling assertions.
 set -euo pipefail
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
@@ -64,21 +64,25 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 mkdir "$workspace/.devcontainer"
 cp tests/features/fixture/target-project/.devcontainer/* "$workspace/.devcontainer/"
 jq --arg name "$FEATURE_TEST_OWNER-subject" '.runArgs += ["--name="+$name]' tests/features/fixture/target-project/.devcontainer/devcontainer.json > "$workspace/.devcontainer/devcontainer.json"
 cp -R examples/features/tools examples/features/dotfiles "$workspace/.devcontainer/"
+
 printf 'Feature subject: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$workspace" "$FEATURE_TEST_OWNER"
 podman run --rm --name "$FEATURE_TEST_OWNER-base-probe" --user 0 --cpus=2 --memory=1g --entrypoint /bin/bash \
   --mount "type=bind,source=$repo/tests/features/base-assert.sh,target=/base-assert.sh,readonly" \
   "$base" /base-assert.sh | tee "$run/base.log"
 sentinel=$(podman create --name "$FEATURE_TEST_OWNER-sentinel" --label "devcorator.feature-sentinel=$FEATURE_TEST_OWNER" "$base")
 devcontainer build "${provider[@]}" --buildkit=never --no-cache > "$run/build.json" 2> "$run/build.log"
+
 # Native ordering must override the deliberately reversed declaration in the fixture.
 tools_line=$(grep -n -m1 'Tools installed:' "$run/build.log" | cut -d: -f1)
 dotfiles_line=$(grep -n -m1 'Dotfiles copied to' "$run/build.log" | cut -d: -f1)
 [[ "$tools_line" -lt "$dotfiles_line" ]]
 printf 'Native Feature order: tools line=%s before dotfiles line=%s\n' "$tools_line" "$dotfiles_line"
+
 devcontainer up "${provider[@]}" --buildkit=never "${labels[@]}" > "$run/up.json" 2> "$run/up.log"
 subject=$(jq -er .containerId "$run/up.json")
 printf 'Feature subject ID: %s\n' "$subject"
@@ -87,6 +91,7 @@ jq -e --arg workspace "$workspace" \
   '(.Mounts | length) == 1 and .Mounts[0].Source == $workspace and .Mounts[0].Destination == $workspace' \
   "$run/identity.json" >/dev/null
 devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/assert.sh | tee "$run/assert.log"
+
 diff -r examples/features/tools "$workspace/.devcontainer/tools"
 diff -r examples/features/dotfiles "$workspace/.devcontainer/dotfiles"
 printf 'Original Feature inputs unchanged.\n'

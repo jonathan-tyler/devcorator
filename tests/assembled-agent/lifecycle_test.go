@@ -12,7 +12,7 @@ func TestObservedNativeLifecycle(t *testing.T) {
 	directory := os.Getenv("PROFILE_PROOF_DIR")
 
 	if directory == "" {
-		t.Skip("live observations are produced by the assembled-agent outer runner")
+		t.Skip("live observations are produced by the assembled-agent development-lab runner")
 	}
 
 	workspace := filepath.Join(directory, "target-project")
@@ -48,11 +48,11 @@ func TestObservedNativeLifecycle(t *testing.T) {
 			}
 
 			if fields[0] == "initialize" {
-				if fields[1] != "outer-cli" {
-					t.Fatalf("initialize not in outer CLI context: %q", event)
+				if fields[1] != "development-lab-cli" {
+					t.Fatalf("assembled initialize not in development-lab CLI context: %q", event)
 				}
-			} else if fields[1] != "container" || uid != 1000 || fields[3] != "/home/nonroot" {
-				t.Fatalf("wrong container identity: %q", event)
+			} else if fields[1] != "target-sibling" || uid != 1000 || fields[3] != "/home/nonroot" {
+				t.Fatalf("wrong target-sibling identity: %q", event)
 			}
 
 			result[fields[0]]++

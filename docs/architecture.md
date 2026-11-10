@@ -38,7 +38,7 @@ source, its module file and the existing environment probes, not examples,
 verification fixtures, output, Git state or personal configuration.
 
 Run `bash tests/host/verify.sh` on the supported rootless Podman host. The canonical
-outer environment runs Go checks, component/process tests, explicit Feature
+development container runs Go checks, component/process tests, explicit Feature
 packaging/publication and target-sibling runtime assertions. No host Go or OpenCode
 installation is needed. Runtime auth discovery uses the actual tools Feature.
 Component tests and their controlled-tool fixtures live under `components/profiles`

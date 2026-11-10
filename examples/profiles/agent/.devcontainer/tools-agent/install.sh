@@ -21,6 +21,7 @@ fi
 dnf install -y --setopt=gpgcheck=1 --setopt=install_weak_deps=False \
   vim-minimal curl ca-certificates tar gzip
 dnf clean all
+
 archive=$(mktemp -d)
 
 trap 'rm -f "$archive/opencode.tar.gz" "$archive/opencode" "$archive/LICENSE"; rmdir "$archive"' EXIT
@@ -30,6 +31,7 @@ curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
 printf '%s  %s\n' "$OPENCODE_SHA256" "$archive/opencode.tar.gz" | sha256sum --check
 tar -xzf "$archive/opencode.tar.gz" -C "$archive" opencode
 install -m 0755 "$archive/opencode" /usr/local/bin/opencode
+
 curl --fail --location --retry 3 --proto '=https' --tlsv1.2 \
   "https://raw.githubusercontent.com/anomalyco/opencode/v${OPENCODE_VERSION}/LICENSE" \
   --output "$archive/LICENSE"

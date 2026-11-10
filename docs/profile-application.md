@@ -28,8 +28,8 @@ Only the selected local Feature trees and project lockfile are copied there. The
 effective configuration retains the project's image, workspace mount, user, hooks
 and workspace substitutions. Initialization commands retain their original
 workspace cwd and string/argv/parallel-object semantics in the CLI invocation
-context: the physical host for host invocation, or the outer environment for
-outer invocation. Other lifecycle commands
+context: the physical host when invoked there, or the development container when
+invoked inside the lab. Other lifecycle commands
 run natively in the project's container workspace. Parallel object entries have
 no promised ordering relative to each other.
 
@@ -91,7 +91,7 @@ and removes only its own generated dummy secret.
 
 ## Verification
 
-`bash tests/host/verify.sh` builds the native process with outer Go, runs independent
+`bash tests/host/verify.sh` builds the native process with development-container Go, runs independent
 component/settings/process validation and architecture checks, then exercises synthetic installation,
 all lifecycle phases, unchanged-container restart, explicit attach, required-hook
 failure, auth omission/missing-secret/read-only behavior and source preservation.
@@ -102,5 +102,5 @@ This is not a general secrets audit or proof of authenticated provider usefulnes
 The focused `tests/profile-runtime/host/verify.sh` smoke additionally proves physical-
 host initialization and native fresh/reuse with a container-built binary. Its
 `target-project/.devcontainer` and `overlay-profiles/agent` fixtures are separate
-from the outer development definition. Registry and auth configuration are isolated,
+from the development-lab definition. Registry and auth configuration are isolated,
 not the developer's credentials.

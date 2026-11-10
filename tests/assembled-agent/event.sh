@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
 phase=$1
 
 [[ $(<.devcontainer/resource.txt) == 'synthetic adjacent resource' ]]
 
 if [[ "$phase" == initialize ]]; then
   [[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
-  scope=outer-cli
+  scope=development-lab-cli
 else
   [[ -f /run/.containerenv || -f /.dockerenv ]]
   [[ $(id -un) == nonroot && "$HOME" == /home/nonroot ]]
   command -v vi >/dev/null
   command -v opencode >/dev/null
   [[ -f "$HOME/.config/devcorator/agent.conf" ]]
-  scope=container
+  scope=target-sibling
 fi
 
 if [[ "$phase" == post-create-first ]]; then

@@ -184,6 +184,7 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	runArgs = append(runArgs, "--label=devcorator.effective="+effectiveDirectory,
 		"--label=devcorator.effective-config="+filepath.Join(directory, "devcontainer.json"),
 		"--label=devcorator.auth-secret="+request.AuthSecret)
+
 	config["runArgs"] = runArgs
 	path := filepath.Join(directory, "devcontainer.json")
 	data, err := json.MarshalIndent(config, "", "  ")

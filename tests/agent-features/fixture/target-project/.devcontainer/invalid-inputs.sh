@@ -6,6 +6,7 @@ set -euo pipefail
 tools=$PWD/.devcontainer/tools-agent/install.sh
 dotfiles=$PWD/.devcontainer/dotfiles-agent/install.sh
 scratch=$(mktemp -d)
+
 trap 'rm -f "$scratch/install.sh" "$scratch/release.env" "$scratch/sentinel" "$scratch/bin/"*; rmdir "$scratch/bin" "$scratch"' EXIT
 mkdir "$scratch/bin"
 
@@ -48,7 +49,9 @@ mv /home/nonroot/.vimrc.saved /home/nonroot/.vimrc
 
 cp "$tools" "$scratch/install.sh"
 rejects 'release.env: No such file' bash "$scratch/install.sh"
+
 cp .devcontainer/invalid-release.env "$scratch/release.env"
 rejects 'exact stable major-1 release' bash "$scratch/install.sh"
+
 cp "$dotfiles" "$scratch/install.sh"
 rejects 'payload is missing' env _REMOTE_USER=nonroot _REMOTE_USER_HOME=/home/nonroot bash "$scratch/install.sh"

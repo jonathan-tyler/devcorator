@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outer-only: build Features and assert their behavior in target siblings.
+# Development-lab-only: build Features and assert their behavior in target siblings.
 set -euo pipefail
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
@@ -69,20 +69,25 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 profile=examples/profiles/agent/.devcontainer
 fixture=tests/agent-features/fixture/target-project/.devcontainer
+
 cp "$fixture/"{Containerfile,assert.sh,invalid-inputs.sh,invalid-release.env} "$workspace/.devcontainer/"
 cp -R "$profile/tools-agent" "$profile/dotfiles-agent" "$workspace/.devcontainer/"
+
 # Supply only the test environment around the unchanged native profile selection.
 jq --slurpfile profile "$profile/devcontainer.json" '. + $profile[0]' \
   "$fixture/devcontainer.json" > "$workspace/.devcontainer/devcontainer.json"
 printf 'Feature subject workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$workspace" "$AGENT_TEST_OWNER"
+
 sentinel=$(podman create --name "$AGENT_TEST_OWNER-sentinel" "$base")
 devcontainer build "${provider[@]}" --buildkit=never --no-cache --image-name "$AGENT_TEST_OWNER" > "$run/build.json" 2> "$run/build.log"
 tools_line=$(grep -n -m1 'Agent tools installed:' "$run/build.log" | cut -d: -f1)
 dotfiles_line=$(grep -n -m1 'Agent dotfiles installed:' "$run/build.log" | cut -d: -f1)
 [[ "$tools_line" -lt "$dotfiles_line" ]]
 printf 'Native Feature ordering: tools line=%s before dotfiles line=%s (reverse selection order)\n' "$tools_line" "$dotfiles_line"
+
 # Start the exact built artifact, without a second implicit build or CLI-generated image tag.
 jq --arg image "$AGENT_TEST_OWNER" 'del(.build, .features) + {image:$image}' \
   "$workspace/.devcontainer/devcontainer.json" > "$run/run-config.json"
@@ -95,6 +100,8 @@ jq -e --arg workspace "$workspace" \
   '(.Mounts | length) == 1 and .Mounts[0].Source == $workspace and .Mounts[0].Destination == $workspace and (.Tmpfs["/tmp"] | split(",") | contains(["rw", "mode=1777", "size=64m"]))' \
   "$run/identity.json" >/dev/null
 devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/assert.sh | tee "$run/assert.log"
+
+# Root-only invalid installer inputs are an intentional target-sibling engine assertion.
 podman exec --user 0 --workdir "$workspace" "$subject" bash .devcontainer/invalid-inputs.sh | tee "$run/invalid-inputs.log"
 
 for feature in tools-agent dotfiles-agent; do

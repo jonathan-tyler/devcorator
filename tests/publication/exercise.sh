@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Outer-only publication, resolution and target-sibling assertions.
+# Development-lab-only publication, resolution and target-sibling assertions.
 set -euo pipefail
 
 : "${FEATURE_REGISTRY:?Run through with-registry.sh}"
@@ -45,10 +45,12 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 git ls-files -z -- .devcontainer Containerfile go.mod cmd components architecture examples LICENSE.md THIRD_PARTY_NOTICES.md \
   | xargs -0 sha256sum > "$FEATURE_OUTPUT/sources.sha256"
-{ id; devcontainer --version; node --version; go version; podman version; } > "$FEATURE_OUTPUT/outer-client.txt"
-printf 'Outer publication client: uid=%s workspace=%s registry=%s\n' "$(id -u)" "$repo" "$FEATURE_REGISTRY"
+{ id; devcontainer --version; node --version; go version; podman version; } > "$FEATURE_OUTPUT/lab-client.txt"
+printf 'Development-lab publication client: uid=%s workspace=%s registry=%s\n' "$(id -u)" "$repo" "$FEATURE_REGISTRY"
+
 podman pull "$base" > "$FEATURE_OUTPUT/base-pull.log" 2>&1
 sentinel=$(podman create --name "$FEATURE_OWNER-sentinel" --label "devcorator.publication=$FEATURE_OWNER-sentinel" "$base")
 
@@ -64,6 +66,7 @@ observe() {
   jq -e --arg version "$version" \
     '(.manifest.annotations["dev.containers.metadata"] | fromjson | .version) == $version' \
     "$FEATURE_OUTPUT/$phase-cli.json" >/dev/null
+
   curl --fail --silent --show-error --cacert "$FEATURE_CA" \
     -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
     "https://$FEATURE_REGISTRY/v2/synthetic/greeting/manifests/1" > "$FEATURE_OUTPUT/$phase-manifest.json"
@@ -73,7 +76,9 @@ observe() {
     "https://$FEATURE_REGISTRY/v2/synthetic/greeting/blobs/$layer" > "$FEATURE_OUTPUT/$phase-layer.tgz"
   [[ "sha256:$(sha256sum "$FEATURE_OUTPUT/$phase-layer.tgz" | cut -d' ' -f1)" == "$layer" ]]
   [[ $(tar -xOf "$FEATURE_OUTPUT/$phase-layer.tgz" ./message.txt) == "$expected" ]]
+
   workspace=$FEATURE_OUTPUT/$phase/target-project
+
   mkdir -p "$workspace/.devcontainer"
   cp tests/publication/fixture/target-project/.devcontainer/Containerfile "$workspace/.devcontainer/"
   printf '// Native JSONC Feature profile; no publication-specific schema.\n' > "$workspace/.devcontainer/devcontainer.json"
@@ -92,9 +97,12 @@ observe() {
     --image-name "$tag" > "$FEATURE_OUTPUT/$phase-build.json" 2> "$FEATURE_OUTPUT/$phase-build.log"
   jq -e --arg ref "$ref" --arg digest "$digest" '.features[$ref].integrity == $digest' \
     "$workspace/.devcontainer/devcontainer-lock.json" >/dev/null
+
+  # The payload sibling deliberately has no development configuration or writable filesystem.
   runtime=$(podman create --name "$FEATURE_OWNER-$phase-payload" --network none --read-only \
     --cpus=1 --memory=128m --pids-limit=64 --security-opt=no-new-privileges --user 65532:65532 \
     --entrypoint /bin/bash "$tag" -c 'printf "%s" "$(</usr/local/share/devcorator-publication/message.txt)"')
+
   [[ $(podman start --attach "$runtime") == "$expected" ]]
   [[ $(podman inspect --format '{{.State.ExitCode}}' "$runtime") == 0 ]]
   podman rm "$runtime" >/dev/null

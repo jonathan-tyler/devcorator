@@ -48,7 +48,7 @@ publication copies. There is no implicit dependency rewrite or publication in `u
 ## Verification
 
 Run `bash tests/host/verify.sh` from a supported rootless Podman host.
-Its outer-only `tests/agent-features/verify.sh` supplies a pinned Hummingbird
+Its development-container-only `tests/agent-features/verify.sh` supplies a pinned Hummingbird
 core-runtime builder and real nonroot home around the unchanged native selection,
 then uses actual CLI build/up/exec. It checks a functional Vim edit, exact OpenCode
 version and help without provider authentication, dynamic runtime libraries,
@@ -63,13 +63,15 @@ The fixture uses no auth/home mounts or fixed ports. Its uniquely labelled
 disposable containers/images are removed; shared images and unrelated subjects
 are preserved. Raw logs stay beneath ignored `tests/output/`.
 
-The outer-only `tests/assembled-agent/exercise.sh` combines the disposable HTTPS
+The development-container-only `tests/assembled-agent/exercise.sh` combines the disposable HTTPS
 publication fixture with native `up` and real installed agent payloads. The host
 bootstrap serializes these checks; callers must also serialize shared engine work.
 It requires network access to
 the pinned images and official OpenCode releases, and container Go builds the
 native executable. It checks ordered installation, immutable resolution,
 dotfiles-only cache reuse, an explicit release-input change, lifecycle recurrence,
-runtime-only dummy auth and unchanged source/sentinel state. Its development
+runtime-only dummy auth and unchanged source/sentinel state. Initialization is observed
+in the lab's CLI invocation context; subsequent lifecycle hooks run in target siblings.
+The separate physical-host smoke proves initialization on the physical host. The development
 container is stopped and retained; disposable registry/consumer/secret resources
 are removed, while shared image/cache state is retained.

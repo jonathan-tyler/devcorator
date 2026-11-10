@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host orchestration only; language checks and Feature production belong to the outer lab.
+# Physical-host orchestration only; Go checks and Feature production run in the development lab.
 set -euo pipefail
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")

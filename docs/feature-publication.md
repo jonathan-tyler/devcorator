@@ -12,7 +12,7 @@ On the supported [rootless Podman host](development-environment.md), run:
 bash tests/publication/host/with-registry.sh bash tests/publication/exercise.sh
 ```
 
-The host also needs OpenSSL, curl and jq. The outer lab supplies Go, ShellCheck,
+The physical host also needs OpenSSL, curl and jq. The development lab supplies Go, ShellCheck,
 tar and the publication CLI. Serialize engine-backed
 checks with other work on a shared host using the host's scheduling mechanism.
 The runner records capacity before building and preserves the development
@@ -27,23 +27,30 @@ use only the native `features` field; the second profile omits the optional
 major unchanged and leave the rejected version absent.
 
 Explicit packaging, publishing and image-building resolution run in the canonical
-outer lab using its installed CLI; payload assertions run in target siblings.
-The host endpoint is a random port bound only to `127.0.0.1`; the outer uses the
-registry's unique DNS name and port 5000 on an isolated bridge. Outer loopback is
-not host loopback. A generated override adds that bridge at outer startup,
+development container using its installed CLI; payload assertions run in target siblings.
+The physical-host endpoint is a random port bound only to `127.0.0.1`; the lab uses the
+registry's unique DNS name and port 5000 on an isolated bridge. Lab loopback is
+not physical-host loopback. A generated override adds that bridge at lab startup,
 without changing the normal Dev Container configuration, socket mount or
 canonical workspace path.
 
 ## Reuse the registry fixture
 
-`host/with-registry.sh command [args...]` owns registry/outer startup, HTTPS readiness,
-exact-ID outer shutdown and cleanup. It enters the outer lab to execute its child,
+`host/with-registry.sh command [args...]` owns registry/development-lab startup, HTTPS readiness,
+exact-ID lab shutdown and cleanup. It uses `devcontainer exec` with that lab's configuration
+and owner labels to run readiness and its child command,
 with `FEATURE_REGISTRY` set to the bridge authority and `FEATURE_CA`, `FEATURE_OWNER`
 and `FEATURE_OUTPUT` identifying disposable resources. It provides process-scoped
 `NODE_EXTRA_CA_CERTS` and an empty
 `DOCKER_CONFIG`; curl consumers must pass `--cacert "$FEATURE_CA"`. It never
 changes host trust, services or credential files. Use trusted synthetic payloads
 only; the registry deliberately has no authentication.
+
+Direct Podman calls manage and inspect registry/network/volume resources, correlate
+exact subject IDs, and stop the lab. Child runners also use the engine directly for
+target-sibling assertions and deliberate engine-specific negatives, not ordinary
+development-container command entry. All siblings use the same physical-host engine
+through the lab's mounted socket; there is no engine nested inside the lab.
 
 For explicit native publication without the complete check:
 
@@ -67,7 +74,7 @@ Unique output directories under ignored `tests/output/publication.*` contain
 logs, profiles, lockfiles and immutable observations. The fixture removes its
 registry container, data volume, network and generated CA/server material on
 normal exit or catchable interruption. The full check separately stops and
-retains its exact owned outer ID, removes disposable payload containers and
+retains its exact owned development-lab ID, removes disposable payload containers and
 image tags, and verifies source hashes plus sentinel/shared-image preservation.
 Reusable development images and build caches remain; there is no global prune.
 An uncatchable interruption requires reconciling the printed exact identities
