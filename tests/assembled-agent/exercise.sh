@@ -2,7 +2,7 @@
 # Development-lab-only: native process, published Features and target-sibling lifecycle/auth.
 set -euo pipefail
 
-: "${FEATURE_OUTPUT:?Run through the publication host bootstrap}"
+: "${FEATURE_OUTPUT:?Select the publication fixture output directory}"
 [[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
 run=$FEATURE_OUTPUT
 owner=$FEATURE_OWNER
@@ -68,7 +68,19 @@ mkdir -p "$project/.devcontainer" "$profile" "$run/tmp" "$run/packages" "$XDG_CO
 printf '{}\n' > "$REGISTRY_AUTH_FILE"
 { id; go version; gopls version; devcontainer --version; podman version; } > "$run/container-toolchain.txt"
 
-env CGO_ENABLED=0 go build -o "$run/devcorator" ./cmd/devcorator
+binary=${NATIVE_CHECK_BINARY:-$run/devcorator}
+
+if [[ -z ${NATIVE_CHECK_BINARY:-} ]]; then
+  env CGO_ENABLED=0 go build -o "$binary" ./cmd/devcorator
+fi
+
+{
+  git rev-parse HEAD
+  git status --porcelain=v1 --untracked-files=all
+  go version -m "$binary"
+  sha256sum "$binary"
+} > "$run/native-provenance.txt"
+
 podman build --jobs=1 --memory=512m --tag "$PROFILE_IMAGE" tests/agent-features/fixture/target-project/.devcontainer > "$run/image-build.log" 2>&1
 podman image inspect "$PROFILE_IMAGE" > "$run/project-image.json"
 
@@ -93,9 +105,9 @@ jq -n --arg tools "$tools" --arg dotfiles "$dotfiles" '{features:{($dotfiles):{}
 sha256sum "$project/.devcontainer/"* "$profile/devcontainer.json" > "$run/sources.before"
 
 native() {
-  printf '%q ' "$run/devcorator" "$@" >> "$run/native-arguments.txt"
+  printf '%q ' "$binary" "$@" >> "$run/native-arguments.txt"
   printf '\n' >> "$run/native-arguments.txt"
-  "$run/devcorator" "$@"
+  "$binary" "$@"
 }
 
 publish() {
@@ -283,16 +295,9 @@ fi
 
 podman exec -i "$subject" bash -c '[[ $(</home/nonroot/.local/share/opencode/auth.json) == "$(</dev/stdin)" ]]' < "$run/dummy-auth.json"
 
-jq -n --arg name "$secret-missing" '{authSecret:$name}' > "$XDG_CONFIG_HOME/devcorator/config.jsonc"
-cp "$XDG_CONFIG_HOME/devcorator/config.jsonc" "$run/override-settings.before"
-
-native up --workspace-folder "$project" --profile "$profile" --auth-secret "$secret" > "$run/auth-override.json" 2> "$run/auth-override.log"
-[[ $(jq -er .containerId "$run/auth-override.json") == "$subject" ]]
-cmp "$run/override-settings.before" "$XDG_CONFIG_HOME/devcorator/config.jsonc"
-
 podman save --format oci-archive --output "$run/image.oci.tar" "$(podman inspect --format '{{.Image}}' "$subject")"
 devcontainer features package "$profile" --output-folder "$run/packages/final" > "$run/package.log" 2>&1
 sha256sum "$project/.devcontainer/"* "$profile/devcontainer.json" > "$run/sources.after"
 cmp "$run/sources.before" "$run/sources.after"
 PROFILE_PROOF_DIR="$run" PROFILE_PUBLISHED_AGENT_PROOF=1 go test -count=1 -v ./tests/assembled-agent | tee "$run/observations.log"
-printf 'Published agent, update/cache/tools-input, lab-initialize/target-lifecycle, configured/override/omitted/missing auth and source safety passed\n'
+printf 'Published agent, update/cache/tools-input, lab-initialize/target-lifecycle, configured/omitted/missing auth and source safety passed\n'

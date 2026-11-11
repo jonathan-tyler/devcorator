@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
-# Physical-host-only smoke: initialization runs here, not in the development lab.
+# Development-lab-only native local-profile lifecycle and source preservation.
 set -euo pipefail
 
-repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../../..")
+repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
 cd "$repo"
-[[ ! -f /run/.containerenv && ! -f /.dockerenv ]]
-binary=${PROFILE_BINARY:?Build the native process in the development lab first}
+[[ -f /run/.containerenv && $(id -un) == nonroot && "$HOME" == /home/nonroot ]]
 run=${PROFILE_PROOF_DIR:?Select an exclusively owned output directory}
 mkdir "$run"
+binary=${PROFILE_BINARY:-$run/devcorator}
+
+if [[ -z ${PROFILE_BINARY:-} ]]; then
+  env CGO_ENABLED=0 go build -o "$binary" ./cmd/devcorator
+fi
+
+{
+  git rev-parse HEAD
+  git status --porcelain=v1 --untracked-files=all
+  go version -m "$binary"
+  sha256sum "$binary"
+} > "$run/native-provenance.txt"
+
 project=$run/target-project
 profile=$run/overlay-profiles/agent
-owner=$(basename "$(dirname "$run")")-physical-host
+owner=$(basename "$(dirname "$run")")-$(basename "$run")
 owner=${owner,,}
 export PROFILE_IMAGE=localhost/$owner-project:latest
 export PROFILE_SUBJECT_NAME=$owner-subject
@@ -30,7 +42,7 @@ finish() {
   for id in $(podman ps -aq --filter "label=devcorator.profile=$profile"); do
     podman rm -f "$id" >/dev/null || code=1
     ! podman container exists "$id" || code=1
-    printf 'Physical-host disposable subject %s removed\n' "$id"
+    printf 'Local-profile disposable subject %s removed\n' "$id"
   done
 
   if podman image exists "$PROFILE_IMAGE"; then
@@ -42,7 +54,7 @@ finish() {
     find "$directory" -depth -type d -exec rmdir -- '{}' \; || code=1
   done
 
-  printf 'Physical-host output=%s cleanup-exit=%s; shared images/cache retained\n' "$run" "$code"
+  printf 'Local-profile output=%s cleanup-exit=%s; worker unchanged, shared images/cache retained\n' "$run" "$code"
   exit "$code"
 }
 
@@ -52,7 +64,7 @@ trap 'exit 143' TERM
 
 podman build --jobs=1 --memory=512m --tag "$PROFILE_IMAGE" tests/profile-runtime/fixture > "$run/build.log" 2>&1
 sha256sum "$project/.devcontainer/"* "$profile/devcontainer.json" "$profile/proof/"* > "$run/sources.before"
-printf 'Physical-host CLI context: uid=%s HOME=%s workspace=%s initial=absent owner=%s\n' "$(id -u)" "$HOME" "$project" "$owner"
+printf 'Development-lab CLI context: uid=%s HOME=%s workspace=%s initial=absent owner=%s engine=%s\n' "$(id -u)" "$HOME" "$project" "$owner" "$CONTAINER_HOST"
 
 if CONTAINER_HOST="unix://$run/absent.sock" "$binary" up --workspace-folder "$project" --profile "$profile" > "$run/missing-engine.json" 2> "$run/missing-engine.log"; then
   printf 'Unavailable engine incorrectly accepted\n' >&2
@@ -62,8 +74,12 @@ fi
 grep -F 'accessible rootless linux/amd64 Podman engine' "$run/missing-engine.log"
 "$binary" up --workspace-folder "$project" --profile "$profile" > "$run/fresh.json" 2> "$run/fresh.log"
 subject=$(jq -er .containerId "$run/fresh.json")
-printf 'Physical-host disposable subject ID=%s\n' "$subject"
-grep -F "initialize|physical-host-cli|$(id -u)|$HOME|$project" "$project/events.log"
+printf 'Local-profile disposable subject ID=%s\n' "$subject"
+grep -F "initialize|development-lab-cli|$(id -u)|$HOME|$project" "$project/events.log"
+podman inspect "$subject" > "$run/fresh-inspect.json"
+jq -e --arg workspace "$project" '.[0] | .Config.User == "nonroot" and any(.Mounts[]; .Source == $workspace and .Destination == $workspace)' "$run/fresh-inspect.json" >/dev/null
+podman exec "$subject" bash -c '[[ $(</usr/local/share/profile-proof.txt) == "selected-option:synthetic profile resource" ]] && hello' > "$run/installed-payload.log"
+grep -F 'profile-oci-proof, nonroot!' "$run/installed-payload.log"
 
 podman stop "$subject" >/dev/null
 "$binary" up --workspace-folder "$project" --profile "$profile" > "$run/restart.json" 2> "$run/restart.log"
@@ -71,4 +87,4 @@ podman stop "$subject" >/dev/null
 
 sha256sum "$project/.devcontainer/"* "$profile/devcontainer.json" "$profile/proof/"* > "$run/sources.after"
 cmp "$run/sources.before" "$run/sources.after"
-printf 'Physical-host initialize, native fresh/reuse and unavailable-engine/source-preservation checks passed\n'
+printf 'Lab-native local profile, initialize, installed payload, fresh/reuse and unavailable-engine/source-preservation checks passed\n'

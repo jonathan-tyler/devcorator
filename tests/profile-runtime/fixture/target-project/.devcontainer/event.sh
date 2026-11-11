@@ -6,8 +6,8 @@ phase=$1
 [[ $(<.devcontainer/resource.txt) == 'synthetic adjacent resource' ]]
 
 if [[ "$phase" == initialize ]]; then
-  [[ ! -f /run/.containerenv && ! -f /.dockerenv ]]
-  scope=physical-host-cli
+  [[ -f /run/.containerenv && $(id -un) == nonroot && "$HOME" == /home/nonroot ]]
+  scope=development-lab-cli
 else
   [[ -f /run/.containerenv || -f /.dockerenv ]]
   [[ $(id -un) == nonroot && "$HOME" == /home/nonroot ]]

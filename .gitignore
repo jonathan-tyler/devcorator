@@ -1,3 +1,4 @@
 /tests/output/
 /tests/features/.workspace.*/
+# Retained private data from retired tooling must never enter commits.
 /.profile-trial/

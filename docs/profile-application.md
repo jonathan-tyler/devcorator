@@ -5,8 +5,6 @@ CLI and rootless Podman:
 
 ```sh
 devcorator up --workspace-folder /absolute/project --profile /absolute/profile
-devcorator up --workspace-folder /absolute/project --profile /absolute/profile \
-  --auth-secret existing-podman-secret-name
 ```
 
 The profile directory contains one JSONC `devcontainer.json` with required native
@@ -65,10 +63,10 @@ back to `~/.config/devcorator/config.jsonc` when XDG_CONFIG_HOME is unset or emp
 }
 ```
 
-An explicit `--auth-secret NAME` overrides this setting. A missing file/key/flag
-means no injection. An explicit empty flag is invalid, not a disable switch.
-Malformed JSONC and invalid supplied names fail before launch, even when overridden;
-only the selected secret's existence/access is checked. Names use letters, digits,
+The settings file is the only auth selection interface; `--auth-secret` is not
+supported. A missing file or key means no injection. Malformed JSONC and invalid
+supplied names fail before launch; only the selected secret's existence/access
+is checked. Names use letters, digits,
 underscore, dot or hyphen, beginning with a letter or digit. Help never reads
 settings, and the CLI never writes them. Unknown keys are left available for future
 extensions at this same path. This does not add profile discovery or runtime defaults.
@@ -99,8 +97,11 @@ It uses Feature-installed OpenCode for auth discovery, not a host substitute. Go
 assert recorded event identities/order/recurrence and scan named Feature, build,
 image/layer, argument and diagnostic artifact classes for known dummy bytes.
 This is not a general secrets audit or proof of authenticated provider usefulness.
-The focused `tests/profile-runtime/host/verify.sh` smoke additionally proves physical-
-host initialization and native fresh/reuse with a container-built binary. Its
+The focused `tests/profile-runtime/exercise.sh` check additionally proves local
+Feature installation, lab initialization and native fresh/reuse. Run it inside
+the canonical lab with `PROFILE_PROOF_DIR` naming a new, exclusively owned
+directory beneath ignored `tests/output/`; it builds the native executable there
+unless `PROFILE_BINARY` selects an already lab-built executable. Its
 `target-project/.devcontainer` and `overlay-profiles/agent` fixtures are separate
 from the development-lab definition. Registry and auth configuration are isolated,
 not the developer's credentials.

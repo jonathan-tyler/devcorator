@@ -85,7 +85,7 @@ func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRe
 
 	if request.AuthSecret != "" {
 		if strings.ContainsAny(request.AuthSecret, ",=/\n\r") || strings.HasPrefix(request.AuthSecret, "-") {
-			return fmt.Errorf("--auth-secret must name an existing Podman secret, not a path or value")
+			return fmt.Errorf("auth secret must name an existing Podman secret, not a path or value")
 		}
 
 		if _, err := native.command(ctx, "podman", "secret", "inspect", request.AuthSecret); err != nil {

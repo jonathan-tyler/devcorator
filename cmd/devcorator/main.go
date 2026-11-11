@@ -25,7 +25,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator [-h | --help]\n       devcorator up --workspace-folder DIR --profile DIR [--auth-secret NAME]\n\nNative up applies one Feature profile using installed Dev Container CLI and rootless Podman.\nThe distroless image provides help information only; external execution tools are not bundled.\n\nOptions:\n  -h, --help  Show this help.\n")
+	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator [-h | --help]\n       devcorator up --workspace-folder DIR --profile DIR\n\nNative up applies one Feature profile using installed Dev Container CLI and rootless Podman.\nThe distroless image provides help information only; external execution tools are not bundled.\n\nOptions:\n  -h, --help  Show this help.\n")
 
 	if err != nil {
 		fmt.Fprintf(stderr, "devcorator: write help: %v\n", err)
@@ -43,7 +43,6 @@ func up(args []string, stdout, stderr io.Writer) int {
 
 	flags.StringVar(&request.WorkspaceFolder, "workspace-folder", "", "Project workspace directory (required)")
 	flags.StringVar(&request.ProfileFolder, "profile", "", "Native Feature profile directory (required)")
-	flags.StringVar(&request.AuthSecret, "auth-secret", "", "Existing Podman secret name; runtime read-only OpenCode auth binding")
 
 	err := flags.Parse(args)
 
@@ -63,22 +62,7 @@ func up(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	explicit := false
-
-	flags.Visit(func(option *flag.Flag) {
-		if option.Name == "auth-secret" {
-			explicit = true
-		}
-	})
-
-	if explicit && !validSecretName(request.AuthSecret) {
-		fmt.Fprintln(stderr, "devcorator: --auth-secret must be a nonempty Podman secret name, not a path or credential value")
-		return 2
-	}
-
-	if !explicit {
-		request.AuthSecret = configured
-	}
+	request.AuthSecret = configured
 
 	component := profiles.CreateNativeProfilesComponent(stderr)
 	environment, err := component.Apply(context.Background(), request)

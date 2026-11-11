@@ -57,10 +57,6 @@ or permission broadening as a workaround.
 
 ## Verification and troubleshooting
 
-For repeatable interactive local-profile targets, use the
-[two-command manual profile trial](profile-trials.md). It builds the current native
-binary in this lab and owns target identity, recovery and scoped shutdown.
-
 On the **physical host**, run the host-only bootstrap:
 
 ```bash

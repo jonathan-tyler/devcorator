@@ -14,10 +14,12 @@ for script in "${scripts[@]}"; do
 done
 
 git diff --check
-env CGO_ENABLED=0 go build -o "${NATIVE_CHECK_BINARY:?Host selects the native smoke artifact}" ./cmd/devcorator
+export NATIVE_CHECK_BINARY=${NATIVE_CHECK_BINARY:-${FEATURE_OUTPUT:?Registry fixture selects the output directory}/devcorator}
+env CGO_ENABLED=0 go build -o "$NATIVE_CHECK_BINARY" ./cmd/devcorator
 
 bash tests/features/verify.sh
 bash tests/agent-features/verify.sh
 bash tests/publication/exercise.sh
+PROFILE_BINARY="$NATIVE_CHECK_BINARY" PROFILE_PROOF_DIR="$FEATURE_OUTPUT/local-profile" bash tests/profile-runtime/exercise.sh
 bash tests/assembled-agent/exercise.sh
 bash tests/runtime-verify.sh
