@@ -38,13 +38,22 @@ canonical workspace path.
 
 `host/with-registry.sh command [args...]` owns registry/development-lab startup, HTTPS readiness,
 exact-ID lab shutdown and cleanup. It uses `devcontainer exec` with that lab's configuration
-and owner labels to run readiness and its child command,
+and exact container ID to run readiness and its child command,
 with `FEATURE_REGISTRY` set to the bridge authority and `FEATURE_CA`, `FEATURE_OWNER`
 and `FEATURE_OUTPUT` identifying disposable resources. It provides process-scoped
 `NODE_EXTRA_CA_CERTS` and an empty
 `DOCKER_CONFIG`; curl consumers must pass `--cacert "$FEATURE_CA"`. It never
 changes host trust, services or credential files. Use trusted synthetic payloads
 only; the registry deliberately has no authentication.
+
+For the complete component, native-process, local/OCI profile, lifecycle, auth and
+published update/cache checks, select `bash tests/lab-checks.sh` as the child command.
+When sharing an engine, set `DEV_COORDINATION_FILE` to the existing scheduling file
+described in [development environment coordination](development-environment.md#sharing-one-existing-coordination-file).
+The fixture adds only that read-only file binding, locks registry/lab setup and
+cleanup, and releases the slot before child entry. The lab check runner acquires
+the same object separately for each engine-backed check. Acquisition waits at most
+60 seconds; exit 73 means defer rather than bypass another participant's lock.
 
 Direct Podman calls manage and inspect registry/network/volume resources, correlate
 exact subject IDs, and stop the lab. Child runners also use the engine directly for

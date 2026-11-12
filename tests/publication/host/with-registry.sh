@@ -7,6 +7,16 @@ cd "$repo"
 # shellcheck source=.devcontainer/host/setup.sh
 source .devcontainer/host/setup.sh
 [[ $# -gt 0 ]] || { printf 'Usage: bash %s command [args...]\n' "$0" >&2; exit 2; }
+coordination=${DEV_COORDINATION_FILE:-}
+
+if [[ -n "$coordination" ]]; then
+  [[ -f "$coordination" && ! -L "$coordination" && -r "$coordination" ]]
+  coordination=$(realpath -e "$coordination")
+  [[ "$coordination" != *','* && "$coordination" != *$'\n'* ]]
+  exec 9< "$coordination"
+  flock -w 60 -E 73 9
+fi
+
 mkdir -p tests/output
 FEATURE_OUTPUT=$(mktemp -d "$repo/tests/output/${FEATURE_TEST_PREFIX:-}publication.XXXXXX")
 suffix=$(basename "$FEATURE_OUTPUT")
@@ -34,13 +44,23 @@ finish() {
   local exit_code=$?
   trap - EXIT
 
+  if [[ -n "$coordination" ]]; then
+    flock -w 60 -E 73 9 || exit 73
+  fi
+
   if [[ -z "$lab" ]]; then
-    lab=$(podman ps -aq --filter "label=devcorator.publication-lab=$FEATURE_OWNER")
+    lab=$(podman ps -aq --no-trunc --filter "label=devcorator.publication-lab=$FEATURE_OWNER")
+  fi
+
+  if [[ "$lab" == *$'\n'* ]]; then
+    printf 'Ambiguous owned lab identity; refusing cleanup.\n' >&2
+    exit 1
   fi
 
   if [[ -n "$lab" ]]; then
-    podman stop "$lab" >/dev/null || exit_code=1
+    podman stop "$lab" 9<&- >/dev/null || exit_code=1
     [[ $(podman inspect --format '{{.State.Status}}' "$lab") == exited ]] || exit_code=1
+    podman inspect --format '{{.Id}} {{.State.Status}}' "$lab" > "$FEATURE_OUTPUT/lab-final.txt" || exit_code=1
     podman network disconnect "$FEATURE_NETWORK" "$lab" >/dev/null || exit_code=1
     printf 'Physical-host-verified development subject: %s stopped-retained; registry network detached\n' "$lab"
   fi
@@ -143,6 +163,14 @@ printf 'Registry %s: physical-host=https://%s development-lab=https://%s trust=%
 jq --arg network "$FEATURE_NETWORK" --arg name "$FEATURE_OWNER-lab" \
   '.runArgs += [("--network="+$network), ("--name="+$name)]' \
   .devcontainer/devcontainer.json > "$FEATURE_OUTPUT/lab-config.json"
+
+if [[ -n "$coordination" ]]; then
+  jq --arg file "$coordination" \
+    '.mounts += ["source="+$file+",target=/run/dev-coordination.lock,type=bind,readonly"]' \
+    "$FEATURE_OUTPUT/lab-config.json" > "$FEATURE_OUTPUT/coordinated-config.json"
+  mv "$FEATURE_OUTPUT/coordinated-config.json" "$FEATURE_OUTPUT/lab-config.json"
+fi
+
 provider+=(--override-config "$FEATURE_OUTPUT/lab-config.json")
 printf 'Development subject: workspace=%s canonical=.devcontainer/devcontainer.json override=%s initial=absent owner=%s\n' \
   "$repo" "$FEATURE_OUTPUT/lab-config.json" "$FEATURE_OWNER"
@@ -150,17 +178,28 @@ printf 'Development subject: workspace=%s canonical=.devcontainer/devcontainer.j
 export DEV_PODMAN_EVENTS_SINCE
 DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
 printf 'Startup events since: %s\n' "$DEV_PODMAN_EVENTS_SINCE"
-timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$FEATURE_OUTPUT/lab-up.json" 2> "$FEATURE_OUTPUT/lab-up.log"
+timeout --signal=TERM --kill-after=10s 300s devcontainer up "${provider[@]}" "${labels[@]}" --log-level trace > "$FEATURE_OUTPUT/lab-up.json" 2> "$FEATURE_OUTPUT/lab-up.log" 9<&-
 lab=$(jq -er .containerId "$FEATURE_OUTPUT/lab-up.json")
 printf 'Development subject ID: %s\n' "$lab"
 podman inspect "$lab" > "$FEATURE_OUTPUT/lab-identity.json"
 
 # Ordinary lab commands enter through the configured CLI; engine calls above manage resources.
-devcontainer exec "${provider[@]}" "${labels[@]}" dev-environment-check
-devcontainer exec "${provider[@]}" "${labels[@]}" env \
+entry=(devcontainer exec "${provider[@]}" --container-id "$lab")
+
+[[ $("${entry[@]}" pwd 9<&-) == "$repo" ]]
+[[ $("${entry[@]}" id -u 9<&-) == "$DEV_UID" ]]
+[[ $("${entry[@]}" id -g 9<&-) == "$DEV_GID" ]]
+"${entry[@]}" dev-environment-check 9<&-
+
+if [[ -n "$coordination" ]]; then
+  [[ $("${entry[@]}" stat -Lc '%d:%i %a %u:%g %s' /run/dev-coordination.lock 9<&-) == "$(stat -Lc '%d:%i %a %u:%g %s' "$coordination")" ]]
+  flock -u 9
+fi
+
+"${entry[@]}" env \
   -u NODE_TLS_REJECT_UNAUTHORIZED -u DEVCONTAINERS_OCI_AUTH \
   "FEATURE_REGISTRY=$FEATURE_LAB_REGISTRY" "FEATURE_CA=$FEATURE_CA" \
   "FEATURE_OUTPUT=$FEATURE_OUTPUT" "FEATURE_OWNER=$FEATURE_OWNER" \
   "TEST_RUN_PREFIX=$FEATURE_OWNER" "AGENT_TEST_OWNER_PREFIX=$FEATURE_OWNER-" \
   "NATIVE_CHECK_BINARY=${NATIVE_CHECK_BINARY:-}" \
-  "DOCKER_CONFIG=$FEATURE_OUTPUT/docker" "NODE_EXTRA_CA_CERTS=$FEATURE_CA" "$@"
+  "DOCKER_CONFIG=$FEATURE_OUTPUT/docker" "NODE_EXTRA_CA_CERTS=$FEATURE_CA" "$@" 9<&-
