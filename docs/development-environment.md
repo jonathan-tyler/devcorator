@@ -6,7 +6,7 @@ This is a trusted development environment, **not a sandbox**.
 ## Prerequisites and usage
 
 The host needs `devcontainer`, Podman with an active rootless Unix socket, Bash,
-and ordinary Linux utilities. Verification also needs jq, OpenSSL and curl; the
+jq and ordinary Linux utilities. Verification also needs OpenSSL and curl; the
 focused environment bootstrap uses host ShellCheck. The canonical development lab owns
 Go, Feature packaging/publication and the remaining check tooling. Host Go and
 OpenCode are not required. Configure the user socket outside this repository if needed;
@@ -16,16 +16,28 @@ services, or changes permissions.
 From the checkout on the host:
 
 ```bash
+set -e
 cd "$(pwd -P)"
 source .devcontainer/host/setup.sh
-devcontainer up --workspace-folder "$PWD" --docker-path podman --docker-compose-path /usr/bin/false
-devcontainer exec --workspace-folder "$PWD" --docker-path podman --docker-compose-path /usr/bin/false bash
+export DEV_PODMAN_EVENTS_SINCE
+DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
+provider=(--workspace-folder "$PWD"
+  --docker-path "$PWD/.devcontainer/host/startup-podman.sh"
+  --docker-compose-path /usr/bin/false)
+
+mkdir -p tests/output
+devcontainer up "${provider[@]}" > tests/output/session-up.json
+lab=$(jq -er '.containerId' tests/output/session-up.json)
+devcontainer exec "${provider[@]}" --container-id "$lab" bash
 ```
 
 The host-only setup helper exports the caller's UID/GID and socket selection and
 checks the rootless connection. To select a different **local, user-owned** Unix
 socket, export `DEV_PODMAN_SOCKET` before sourcing it. Save the `containerId` from
-`up` for shutdown. Rebuild/recreate after changing host identity.
+`up` for entry and shutdown. The host provider replays native startup events from
+the launch timestamp so a fast start is not missed. Exact-ID entry avoids selecting
+an unrelated lab when several containers share workspace labels. Rebuild/recreate
+after changing host identity; never remove an existing container without ownership.
 
 The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
@@ -38,7 +50,7 @@ Keep secrets outside the build context.
 
 ## Socket and workspace constraints
 
-Only the checkout and user socket are mounted. The checkout must use the **same
+By default, only the checkout and user socket are mounted. The checkout must use the **same
 canonical absolute path** on the physical host and inside the development container: the host
 engine resolves sibling bind sources. Do not move it during a session or substitute
 a `/workspaces` alias. Remote hosts, Docker, Compose, and other platforms are not
@@ -54,6 +66,76 @@ Use only trusted code and extensions. Nonroot/no-new-privileges do not contain t
 authority. The development container's per-container SELinux label exception does not change host
 policy or relabel the socket. Never use privileged/rootful containers, TCP listeners,
 or permission broadening as a workaround.
+
+## Sharing one existing coordination file
+
+When trusted host and lab operations need advisory file locking, bind only the
+existing regular file, read-only, to `/run/dev-coordination.lock`. On the supported
+local Linux filesystem, `flock` can take an exclusive lock on a read-only descriptor;
+the lab does not need file-write access or access to the containing directory.
+Every participant must use the same object and release its lock after the protected
+operation. Do not delete or replace the file while participants use it. This is
+cooperative scheduling, not an isolation boundary for code with engine authority.
+
+Supply the concrete file externally. From the canonical checkout on the host,
+after sourcing setup and defining `provider` as above:
+
+```bash
+export DEV_COORDINATION_FILE=/absolute/path/to/existing-file
+test -f "$DEV_COORDINATION_FILE"
+test ! -L "$DEV_COORDINATION_FILE"
+coordination=$(realpath -e "$DEV_COORDINATION_FILE")
+session=$(mktemp -d "$PWD/tests/output/coordination-session.XXXXXX")
+owner=$(basename "$session")
+jq --arg file "$coordination" --arg name "$owner" \
+  '.mounts += ["source="+$file+",target=/run/dev-coordination.lock,type=bind,readonly"] |
+   .runArgs += ["--name="+$name]' \
+  .devcontainer/devcontainer.json > "$session/lab-config.json"
+labels=(--id-label "devcontainer.local_folder=$PWD" --id-label "devcorator.session=$owner")
+config=(--config "$PWD/.devcontainer/devcontainer.json"
+  --override-config "$session/lab-config.json")
+
+exec 9< "$coordination"
+flock -n 9
+DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
+devcontainer up "${provider[@]}" "${config[@]}" "${labels[@]}" > "$session/up.json" 9<&-
+flock -u 9
+lab=$(jq -er '.containerId' "$session/up.json")
+devcontainer exec "${provider[@]}" "${config[@]}" --container-id "$lab" bash
+```
+
+Run the example in Bash with `set -e` so a failed validation, acquisition or launch
+stops the sequence. Paths containing commas or newlines cannot use this mount
+syntax. The override is a complete copy of the canonical configuration plus a
+single file mount and unique name, not a replacement development definition.
+Retain it with the session ID for entry and shutdown; regenerate it after canonical
+configuration changes. No parent directory or extra socket is mounted.
+
+Inside the lab, protect an individual operation without creating or truncating
+the file:
+
+```bash
+exec 9< /run/dev-coordination.lock
+flock -n 9
+# Run the protected operation here; contention means defer it, not bypass the lock.
+flock -u 9
+exec 9<&-
+```
+
+The focused host verifier exercises this route with a unique lab, checks exact
+entry/user/toolchain/mount identity, and proves refusal in both directions followed
+by successful reacquisition. It opens but never creates the supplied file and
+acquires it nonblockingly before environment build/start:
+
+```bash
+DEV_COORDINATION_FILE=/absolute/path/to/existing-file \
+  bash .devcontainer/tests/host/verify-coordination.sh
+```
+
+It stops and retains only its own new development subject, including on catchable
+failure. Logs, the effective configuration and exact subject ID remain under
+`tests/output/`. An occupied slot rejects verification rather than waiting or
+touching another participant. This check does not run product or sibling tests.
 
 ## Verification and troubleshooting
 
