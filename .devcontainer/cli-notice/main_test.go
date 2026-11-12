@@ -43,7 +43,7 @@ func TestDevelopmentStartNotice(t *testing.T) {
 		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.90.0"}`},
 		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.89.9"}`},
 		{name: "prerelease", body: `{"name":"@devcontainers/cli","version":"1.0.0-rc.1"}`},
-		{name: "build metadata", body: `{"name":"@devcontainers/cli","version":"0.91.0+test"}`},
+		{name: "build metadata", body: `{"name":"@devcontainers/cli","version":"0.91.0+test"}`, want: true},
 		{name: "wrong package", body: `{"name":"other","version":"1.0.0"}`},
 		{name: "malformed", body: `{"version":`},
 		{name: "invalid version", body: `{"name":"@devcontainers/cli","version":"01.91.0"}`},

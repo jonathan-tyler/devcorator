@@ -119,16 +119,16 @@ func notice(client *http.Client, state, start string, output io.Writer) {
 	}
 }
 
-var stableVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+var stableVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
 func newerStable(candidate, pin string) bool {
 	if !stableVersion.MatchString(candidate) || !stableVersion.MatchString(pin) {
 		return false
 	}
 
-	available, baseline := strings.Split(candidate, "."), strings.Split(pin, ".")
+	available, baseline := stableVersion.FindStringSubmatch(candidate), stableVersion.FindStringSubmatch(pin)
 
-	for index := range available {
+	for index := 1; index <= 3; index++ {
 		left, leftErr := strconv.ParseUint(available[index], 10, 64)
 		right, rightErr := strconv.ParseUint(baseline[index], 10, 64)
 
