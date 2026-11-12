@@ -45,6 +45,7 @@ jq --arg name "$owner-development" --arg lock "$lock" \
 finish() {
   local exit_code=$?
   local recovered=
+  local final_state=absent
   trap - EXIT
 
   # Recover only the unique subject created by this invocation, never a workspace match.
@@ -56,19 +57,22 @@ finish() {
   if [[ -n "$lab" && "$lab" != *$'\n'* ]]; then
     "${engine[@]}" stop --time 10 "$lab" 9<&- > "$run/lab-stop.txt" || exit_code=1
     "${engine[@]}" inspect --format '{{.Id}} {{.State.Status}}' "$lab" > "$run/lab-final.txt" || exit_code=1
-    [[ $("${engine[@]}" inspect --format '{{.State.Status}}' "$lab") == exited ]] || exit_code=1
+    final_state=$("${engine[@]}" inspect --format '{{.State.Status}}' "$lab") || exit_code=1
+    [[ "$final_state" == exited ]] || exit_code=1
   elif [[ -n "$lab" ]]; then
     printf 'Ambiguous owned subject IDs; refusing cleanup: %s\n' "$lab" >&2
     exit_code=1
   fi
 
   if [[ -n "$holder_pid" ]]; then
-    wait "$holder_pid" || exit_code=1
+    if ! wait "$holder_pid" && [[ "$exit_code" == 0 ]]; then
+      exit_code=1
+    fi
   fi
 
   flock -u 9 || exit_code=1
   [[ $(stat -Lc '%d:%i %a %u:%g %s' "$lock") == "$original" ]] || exit_code=1
-  printf 'Development subject stopped-retained: %s\nVerification output: %s\n' "$lab" "$run"
+  printf 'Development subject: %s final=%s retained\nVerification output: %s\n' "$lab" "$final_state" "$run"
   exit "$exit_code"
 }
 
@@ -119,13 +123,31 @@ printf 'Host released slot after environment startup and contention check.\n'
 
 # Keep the lab descriptor open across the host attempt; stdin is the bounded release channel.
 coproc LAB_HOLDER {
-  # The release variable belongs to the in-container shell, not this host shell.
+  # These variables belong to the in-container shell, not this host shell.
   # shellcheck disable=SC2016
-  "${entry[@]}" bash -c 'set -euo pipefail; exec 9< /run/dev-coordination.lock; flock -n -E 73 9; printf "acquired\n"; read -r -t 30 release; [[ "$release" == release ]]' 9<&-
+  "${entry[@]}" bash -c '
+    set -euo pipefail
+    exec 9< /run/dev-coordination.lock
+
+    if flock -n -E 73 9; then
+      printf "acquired\n"
+      read -r -t 30 release
+      [[ "$release" == release ]]
+    else
+      code=$?
+      printf "refused:%s\n" "$code"
+      exit "$code"
+    fi' 9<&-
 }
 
 holder_pid=$LAB_HOLDER_PID
 read -r -t 30 acquired <&"${LAB_HOLDER[0]}"
+
+if [[ "$acquired" == refused:73 ]]; then
+  printf 'Another participant acquired the released slot; verification deferred (73).\n' >&2
+  exit 73
+fi
+
 [[ "$acquired" == acquired ]]
 printf 'Lab acquired after host release.\n'
 

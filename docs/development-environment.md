@@ -136,6 +136,8 @@ It stops and retains only its own new development subject, including on catchabl
 failure. Logs, the effective configuration and exact subject ID remain under
 `tests/output/`. An occupied slot rejects verification rather than waiting or
 touching another participant. This check does not run product or sibling tests.
+Another participant can also win an acquisition between the release checks; exit
+73 means defer verification and retry when the slot is available, not bypass it.
 
 ## Verification and troubleshooting
 
