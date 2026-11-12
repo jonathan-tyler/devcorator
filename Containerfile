@@ -18,7 +18,7 @@ ARG USER_GID=1000
 
 RUN dnf install -y --setopt=install_weak_deps=False \
       nodejs24 nodejs24-npm podman-remote jq findutils tar gzip \
-      curl openssl diffutils ShellCheck && \
+      curl openssl diffutils ShellCheck util-linux-core && \
     dnf clean all && \
     groupadd --gid "${USER_GID}" nonroot && \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
