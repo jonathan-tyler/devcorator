@@ -121,7 +121,9 @@ for mode in authoring verification; do
     any(.Mounts[]; .Source == $source and .Destination == "/home/nonroot/.config/devcorator" and .RW == $rw) and
     .HostConfig.Privileged == false and .HostConfig.Memory == 4294967296 and
     .HostConfig.NanoCpus == 2000000000 and .HostConfig.PidsLimit == 512 and
-    (.HostConfig.SecurityOpt | index("no-new-privileges") != null and index("label=disable") != null)
+    .Config.Annotations["io.podman.annotations.userns"] == "keep-id" and
+    (.HostConfig.SecurityOpt | map(split(",")[]) |
+      index("no-new-privileges") != null and index("label=disable") != null)
   ' "$run/$mode-inspect.json" >/dev/null
 
   devcontainer exec "${provider[@]}" --config "$config" "${labels[@]}" bash -c '
