@@ -402,10 +402,17 @@ func (l *Lab) RemoveTrees(names ...string) {
 // ArchiveFile independently reads the published payload rather than trusting CLI metadata.
 func (l *Lab) ArchiveFile(name, member string) []byte {
 	l.T.Helper()
-	compressed, err := gzip.NewReader(bytes.NewReader(l.Read(name)))
-	Must(l.T, err)
-	defer compressed.Close()
-	archive := tar.NewReader(compressed)
+	data := l.Read(name)
+	var payload io.Reader = bytes.NewReader(data)
+
+	if bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
+		compressed, err := gzip.NewReader(payload)
+		Must(l.T, err)
+		defer compressed.Close()
+		payload = compressed
+	}
+
+	archive := tar.NewReader(payload)
 
 	for {
 		header, err := archive.Next()

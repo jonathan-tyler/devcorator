@@ -1,11 +1,37 @@
 package labtest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestPublishedPayloadAcceptsPlainAndGzipTar(t *testing.T) {
+	var plain bytes.Buffer
+	archive := tar.NewWriter(&plain)
+	payload := []byte("Hello from the first revision.\n")
+	Must(t, archive.WriteHeader(&tar.Header{Name: "./message.txt", Mode: 0644, Size: int64(len(payload))}))
+	_, err := archive.Write(payload)
+	Must(t, err)
+	Must(t, archive.Close())
+	var compressed bytes.Buffer
+	gz := gzip.NewWriter(&compressed)
+	_, err = gz.Write(plain.Bytes())
+	Must(t, err)
+	Must(t, gz.Close())
+
+	for name, content := range map[string][]byte{"plain": plain.Bytes(), "gzip": compressed.Bytes()} {
+		t.Run(name, func(t *testing.T) {
+			l := &Lab{T: t, Dir: t.TempDir()}
+			l.Write("payload", content, 0600)
+			l.Equal(l.ArchiveFile("payload", "message.txt"), payload)
+		})
+	}
+}
 
 func TestEnvironmentReplacementDoesNotMutateParent(t *testing.T) {
 	parent := &Lab{Env: []string{"HOME=/home/nonroot", "TMPDIR=/before"}}
