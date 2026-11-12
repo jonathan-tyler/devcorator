@@ -118,16 +118,18 @@ else
 fi
 
 printf 'Host holder -> lab contender: refused (73).\n'
-flock -u 9
-printf 'Host released slot after environment startup and contention check.\n'
 
-# Keep the lab descriptor open across the host attempt; stdin is the bounded release channel.
+# Prepare entry before release so CLI startup does not leave a large scheduling gap.
+# Stdin requests acquisition and release; each acquisition remains nonblocking.
 coproc LAB_HOLDER {
   # These variables belong to the in-container shell, not this host shell.
   # shellcheck disable=SC2016
   "${entry[@]}" bash -c '
     set -euo pipefail
     exec 9< /run/dev-coordination.lock
+    printf "ready\n"
+    read -r -t 30 request
+    [[ "$request" == acquire ]]
 
     if flock -n -E 73 9; then
       printf "acquired\n"
@@ -141,6 +143,11 @@ coproc LAB_HOLDER {
 }
 
 holder_pid=$LAB_HOLDER_PID
+read -r -t 30 ready <&"${LAB_HOLDER[0]}"
+[[ "$ready" == ready ]]
+flock -u 9
+printf 'Host released slot after environment startup and contention check.\n'
+printf 'acquire\n' >&"${LAB_HOLDER[1]}"
 read -r -t 30 acquired <&"${LAB_HOLDER[0]}"
 
 if [[ "$acquired" == refused:73 ]]; then
