@@ -56,6 +56,10 @@ only; the registry deliberately has no authentication.
 
 For the complete component, native-process, local/OCI profile, lifecycle, auth and
 published update/cache checks, select `bash tests/lab-checks.sh` as the child command.
+For a focused batch, append group names, e.g.,
+`bash tests/lab-checks.sh publication profile-runtime assembled-agent`.
+The runner always includes the engine-independent checks and builds the native
+executable once; each selected engine-backed group acquires its own scheduling slot.
 When sharing an engine, set `DEV_COORDINATION_FILE` to the existing scheduling file
 described in [development environment coordination](development-environment.md#sharing-one-existing-coordination-file).
 The fixture adds only that read-only file binding, locks registry/lab setup and
