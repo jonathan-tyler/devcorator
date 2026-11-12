@@ -125,7 +125,8 @@ exec 9<&-
 The focused host verifier exercises this route with a unique lab, checks exact
 entry/user/toolchain/mount identity, and proves refusal in both directions followed
 by successful reacquisition. It opens but never creates the supplied file and
-acquires it nonblockingly before environment build/start:
+waits at most 60 seconds for its initial environment build/start slot. The actual
+contention probes always acquire nonblockingly:
 
 ```bash
 DEV_COORDINATION_FILE=/absolute/path/to/existing-file \
@@ -134,8 +135,8 @@ DEV_COORDINATION_FILE=/absolute/path/to/existing-file \
 
 It stops and retains only its own new development subject, including on catchable
 failure. Logs, the effective configuration and exact subject ID remain under
-`tests/output/`. An occupied slot rejects verification rather than waiting or
-touching another participant. This check does not run product or sibling tests.
+`tests/output/`. An occupied slot rejects startup after that bounded scheduling
+wait without touching another participant. This check does not run product or sibling tests.
 Another participant can also win an acquisition between the release checks; exit
 73 means defer verification and retry when the slot is available, not bypass it.
 

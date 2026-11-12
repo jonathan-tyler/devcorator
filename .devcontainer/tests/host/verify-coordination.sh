@@ -22,7 +22,8 @@ fi
 
 # Read-only open never creates or truncates the externally owned file.
 exec 9< "$lock"
-flock -n -E 73 9
+# Only initial environment scheduling waits; the actual contention probes never wait.
+flock -w 60 -E 73 9
 printf 'Host acquired existing slot for environment build/start: %s\n' "$lock"
 original=$(stat -Lc '%d:%i %a %u:%g %s' /proc/self/fd/9)
 [[ $(stat -Lc '%d:%i %a %u:%g %s' "$lock") == "$original" ]]
