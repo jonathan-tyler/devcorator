@@ -15,15 +15,21 @@ func TestMain(m *testing.M) { labtest.Main(m) }
 
 func TestPublicationAndTrust(t *testing.T) {
 	l := labtest.Open(t, os.Getenv("FEATURE_OUTPUT"), os.Getenv("FEATURE_OWNER"))
+
 	l.Write("publication-registry-auth.json", []byte("{}\n"), 0600)
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("publication-registry-auth.json"))
 	l.ProtectRepository()
+
 	provider := l.Path("podman-provider")
+
 	l.Copy(filepath.Join(l.Repo, "components/profiles/internal/infrastructure/podman-provider.sh"), provider)
 	labtest.Must(t, os.Chmod(provider, 0700))
 	l.Run("base-pull", "podman", "pull", labtest.Base)
+
 	sentinel := strings.TrimSpace(l.Run("sentinel-create", "podman", "create", "--name", l.Owner+"-publication-sentinel", "--label", "devcorator.test-consumer="+l.Owner, labtest.Base))
+
 	t.Logf("publication preservation sentinel=%s", sentinel)
+
 	t.Cleanup(func() {
 		l.Equal(l.Cleanup("podman", "inspect", "--format", "{{.State.Status}}", sentinel), "created")
 		l.Cleanup("podman", "image", "exists", labtest.Base)
@@ -31,7 +37,9 @@ func TestPublicationAndTrust(t *testing.T) {
 	})
 
 	source := l.Path("feature")
+
 	l.Copy(filepath.Join(l.Repo, "tests/publication/feature"), source)
+
 	observe := func(t *testing.T, phase, version, expected string) labtest.Manifest {
 		t.Helper()
 		l := l.With(t)
@@ -39,11 +47,16 @@ func TestPublicationAndTrust(t *testing.T) {
 		metadata := labtest.Decode[map[string]any](t, []byte(manifest.Manifest.Annotations["dev.containers.metadata"]))
 		l.Equal(metadata["version"], version)
 		l.Equal(strings.TrimSpace(string(l.ArchiveFile(phase+".tgz", "message.txt"))), expected)
+
 		workspace := l.Path(phase + "/target-project")
+
 		l.Copy(filepath.Join(l.Repo, "tests/publication/fixture/target-project"), workspace)
+
 		configPath := filepath.Join(workspace, ".devcontainer/devcontainer.json")
 		data, err := os.ReadFile(configPath)
+
 		labtest.Must(t, err)
+
 		config := labtest.Decode[map[string]any](t, data)
 		ref := os.Getenv("FEATURE_REGISTRY") + "/synthetic/greeting:1"
 		config["features"] = map[string]any{ref: map[string]any{}}
@@ -53,17 +66,23 @@ func TestPublicationAndTrust(t *testing.T) {
 		}
 
 		data, err = json.MarshalIndent(config, "", "  ")
+
 		labtest.Must(t, err)
 		labtest.Must(t, os.WriteFile(configPath, append([]byte("// Native JSONC Feature profile.\n"), data...), 0600))
+
 		tag := "localhost/" + l.Owner + "-" + phase + ":latest"
+
 		t.Cleanup(func() { l.Cleanup("podman", "image", "untag", tag) })
 		l.Run(phase+"-build", "devcontainer", "build", "--workspace-folder", workspace, "--buildkit=never", "--docker-path", provider, "--docker-compose-path", "/usr/bin/false", "--image-name", tag)
 		lock, err := os.ReadFile(filepath.Join(workspace, ".devcontainer/devcontainer-lock.json"))
+
 		labtest.Must(t, err)
+
 		entries := labtest.Decode[struct {
 			Features map[string]struct{ Integrity string }
 		}](t, lock)
 		l.Equal(entries.Features[ref].Integrity, strings.Split(manifest.CanonicalID, "@")[1])
+
 		id := strings.TrimSpace(l.Run(phase+"-create", "podman", "create", "--name", l.Owner+"-"+phase+"-payload", "--label", "devcorator.test-consumer="+l.Owner, "--network", "none", "--read-only", "--cpus=1", "--memory=128m", "--pids-limit=64", "--security-opt=no-new-privileges", "--user", "65532:65532", "--entrypoint", "/bin/cat", tag, "/usr/local/share/devcorator-publication/message.txt"))
 		t.Cleanup(func() { l.Cleanup("podman", "rm", "-f", id) })
 		l.Equal(strings.TrimSpace(l.Run(phase+"-runtime", "podman", "start", "--attach", id)), expected)
@@ -121,7 +140,6 @@ func TestPublicationAndTrust(t *testing.T) {
 		code := l.Run("rejected-version", "curl", "--silent", "--show-error", "--cacert", os.Getenv("FEATURE_CA"), "--output", l.Path("rejected-version-body.json"), "--write-out", "%{http_code}", "https://"+os.Getenv("FEATURE_REGISTRY")+"/v2/synthetic/greeting/manifests/1.2.0")
 		l.Equal(code, "404")
 	})
-
 }
 
 func changeVersion(l *labtest.Lab, name, version string) {

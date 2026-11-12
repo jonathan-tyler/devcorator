@@ -35,6 +35,7 @@ func Main(m *testing.M) {
 	ctx, cancel := context.WithCancel(context.Background())
 	signals := make(chan os.Signal, 1)
 	var interrupted atomic.Int32
+
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	runContext = ctx
 
@@ -91,9 +92,12 @@ func Open(t *testing.T, directory, owner string) *Lab {
 	}
 
 	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+
 	Must(t, err)
+
 	repo := strings.TrimSpace(string(root))
 	l := &Lab{T: t, Repo: repo, Dir: directory, Owner: owner, Env: os.Environ()}
+
 	return l
 }
 
@@ -134,21 +138,27 @@ func (l *Lab) Write(name string, data []byte, mode os.FileMode) {
 
 func (l *Lab) Read(name string) []byte {
 	l.T.Helper()
+
 	data, err := os.ReadFile(l.Path(name))
+
 	Must(l.T, err)
 	return data
 }
 
 func (l *Lab) JSON(name string, value any) {
 	l.T.Helper()
+
 	data, err := json.MarshalIndent(value, "", "  ")
+
 	Must(l.T, err)
 	l.Write(name, append(data, '\n'), 0600)
 }
 
 func Decode[T any](t *testing.T, data []byte) T {
 	t.Helper()
+
 	var value T
+
 	Must(t, json.Unmarshal(data, &value))
 	return value
 }
@@ -172,14 +182,20 @@ func (l *Lab) Contains(got, want string) {
 // Command captures streams separately so failure JSON and diagnostics have independent oracles.
 func (l *Lab) Command(ctx context.Context, name, program string, args ...string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+
 	defer cancel()
+
 	stopCancellation := context.AfterFunc(runContext, cancel)
+
 	defer stopCancellation()
+
 	command := exec.CommandContext(ctx, program, args...)
+
 	command.Dir = l.Repo
 	command.Env = l.Env
 	command.WaitDelay = 5 * time.Second
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
 	command.Cancel = func() error {
 		err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 
@@ -191,10 +207,13 @@ func (l *Lab) Command(ctx context.Context, name, program string, args ...string)
 	}
 
 	var out, diagnostics bytes.Buffer
+
 	command.Stdout = &out
 	command.Stderr = &diagnostics
+
 	started := time.Now().UTC()
 	err := command.Run()
+
 	l.Write(name+".json", out.Bytes(), 0600)
 	l.Write(name+".log", diagnostics.Bytes(), 0600)
 	l.Write(name+".command.txt", []byte(fmt.Sprintf("start=%s finish=%s elapsed=%s command=%q args=%q result=%v\n", started.Format(time.RFC3339), time.Now().UTC().Format(time.RFC3339), time.Since(started), program, args, err)), 0600)
@@ -203,6 +222,7 @@ func (l *Lab) Command(ctx context.Context, name, program string, args ...string)
 
 func (l *Lab) Run(name, program string, args ...string) string {
 	l.T.Helper()
+
 	out, _, err := l.Command(runContext, name, program, args...)
 
 	if err != nil {
@@ -214,6 +234,7 @@ func (l *Lab) Run(name, program string, args ...string) string {
 
 func (l *Lab) Reject(name, diagnostic, program string, args ...string) {
 	l.T.Helper()
+
 	out, log, err := l.Command(runContext, name, program, args...)
 
 	if err == nil {
@@ -227,11 +248,16 @@ func (l *Lab) Reject(name, diagnostic, program string, args ...string) {
 // Cleanup commands deliberately do not inherit the interrupted scenario context.
 func (l *Lab) Cleanup(program string, args ...string) string {
 	l.T.Helper()
+
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+
 	defer cancel()
+
 	command := exec.CommandContext(ctx, program, args...)
+
 	command.Dir = l.Repo
 	command.Env = l.Env
+
 	out, err := command.CombinedOutput()
 
 	if err != nil {
@@ -243,6 +269,7 @@ func (l *Lab) Cleanup(program string, args ...string) string {
 
 func (l *Lab) Copy(source, destination string) {
 	l.T.Helper()
+
 	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -286,6 +313,7 @@ func Digest(data []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(
 
 func (l *Lab) Snapshot(paths ...string) map[string]string {
 	l.T.Helper()
+
 	result := map[string]string{}
 
 	for _, root := range paths {
@@ -316,6 +344,7 @@ func (l *Lab) Snapshot(paths ...string) map[string]string {
 
 func (l *Lab) ProtectRepository() {
 	l.T.Helper()
+
 	files := strings.Split(strings.TrimSuffix(l.Run("tracked-files", "git", "ls-files", "-z"), "\x00"), "\x00")
 	paths := make([]string, len(files))
 
@@ -324,12 +353,14 @@ func (l *Lab) ProtectRepository() {
 	}
 
 	before := l.Snapshot(paths...)
+
 	l.JSON("repository.before.json", before)
 	l.T.Cleanup(func() { l.Equal(l.Snapshot(paths...), before) })
 }
 
 func (l *Lab) Binary(selected string) string {
 	l.T.Helper()
+
 	binary := selected
 
 	if binary == "" {
@@ -338,25 +369,31 @@ func (l *Lab) Binary(selected string) string {
 	}
 
 	l.Run("native-build-info", "go", "version", "-m", binary)
+
 	revision := strings.TrimSpace(l.Run("native-revision", "git", "rev-parse", "HEAD"))
 	status := l.Run("native-status", "git", "status", "--porcelain=v1", "--untracked-files=all")
 	info, err := buildinfo.ReadFile(binary)
+
 	Must(l.T, err)
 	l.Equal(info.Path, "github.com/jonathan-tyler/devcorator/cmd/devcorator")
+
 	settings := map[string]string{}
 
 	for _, setting := range info.Settings {
 		settings[setting.Key] = setting.Value
 	}
 
+	l.Equal(settings["vcs.revision"], revision)
+	l.Run("native-tracked-source", "git", "diff", "--exit-code", "--no-ext-diff", "--no-textconv", revision, "--")
+
 	if status == "" {
-		l.Equal(settings["vcs.revision"], revision)
 		l.Equal(settings["vcs.modified"], "false")
 	} else {
-		l.T.Log("dirty-source development run; not clean committed native proof")
+		l.T.Log("working-tree status recorded; native revision and tracked source verified separately")
 	}
 
 	data, err := os.ReadFile(binary)
+
 	Must(l.T, err)
 	l.Write("native-digest.txt", []byte(Digest(data)+"\n"), 0600)
 	return binary
@@ -369,6 +406,7 @@ func (l *Lab) RemoveTrees(names ...string) {
 	for _, name := range names {
 		root := l.Path(name)
 		var directories []string
+
 		err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if os.IsNotExist(err) && path == root {
 				return nil
@@ -402,11 +440,13 @@ func (l *Lab) RemoveTrees(names ...string) {
 // ArchiveFile independently reads the published payload rather than trusting CLI metadata.
 func (l *Lab) ArchiveFile(name, member string) []byte {
 	l.T.Helper()
+
 	data := l.Read(name)
 	var payload io.Reader = bytes.NewReader(data)
 
 	if bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
 		compressed, err := gzip.NewReader(payload)
+
 		Must(l.T, err)
 		defer compressed.Close()
 		payload = compressed
@@ -416,10 +456,12 @@ func (l *Lab) ArchiveFile(name, member string) []byte {
 
 	for {
 		header, err := archive.Next()
+
 		Must(l.T, err)
 
 		if strings.TrimPrefix(header.Name, "./") == member {
 			data, err := io.ReadAll(archive)
+
 			Must(l.T, err)
 			return data
 		}

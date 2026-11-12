@@ -25,8 +25,10 @@ type agentScenario struct {
 
 func TestPublishedAgent(t *testing.T) {
 	l := labtest.Open(t, os.Getenv("FEATURE_OUTPUT"), os.Getenv("FEATURE_OWNER"))
+
 	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "tmp", "packages") })
 	l.ProtectRepository()
+
 	s := &agentScenario{
 		l: l, project: l.Path("target-project"), profile: l.Path("overlay-profiles/agent"),
 		tools:     os.Getenv("FEATURE_REGISTRY") + "/agent/tools-agent:1",
@@ -46,10 +48,15 @@ func TestPublishedAgent(t *testing.T) {
 	s.binary = l.Binary(os.Getenv("NATIVE_CHECK_BINARY"))
 	l.Run("image-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/agent-features/fixture/target-project/.devcontainer")
 	l.Run("project-image", "podman", "image", "inspect", image)
+
 	t.Cleanup(func() { l.ProfileCleanup(s.profile, image) })
+
 	sentinel := strings.TrimSpace(l.Run("sentinel-create", "podman", "create", "--name", l.Owner+"-agent-sentinel", "--label", "devcorator.test-consumer="+l.Owner, labtest.Base))
+
 	t.Logf("agent preservation sentinel=%s", sentinel)
+
 	beforeSentinel := l.Run("sentinel-before", "podman", "inspect", sentinel)
+
 	t.Cleanup(func() {
 		l.Equal(l.Cleanup("podman", "inspect", sentinel), strings.TrimSpace(beforeSentinel))
 		l.Cleanup("podman", "image", "exists", labtest.Base)
@@ -58,8 +65,10 @@ func TestPublishedAgent(t *testing.T) {
 
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/target-project"), s.project)
 	l.Copy(filepath.Join(l.Repo, "tests/assembled-agent/event.sh"), filepath.Join(s.project, ".devcontainer/event.sh"))
+
 	configName := "target-project/.devcontainer/devcontainer.json"
 	config := labtest.Decode[map[string]any](t, l.Read(configName))
+
 	config["image"] = image
 	config["runArgs"] = append(config["runArgs"].([]any), "--tmpfs=/tmp:rw,mode=1777,size=64m")
 	l.JSON(configName, config)
@@ -69,14 +78,19 @@ func TestPublishedAgent(t *testing.T) {
 	}
 
 	l.Write("overlay-profiles/agent/dotfiles-agent/target.files/.config/devcorator/agent.conf", []byte("environment=synthetic\neditor=vi\nrevision=first\n"), 0644)
+
 	metadataName := "overlay-profiles/agent/dotfiles-agent/devcontainer-feature.json"
 	metadata := labtest.Decode[map[string]any](t, l.Read(metadataName))
+
 	metadata["installsAfter"] = []string{strings.TrimSuffix(s.tools, ":1")}
 	l.JSON(metadataName, metadata)
 	l.JSON("overlay-profiles/agent/devcontainer.json", map[string]any{"features": map[string]any{s.dotfiles: map[string]any{}, s.tools: map[string]any{}}})
+
 	sources := []string{filepath.Join(s.project, ".devcontainer"), filepath.Join(s.profile, "devcontainer.json")}
 	beforeSources := l.Snapshot(sources...)
+
 	l.JSON("sources.before.json", beforeSources)
+
 	t.Cleanup(func() { l.Equal(l.Snapshot(sources...), beforeSources) })
 
 	cases := []struct {
@@ -110,15 +124,21 @@ func (s *agentScenario) resolve(phase string) {
 
 func (s *agentScenario) fresh(phase, version, revision string) {
 	l := s.l
+
 	s.subject = l.Up(s.binary, phase, s.project, s.profile)
 	l.Equal(s.subject.Reused, false)
+
 	log := string(l.Read(phase + ".log"))
+
 	l.Equal(strings.Count(log, "Resolving Feature dependencies for"), 2)
 	l.Equal(strings.Contains(log, "COMMIT dev_container_feature_content_temp"), false)
+
 	lockPath := filepath.Join(s.subject.EffectiveWorkspace, ".devcontainer/devcontainer-lock.json")
 	lock, err := os.ReadFile(lockPath)
+
 	labtest.Must(l.T, err)
 	l.Write(phase+"-lock.json", lock, 0600)
+
 	entries := labtest.Decode[struct {
 		Features map[string]struct{ Resolved string }
 	}](l.T, lock)
@@ -130,6 +150,7 @@ func (s *agentScenario) fresh(phase, version, revision string) {
 
 	container := l.Target(phase, s.subject.ContainerID, s.project)
 	image := labtest.Decode[[]struct{ RootFS struct{ Layers []string } }](l.T, []byte(l.Run(phase+"-image", "podman", "image", "inspect", container.Image)))
+
 	l.Equal(len(image), 1)
 	s.images[phase] = image[0].RootFS.Layers
 	l.Run(phase+"-history", "podman", "history", "--no-trunc", container.Image)
@@ -172,6 +193,7 @@ func (s *agentScenario) freshPublication(t *testing.T) {
 	l.Equal(l.ArchiveFile("fresh-tools-agent.tgz", "release.env"), l.Read("overlay-profiles/agent/tools-agent/release.env"))
 	l.Equal(l.ArchiveFile("fresh-dotfiles-agent.tgz", "target.files/.config/devcorator/agent.conf"), l.Read("overlay-profiles/agent/dotfiles-agent/target.files/.config/devcorator/agent.conf"))
 	s.fresh("fresh", "1.19.5", "first")
+
 	log := string(l.Read("fresh.log"))
 	tools, dotfiles := strings.Index(log, "Agent tools installed:"), strings.Index(log, "Agent dotfiles installed:")
 
@@ -180,12 +202,14 @@ func (s *agentScenario) freshPublication(t *testing.T) {
 	}
 
 	providers := l.Run("auth-omitted-process", "podman", "exec", s.subject.ContainerID, "opencode", "--pure", "providers", "list")
+
 	l.Contains(providers+string(l.Read("auth-omitted-process.log")), "0 credentials")
 	s.events("fresh")
 }
 
 func (s *agentScenario) events(phase string) {
 	data, err := os.ReadFile(filepath.Join(s.project, "events.log"))
+
 	labtest.Must(s.l.T, err)
 	s.l.Write(phase+".events", data, 0600)
 }
@@ -198,7 +222,9 @@ func (s *agentScenario) lifecycle(t *testing.T) {
 	s.subject = l.Up(s.binary, "restart", s.project, s.profile)
 	l.Equal(s.subject.ContainerID, id)
 	l.Equal(s.subject.Reused, true)
+
 	lock, err := os.ReadFile(filepath.Join(s.subject.EffectiveWorkspace, ".devcontainer/devcontainer-lock.json"))
+
 	labtest.Must(t, err)
 	l.Equal(lock, l.Read("fresh-lock.json"))
 	s.events("restart")
@@ -214,6 +240,7 @@ func (s *agentScenario) lifecycle(t *testing.T) {
 func (s *agentScenario) version(feature, version string) {
 	name := "overlay-profiles/agent/" + feature + "/devcontainer-feature.json"
 	metadata := labtest.Decode[map[string]any](s.l.T, s.l.Read(name))
+
 	metadata["version"] = version
 	s.l.JSON(name, metadata)
 }
@@ -241,7 +268,9 @@ func (s *agentScenario) dotfilesUpdate(t *testing.T) {
 	s.fresh("dotfiles", "1.19.5", "second")
 	l.Equal(strings.Contains(string(l.Read("dotfiles.log")), "Agent tools installed:"), false)
 	l.Contains(string(l.Read("dotfiles.log")), "Agent dotfiles installed:")
+
 	old, updated := s.images["fresh"], s.images["dotfiles"]
+
 	l.Equal(len(updated), len(old))
 
 	if len(old) < 2 {
@@ -303,20 +332,27 @@ func (s *agentScenario) configuredAuth(t *testing.T, secret string) {
 	l := s.l
 	key := make([]byte, 32)
 	_, err := rand.Read(key)
+
 	labtest.Must(t, err)
 	l.JSON("dummy-auth.json", map[string]any{"synthetic": map[string]string{"type": "api", "key": hex.EncodeToString(key)}})
 	l.Run("secret-create", "podman", "secret", "create", secret, l.Path("dummy-auth.json"))
+
 	t.Cleanup(func() {
 		l.Cleanup("podman", "secret", "rm", secret)
 		labtest.Must(t, os.Remove(l.Path("dummy-auth.json")))
 	})
 
 	l.JSON("settings/devcorator/config.jsonc", map[string]string{"authSecret": secret})
+
 	before := l.Read("settings/devcorator/config.jsonc")
+
 	s.subject = l.Up(s.binary, "auth", s.project, s.profile)
 	l.Equal(l.Read("settings/devcorator/config.jsonc"), before)
+
 	container := l.Target("auth", s.subject.ContainerID, s.project)
+
 	l.Equal(container.Config.Labels["devcorator.auth-secret"], secret)
+
 	authPath := "/home/nonroot/.local/share/opencode/auth.json"
 	assertAuth := func(phase string) {
 		// Never persist or print returned secret bytes, including on mismatch.
@@ -327,7 +363,9 @@ func (s *agentScenario) configuredAuth(t *testing.T, secret string) {
 	}
 
 	assertAuth("auth-bytes-before")
+
 	process := l.Run("auth-process", "podman", "exec", s.subject.ContainerID, "opencode", "--pure", "providers", "list")
+
 	process += string(l.Read("auth-process.log"))
 	l.Contains(process, "Synthetic")
 	l.Contains(process, "1 credentials")
