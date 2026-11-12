@@ -42,6 +42,7 @@ image=registry.access.redhat.com/hi/distribution@sha256:49122e4ad65b77fd4c62207a
 
 finish() {
   local exit_code=$?
+  local profile id tag ids
   trap - EXIT
 
   if [[ -n "$coordination" ]]; then
@@ -61,12 +62,47 @@ finish() {
   fi
 
   if [[ -n "$lab" ]]; then
-    podman stop "$lab" 9<&- >/dev/null || exit_code=1
-    [[ $(podman inspect --format '{{.State.Status}}' "$lab") == exited ]] || exit_code=1
+    if ! podman stop "$lab" 9<&- >/dev/null || [[ $(podman inspect --format '{{.State.Status}}' "$lab") != exited ]]; then
+      printf 'Owned lab shutdown unverified: %s; refusing cleanup that could race its processes.\n' "$lab" >&2
+      exit 1
+    fi
+
     podman inspect --format '{{.Id}} {{.State.Status}}' "$lab" > "$FEATURE_OUTPUT/lab-final.txt" || exit_code=1
     podman network disconnect "$FEATURE_NETWORK" "$lab" >/dev/null || exit_code=1
     printf 'Physical-host-verified development subject: %s stopped-retained; registry network detached\n' "$lab"
   fi
+
+  # The stopped lab cannot race this backstop if host entry was interrupted before Go cleanup.
+  for profile in "$FEATURE_OUTPUT/overlay-profiles/agent" "$FEATURE_OUTPUT/local-profile/overlay-profiles/agent"; do
+    ids=$(podman ps -aq --no-trunc --filter "label=devcorator.profile=$profile") || exit_code=1
+
+    for id in $ids; do
+      podman rm -f "$id" >/dev/null || exit_code=1
+      ! podman container exists "$id" || exit_code=1
+      printf 'Host backstop removed exact owned target: %s\n' "$id"
+    done
+  done
+
+  ids=$(podman ps -aq --no-trunc --filter "label=devcorator.test-consumer=$FEATURE_OWNER") || exit_code=1
+
+  for id in $ids; do
+    podman rm -f "$id" >/dev/null || exit_code=1
+    ! podman container exists "$id" || exit_code=1
+    printf 'Host backstop removed exact owned test consumer: %s\n' "$id"
+  done
+
+  if podman secret exists "$FEATURE_OWNER-auth"; then
+    podman secret rm "$FEATURE_OWNER-auth" >/dev/null || exit_code=1
+  fi
+
+  rm -f "$FEATURE_OUTPUT/dummy-auth.json"
+
+  for tag in "localhost/$FEATURE_OWNER-project:latest" "localhost/$FEATURE_OWNER-local-project:latest" \
+    "localhost/$FEATURE_OWNER-old:latest" "localhost/$FEATURE_OWNER-new:latest"; do
+    if podman image exists "$tag"; then
+      podman image untag "$tag" || exit_code=1
+    fi
+  done
 
   if [[ -n "$registry" ]]; then
     podman logs "$registry" > "$FEATURE_OUTPUT/registry.log" 2>&1 || exit_code=1

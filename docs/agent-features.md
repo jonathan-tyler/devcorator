@@ -75,3 +75,12 @@ in the lab's CLI invocation context; subsequent lifecycle hooks run in target si
 The separate physical-host smoke proves initialization on the physical host. The development
 container is stopped and retained; disposable registry/consumer/secret resources
 are removed, while shared image/cache state is retained.
+
+The entry script only compiles and launches the Go tests. `TestPublishedAgent` in
+`tests/assembled-agent/exercise_test.go` owns the coherent published-agent scenario:
+fresh readiness, restart/attach/failure, dotfiles and tools updates, then isolated
+auth settings and read-only dummy delivery. Run that whole group with
+`-test.run=^TestPublishedAgent$`; its phases depend on the preceding publications.
+Go also owns direct target observations, bounded process execution and disposable
+fixture cleanup. The lifecycle and artifact-exclusion assertions can still read
+retained observations separately via `PROFILE_PROOF_DIR` when those inputs exist.

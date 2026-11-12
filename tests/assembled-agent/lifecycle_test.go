@@ -15,6 +15,11 @@ func TestObservedNativeLifecycle(t *testing.T) {
 		t.Skip("live observations are produced by the assembled-agent development-lab runner")
 	}
 
+	assertNativeLifecycle(t, directory)
+}
+
+func assertNativeLifecycle(t *testing.T, directory string) {
+	t.Helper()
 	workspace := filepath.Join(directory, "target-project")
 	read := func(name string) []string {
 		t.Helper()

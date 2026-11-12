@@ -21,6 +21,11 @@ func TestDummyAuthExcludedFromNamedArtifacts(t *testing.T) {
 		t.Skip("requires live assembled-agent runtime-auth observations")
 	}
 
+	assertDummyAuthExcluded(t, directory, os.Getenv("PROFILE_PUBLISHED_AGENT_PROOF") == "1")
+}
+
+func assertDummyAuthExcluded(t *testing.T, directory string, published bool) {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join(directory, "dummy-auth.json"))
 
 	if err != nil {
@@ -45,7 +50,7 @@ func TestDummyAuthExcludedFromNamedArtifacts(t *testing.T) {
 		"arguments and diagnostics":          {"native-arguments.txt", "fresh-inspect.json", "auth-inspect.json", "fresh.log", "restart.log", "attach.log", "failure.log", "missing.log", "auth.log", "image-build.log", "package.log", "auth-process.log", "auth-omitted-process.log"},
 	}
 
-	if os.Getenv("PROFILE_PUBLISHED_AGENT_PROOF") == "1" {
+	if published {
 		for _, pattern := range []string{"*.log", "*.json", "*.tgz", "*.txt", "*.env"} {
 			paths, err := filepath.Glob(filepath.Join(directory, pattern))
 

@@ -26,6 +26,14 @@ use only the native `features` field; the second profile omits the optional
 `name`. Missing CA trust must reject both resolution and publication, leave the
 major unchanged and leave the rejected version absent.
 
+`exercise.sh` compiles and launches `TestPublicationAndTrust` in `exercise_test.go`.
+Go owns packaging, publication, independent manifest/archive checks, consumer builds,
+runtime assertions and consumer cleanup. To run only this coherent scenario group,
+pass `-test.run=^TestPublicationAndTrust$` to the entry script. Its versioned phases
+share a disposable registry channel and should run together, not as isolated subtests.
+Ordinary `go test ./...` runs engine-independent checks and skips live groups;
+the maintained entry scripts explicitly enable them.
+
 Explicit packaging, publishing and image-building resolution run in the canonical
 development container using its installed CLI; payload assertions run in target siblings.
 The physical-host endpoint is a random port bound only to `127.0.0.1`; the lab uses the

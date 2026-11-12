@@ -105,3 +105,14 @@ unless `PROFILE_BINARY` selects an already lab-built executable. Its
 `target-project/.devcontainer` and `overlay-profiles/agent` fixtures are separate
 from the development-lab definition. Registry and auth configuration are isolated,
 not the developer's credentials.
+
+The entry script compiles and launches `TestLocalProfileRuntime` and
+`TestInterruptedTargetCleanup` from `tests/profile-runtime/`. The first owns real
+local/OCI installation, absent-engine diagnostics, fresh/restart identity and
+source preservation. The second interrupts a child Go scenario after it records
+an exact running target ID, then independently verifies owned-target removal and
+sentinel preservation. Both use `PROFILE_PROOF_DIR` and an externally supplied unique
+`TEST_RUN_PREFIX`; the interruption group writes adjacent `-interruption` output.
+Select either coherent group
+with the entry script's `-test.run` argument. Go handles catchable interruption and
+bounded cleanup; an uncatchable interruption still requires reconciling recorded IDs.
