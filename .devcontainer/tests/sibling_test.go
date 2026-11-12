@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,11 +30,13 @@ func TestOuterCLICreatesSiblingThroughHostEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	owner := os.Getenv("DEV_TEST_OWNER") + "-sibling"
+	owner := os.Getenv("DEV_TEST_OWNER")
 
-	if !strings.HasPrefix(owner, "devcorator-environment.") {
+	if !regexp.MustCompile(`^devcorator-[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(owner) {
 		t.Fatal("DEV_TEST_OWNER must name the host bootstrap's unique run")
 	}
+
+	owner += "-sibling"
 
 	name := owner + "-child"
 	baseImage := os.Getenv("DEV_TEST_BASE_IMAGE")
