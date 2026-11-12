@@ -41,7 +41,7 @@ after changing host identity; never remove an existing container without ownersh
 
 The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
-pins live in that source, except the Dev Container CLI baseline: installation and
+and tool pins live in that source, except the Dev Container CLI baseline: installation and
 the source-independent native executable consume
 `components/profiles/internal/core/devcontainer-version.txt`. RPM repositories are rolling,
 so rebuilds are not promised bit-identical. The root `.containerignore` allows

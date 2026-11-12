@@ -27,6 +27,7 @@ var _ core.InstalledCLI = NativeEnvironment{}
 func (native NativeEnvironment) Version(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+
 	command := exec.CommandContext(ctx, "devcontainer", "--version")
 	command.Stderr = native.Diagnostics
 	output, err := command.Output()

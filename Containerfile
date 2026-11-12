@@ -35,7 +35,7 @@ COPY go.mod /tmp/cli-notice/go.mod
 COPY components/ /tmp/cli-notice/components/
 COPY .devcontainer/cli-notice/ /tmp/cli-notice/.devcontainer/cli-notice/
 RUN cd /tmp/cli-notice && \
-    go build -trimpath -o /usr/local/bin/dev-cli-notice ./.devcontainer/cli-notice
+    GOCACHE=/tmp/cli-notice-build-cache go build -trimpath -o /usr/local/bin/dev-cli-notice ./.devcontainer/cli-notice
 
 COPY .devcontainer/dev-podman.sh /usr/local/bin/dev-podman
 COPY .devcontainer/check-ready.sh /usr/local/bin/dev-environment-check

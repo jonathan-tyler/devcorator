@@ -69,6 +69,7 @@ func notice(client *http.Client, state, start string, output io.Writer) {
 	}
 
 	defer syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+
 	previous, err := io.ReadAll(io.LimitReader(file, 256))
 
 	if err != nil || string(previous) == start {
