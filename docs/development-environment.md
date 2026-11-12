@@ -36,8 +36,8 @@ Keep secrets outside the build context.
 
 ## Socket and workspace constraints
 
-Only the checkout and user socket are mounted. The checkout must use the **same
-canonical absolute path** on the host and inside the outer environment: the host
+The default environment mounts only the checkout and user socket. The checkout
+must use the **same canonical absolute path** on the host and inside the outer environment: the host
 engine resolves sibling bind sources. Do not move it during a session or substitute
 a `/workspaces` alias. Remote hosts, Docker, Compose, and other platforms are not
 covered by this setup.
@@ -52,6 +52,50 @@ Use only trusted code and extensions. Nonroot/no-new-privileges do not contain t
 authority. The outer's per-container SELinux label exception does not change host
 policy or relabel the socket. Never use privileged/rootful containers, TCP listeners,
 or permission broadening as a workaround.
+
+## Named profile workspaces
+
+Use `.devcontainer/profile-authoring/devcontainer.json` to edit selected host
+configuration, or `.devcontainer/profile-verification/devcontainer.json` to inspect
+it through a read-only data mount. Both reuse the default development image,
+tools, identity mapping, resource limits, readiness check and rootless socket.
+The default configuration does not need a personal configuration directory.
+
+Select the data directory **on the host before launching**. The host-only selector
+uses `DEV_CONFIG_SOURCE` when supplied, otherwise `$XDG_CONFIG_HOME/devcorator`,
+falling back to `$HOME/.config/devcorator`. An explicit argument overrides these
+choices. It must name an existing, readable absolute directory; spaces are supported,
+but commas and newlines are not supported in bind sources. Selection canonicalizes
+the path and never creates a missing directory. The named configurations repeat
+validation before container creation; an unset selection or missing source fails
+with instructions instead of silently creating a host directory.
+
+```bash
+source .devcontainer/setup-host.sh
+source .devcontainer/setup-profile-host.sh "/absolute/path/selected configuration"
+config="$PWD/.devcontainer/profile-authoring/devcontainer.json"
+devcontainer up --workspace-folder "$PWD" --config "$config" --docker-path podman --docker-compose-path /usr/bin/false
+devcontainer exec --workspace-folder "$PWD" --config "$config" --docker-path podman --docker-compose-path /usr/bin/false bash
+```
+
+For verification, change `config` to the verification definition and use it for
+both `up` and `exec`. Keep the selected source stable for the session and recreate
+the subject to change it. Save each returned container ID for exact-ID shutdown.
+
+The selected root, including `config.jsonc` and sibling `profiles/`, is mounted at
+`/home/nonroot/.config/devcorator` with `XDG_CONFIG_HOME=/home/nonroot/.config`.
+Mounting the whole selected root preserves profile-relative resources. Authoring
+writes there change the host source; verification writes through that mount fail.
+Neither mode copies configuration into its image, discovers or applies profiles,
+installs their Features, or renders their dotfiles into the worker's home. No
+broader home or dotfiles tree is mounted. The checkout remains writable in both
+modes, so keep verification inputs outside it when alternate writable access is
+undesirable.
+
+**Read-only data is not read-only engine authority.** Both named environments have
+the same approved rootless engine socket and host-user-equivalent API authority
+as the default environment. They are trusted workspaces, not isolation boundaries
+for untrusted agents; a process can use the engine to bypass filesystem restrictions.
 
 ## Verification and troubleshooting
 
@@ -69,6 +113,25 @@ CLI to build/start/execute a uniquely owned sibling. It correlates the host engi
 ID and canonical mount with fresh workspace content and tests missing socket failure.
 The host also tests inaccessible-socket rejection and verifies final shutdown.
 Do not run container-scoped probes or Go tests on the host.
+
+For focused named-environment proof, supply a unique owner and run the host-only
+verifier (serialize engine-heavy work with other users of the engine):
+
+```bash
+DEV_TEST_OWNER="devcorator-profile-proof-$(date +%s)-$$" bash .devcontainer/tests/host-profile-verify.sh
+```
+
+It creates only synthetic configuration under ignored `tests/output/profiles.*`,
+tests explicit/XDG/fallback selection and missing-source launch rejection, then
+builds/starts/enters both named configurations. Host observations assert mount
+scope, access modes, UID/GID, security settings and limits; an authoring marker
+and unchanged hashes after verification write refusal establish data behavior.
+Unmounted image probes and worker checks establish that profile data is not baked
+in or applied. Each invocation stops and retains its owned development subjects,
+removes only disposable image probes and verifies sentinel/socket preservation.
+Run with `--selection-only` for the inexpensive host source-selection checks without
+launching containers. Run the default verifier separately for ordinary default and
+sibling composition; the named verifier does not replace that coverage.
 
 Run expensive builds serially after checking current host capacity (`free -h`,
 `df -h`, `podman stats --no-stream`). Build/runtime limits are authoritative in
