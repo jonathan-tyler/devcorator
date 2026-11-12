@@ -306,7 +306,7 @@ func (l *Lab) Snapshot(paths ...string) map[string]string {
 				return err
 			}
 
-			result[path] = info.Mode().String()+" "+Digest(data)
+			result[path] = info.Mode().String() + " " + Digest(data)
 			return nil
 		}))
 	}

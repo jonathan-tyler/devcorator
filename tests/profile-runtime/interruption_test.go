@@ -36,7 +36,7 @@ func TestInterruptedTargetCleanup(t *testing.T) {
 	child.Stdout, child.Stderr = output, output
 	labtest.Must(t, child.Start())
 	t.Cleanup(func() { _ = child.Process.Kill() })
-	deadline := time.Now().Add(30*time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var id string
 
 	for time.Now().Before(deadline) {
@@ -47,7 +47,7 @@ func TestInterruptedTargetCleanup(t *testing.T) {
 			break
 		}
 
-		time.Sleep(100*time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	if len(id) != 64 {
