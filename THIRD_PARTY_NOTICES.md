@@ -47,8 +47,10 @@ applicable when those artifacts are built or used.
   copyright (c) 2025 opencode, is hash-verified and installed in the image at
   `/usr/local/share/licenses/opencode/LICENSE`; no upstream binary/source is
   vendored here. Embedded dependencies retain their upstream licenses.
-  The Feature also installs signed Hummingbird Vim and prerequisite RPMs; their
-  package license/notice files remain in the image.
+  The Feature also installs signed Hummingbird Vim/Git and Fedora 43 tool,
+  English OCR-data and font RPMs through its `repositories/fedora.repo` selection.
+  Their package license/notice files remain in the image; no RPM payloads or
+  signing keys are vendored or relicensed here.
 - `tests/agent-features/fixture/target-project/.devcontainer/Containerfile` references the same Hummingbird
   core-runtime builder family described above.
 

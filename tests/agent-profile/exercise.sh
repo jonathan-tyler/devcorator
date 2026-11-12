@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Development-lab-only: apply selected synthetic input with the real native executable.
+set -euo pipefail
+
+repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
+cd "$repo"
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
+: "${AGENT_CONFIG_ROOT:?Select the synthetic mounted configuration root explicitly}"
+: "${AGENT_PROOF_DIR:?Select a new owned directory below tests/output explicitly}"
+: "${PROFILE_BINARY:?Build the committed executable inside this lab first}"
+[[ "$AGENT_CONFIG_ROOT" == /home/nonroot/.config/devcorator ]]
+[[ "$AGENT_PROOF_DIR" == "$repo/tests/output/"* && ! -e "$AGENT_PROOF_DIR" ]]
+mkdir "$AGENT_PROOF_DIR"
+run=$AGENT_PROOF_DIR
+workspace=$run/target-project
+owner=$(basename "$run")
+[[ "$owner" =~ ^devcorator-[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]
+export AGENT_TEST_OWNER=$owner
+base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
+sentinel=
+
+finish() {
+  local code=$?
+  local id
+
+  trap - EXIT
+
+  for id in $(podman ps -aq --no-trunc --filter "label=devcorator.agent-proof=$owner"); do
+    podman rm -f "$id" >/dev/null || code=1
+    printf 'Disposable native target removed: %s\n' "$id"
+  done
+
+  if [[ -n "$sentinel" ]]; then
+    [[ $(podman inspect --format '{{.State.Status}}' "$sentinel") == created ]] || code=1
+    printf 'Unchanged owned sentinel: %s; removing only this disposable sentinel\n' "$sentinel"
+    podman rm "$sentinel" >/dev/null || code=1
+  fi
+
+  podman image exists "$base" || code=1
+  printf 'Native proof output: %s; cleanup exit=%s; shared images/cache retained\n' "$run" "$code"
+  exit "$code"
+}
+
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+bash examples/profiles/agent/setup.sh "$AGENT_CONFIG_ROOT"
+find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-before.sha256"
+git rev-parse HEAD > "$run/source-revision.txt"
+sha256sum "$PROFILE_BINARY" > "$run/binary.sha256"
+go version -m "$PROFILE_BINARY" > "$run/binary-build.txt"
+mkdir -p "$workspace/.devcontainer/dotfiles-agent"
+fixture=tests/agent-features/fixture/target-project/.devcontainer
+cp "$fixture/assert.sh" "$workspace/.devcontainer/"
+cp -R "$AGENT_CONFIG_ROOT/profiles/agent/dotfiles-agent/target.files" "$workspace/.devcontainer/dotfiles-agent/"
+podman build --memory=512m --jobs=1 --build-arg "USER_UID=$(id -u)" \
+  --build-arg "USER_GID=$(id -g)" --build-arg "FIXTURE_OWNER=$owner" \
+  -t "$owner-base" -f "$fixture/Containerfile" "$fixture" > "$run/base-build.log" 2>&1
+jq --arg image "$owner-base" --arg owner "$owner" \
+  'del(.build) + {image:$image} | .runArgs += ["--label=devcorator.agent-proof="+$owner]' \
+  "$fixture/devcontainer.json" > "$workspace/.devcontainer/devcontainer.json"
+sentinel=$(podman create --name "$owner-sentinel" "$base")
+printf 'Native target: initial=absent owner=%s workspace=%s profile=%s\n' \
+  "$owner" "$workspace" "$AGENT_CONFIG_ROOT/profiles/agent"
+"$PROFILE_BINARY" up --workspace-folder "$workspace" --profile "$AGENT_CONFIG_ROOT/profiles/agent" \
+  > "$run/up.json" 2> "$run/up.log"
+id=$(jq -er .containerId "$run/up.json")
+effective=$(jq -er .effectiveWorkspace "$run/up.json")
+config=$(jq -er .effectiveConfig "$run/up.json")
+printf 'Native target ID: %s\n' "$id"
+podman inspect "$id" | jq '.[0] | {Id,Image,Mounts,User:.Config.User,Labels:.Config.Labels,HostConfig}' > "$run/identity.json"
+jq -e --arg workspace "$workspace" --arg profile "$AGENT_CONFIG_ROOT/profiles/agent" '
+  (.Mounts | length) == 1 and .Mounts[0].Source == $workspace and
+  .Mounts[0].Destination == $workspace and .Labels["devcorator.profile"] == $profile and
+  .User == "nonroot" and .HostConfig.Privileged == false and
+  .HostConfig.Memory == 1073741824 and .HostConfig.PidsLimit == 256
+' "$run/identity.json" >/dev/null
+devcontainer exec --workspace-folder "$effective" --config "$config" --container-id "$id" \
+  --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false \
+  bash .devcontainer/assert.sh | tee "$run/assert.log"
+find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-after.sha256"
+cmp "$run/source-before.sha256" "$run/source-after.sha256"
+[[ ! -e "$HOME/.config/devcorator/agent.conf" && ! -e /usr/local/bin/opencode ]]
+printf 'PASS: native application, tools, rendered ownership, source preservation and no self-application\n'

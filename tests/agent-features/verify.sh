@@ -48,6 +48,8 @@ finish() {
   # The unique workspace contains only our copied synthetic inputs and CLI lockfile.
   if [[ -d "$workspace/.devcontainer/tools-agent" ]]; then
     rm -f "$workspace/.devcontainer/tools-agent/"{install.sh,devcontainer-feature.json,release.env}
+    rm -f "$workspace/.devcontainer/tools-agent/repositories/fedora.repo"
+    rmdir "$workspace/.devcontainer/tools-agent/repositories" || exit_code=1
     rmdir "$workspace/.devcontainer/tools-agent" || exit_code=1
   fi
 

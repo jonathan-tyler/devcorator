@@ -6,6 +6,6 @@ set -euo pipefail
 go version
 gopls version
 devcontainer --version
-[[ -z $(gofmt -l cmd components architecture tests/assembled-agent) ]]
+[[ -z $(gofmt -l cmd components architecture tests/assembled-agent tests/agent-profile) ]]
 go vet ./...
 go test -count=1 -v ./...

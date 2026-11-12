@@ -1,0 +1,19 @@
+[devcorator-agent-fedora43]
+name=Fedora 43 supplementary agent tools
+baseurl=https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Everything/x86_64/os/
+enabled=1
+gpgcheck=1
+gpgkey=https://src.fedoraproject.org/rpms/fedora-repos/raw/f43/f/RPM-GPG-KEY-fedora-43-primary
+sslverify=1
+skip_if_unavailable=0
+priority=100
+
+[devcorator-agent-fedora43-updates]
+name=Fedora 43 supplementary agent tool updates
+baseurl=https://dl.fedoraproject.org/pub/fedora/linux/updates/43/Everything/x86_64/
+enabled=1
+gpgcheck=1
+gpgkey=https://src.fedoraproject.org/rpms/fedora-repos/raw/f43/f/RPM-GPG-KEY-fedora-43-primary
+sslverify=1
+skip_if_unavailable=0
+priority=100

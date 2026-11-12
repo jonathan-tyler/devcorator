@@ -10,8 +10,8 @@ mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/profiles.XXXXXX")
 printf 'Verification output: %s\n' "$run"
 mkdir -p "$run/selected data/profiles/synthetic/files" "$run/xdg/devcorator" "$run/home/.config/devcorator"
-printf '{"profiles":{"synthetic":"./profiles/synthetic"}}\n' > "$run/selected data/config.jsonc"
-printf '{"features":{"synthetic-must-not-install":{}},"files":"./files"}\n' > "$run/selected data/profiles/synthetic/profile.jsonc"
+printf '{}\n' > "$run/selected data/config.jsonc"
+printf '{"name":"synthetic","features":{"./files":{}}}\n' > "$run/selected data/profiles/synthetic/devcontainer.json"
 printf 'must-not-apply\n' > "$run/selected data/profiles/synthetic/files/.profile-payload"
 printf 'preserve-outside-selected-source\n' > "$run/sentinel"
 cp "$run/sentinel" "$run/sentinel.before"

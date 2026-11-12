@@ -10,12 +10,19 @@ publication remains an explicit external CLI operation, not part of `up`.
 
 ## Tools and synthetic files
 
-`tools-agent` supports Hummingbird Linux/amd64 builders with DNF and root during
-Feature installation. It prefers `vim-minimal`, which provides Vim's `vi`, rather
+`tools-agent` supports the tested nonroot Linux/amd64 Hummingbird/Fedora family
+with DNF and root during Feature installation. It installs Zsh, Tesseract,
+ImageMagick, Git and Delta, and prefers `vim-minimal`, which provides Vim's `vi`, rather
 than a Neovim replacement. Hummingbird also supplies CA certificates, curl,
 tar/gzip. The builder's glibc provides the standalone OpenCode binary's dynamic
 runtime libraries, exercised by actual startup. No Fedora supplemental repository
-is required for this package set.
+is needed for Vim. The Feature's source-controlled Fedora 43 repositories supply
+the additional tools absent from Hummingbird. They have lower priority than the
+consumer's default repositories, retain TLS and RPM signature checking, and are
+used for this transaction only, not installed into the target's repository settings.
+The Fedora 43 key's fingerprint is `C6E7 F081 CF80 E131 4667 6E88 829B 6066 3164 5531`;
+verify it against [Fedora's signing-key page](https://fedoraproject.org/security).
+English OCR data and a minimal DejaVu font allow a synthetic image-to-text check.
 Package signatures remain enabled; package versions follow the configured
 Hummingbird repository, not a locked RPM snapshot.
 
@@ -45,6 +52,45 @@ The native CLI matches distribution identities; a local path does not order a
 published Feature. Keep the original local example unchanged when preparing
 publication copies. There is no implicit dependency rewrite or publication in `up`.
 
+## Missing-only local setup
+
+Select an existing configuration root with the host-only
+[named workspace selector](development-environment.md#named-profile-workspaces).
+Use `$XDG_CONFIG_HOME/devcorator`, falling back to `~/.config/devcorator`, for a
+normal local installation. For synthetic checks, explicitly select an owned
+directory below ignored `tests/output/` instead; never select personal data.
+The selector does not create directories or install profiles.
+
+Inside the named authoring lab, seed the explicitly mounted root:
+
+```bash
+bash examples/profiles/agent/setup.sh "$XDG_CONFIG_HOME/devcorator"
+```
+
+This copies the native selection and its local Feature/rendered resources to
+`profiles/agent/`, creating an empty `config.jsonc` only when missing. Existing
+settings, including unknown keys and external profile-directory preferences,
+and unrelated profiles stay unchanged. Different existing intended resources or
+destination links fail before copying; inspect and reconcile them yourself rather
+than using this helper as an updater. Identical resources permit a repeat run.
+There is no profile picker, default-profile selection or new settings schema.
+The current executable accepts an explicit directory, not a `profilesDirectory`
+setting; if you keep profiles elsewhere, select that directory explicitly and
+preserve the local Feature trees beside its `devcontainer.json`.
+
+Build and invoke the native executable inside the authoring lab:
+
+```bash
+go build -o tests/output/devcorator ./cmd/devcorator
+tests/output/devcorator up --workspace-folder /absolute/target-project \
+  --profile "$XDG_CONFIG_HOME/devcorator/profiles/agent"
+```
+
+Only the target sibling receives these Features. Neither named lab is overlaid.
+No auth is needed for the synthetic checks; optional runtime auth remains a
+name-only `authSecret` setting, never a credential file in these resources.
+Rendered samples are stable external inputs, not a renderer or live synchronization.
+
 ## Verification
 
 Run `bash tests/host/verify.sh` from a supported rootless Podman host.
@@ -62,6 +108,18 @@ temporary directory too; these Features do not repair the external engine/CLI.
 The fixture uses no auth/home mounts or fixed ports. Its uniquely labelled
 disposable containers/images are removed; shared images and unrelated subjects
 are preserved. Raw logs stay beneath ignored `tests/output/`.
+
+For focused native application from the named authoring lab, build the executable
+as above, then run `tests/agent-profile/exercise.sh` with explicit `PROFILE_BINARY`,
+`AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator` and a new owned
+`AGENT_PROOF_DIR` below the checkout's `tests/output/` (basename beginning with
+`devcorator-`). Use synthetic configuration only. Serialize this engine-heavy
+operation using the approved existing coordination-file mount when shared.
+The check applies the profile with the real executable, checks target tools,
+shell/Git/OCR behavior, rendered bytes and source preservation, and removes only
+its disposable target/sentinel. It retains shared images/cache and does not own
+the surrounding development lab's shutdown; the host caller must stop and
+independently inspect its exact ID.
 
 The development-container-only `tests/assembled-agent/exercise.sh` combines the disposable HTTPS
 publication fixture with native `up` and real installed agent payloads. The host
