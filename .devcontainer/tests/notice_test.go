@@ -2,6 +2,7 @@ package environment_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -125,23 +126,54 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 			cache := t.TempDir()
 
 			for attempt := 0; attempt < 2; attempt++ {
-				command := exec.Command("dev-environment-check")
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				command := exec.CommandContext(ctx, "dev-environment-check")
 				command.Env = append(os.Environ(), "HTTPS_PROXY="+proxy.URL, "NO_PROXY=", "SSL_CERT_FILE="+ca,
 					"SSL_CERT_DIR="+cache, "XDG_CACHE_HOME="+cache)
-				started := time.Now()
-				output, err := command.CombinedOutput()
+				stdout, err := command.StdoutPipe()
 
-				if err != nil || !strings.Contains(string(output), "Ready:") || time.Since(started) > 5*time.Second {
-					t.Fatalf("readiness failed/unbounded: %v %s", err, output)
+				if err != nil {
+					cancel()
+					t.Fatal(err)
+				}
+
+				var stderr strings.Builder
+				command.Stderr = &stderr
+				started := time.Now()
+
+				if err := command.Start(); err != nil {
+					cancel()
+					t.Fatal(err)
+				}
+
+				var readyAt time.Time
+				var output strings.Builder
+				scanner := bufio.NewScanner(stdout)
+
+				for scanner.Scan() {
+					fmt.Fprintln(&output, scanner.Text())
+
+					if strings.HasPrefix(scanner.Text(), "Ready:") {
+						readyAt = time.Now()
+					}
+				}
+
+				err = command.Wait()
+				cancel()
+				output.WriteString(stderr.String())
+
+				// Bound the optional phase, not the existing engine readiness probe before it.
+				if err != nil || scanner.Err() != nil || readyAt.IsZero() || time.Since(readyAt) > 5*time.Second {
+					t.Fatalf("readiness failed/unbounded: %v %s", err, output.String())
 				}
 
 				want := scenario.want && attempt == 0
 
-				if got := strings.Contains(string(output), "pinned 0.90.0; newer stable 0.91.0"); got != want {
-					t.Fatalf("notice wanted=%v, got %s", want, output)
+				if got := strings.Contains(output.String(), "pinned 0.90.0; newer stable 0.91.0"); got != want {
+					t.Fatalf("notice wanted=%v, got %s", want, output.String())
 				}
 
-				t.Logf("attempt=%d elapsed=%s output=%s", attempt, time.Since(started), output)
+				t.Logf("attempt=%d elapsed=%s optional-phase=%s output=%s", attempt, time.Since(started), time.Since(readyAt), output.String())
 			}
 
 			if !scenario.offline && requests.Load() != 1 {
