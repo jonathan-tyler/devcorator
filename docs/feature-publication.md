@@ -54,6 +54,9 @@ The fixture adds only that read-only file binding, locks registry/lab setup and
 cleanup, and releases the slot before child entry. The lab check runner acquires
 the same object separately for each engine-backed check. Acquisition waits at most
 60 seconds; exit 73 means defer rather than bypass another participant's lock.
+If cleanup cannot reacquire the slot, it still stops/removes only this invocation's
+owned resources and returns 73. This shutdown-only fallback never starts new work,
+rebuilds, or removes shared images/cache; it avoids abandoning a running lab or registry.
 
 Direct Podman calls manage and inspect registry/network/volume resources, correlate
 exact subject IDs, and stop the lab. Child runners also use the engine directly for

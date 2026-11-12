@@ -45,7 +45,10 @@ finish() {
   trap - EXIT
 
   if [[ -n "$coordination" ]]; then
-    flock -w 60 -E 73 9 || exit 73
+    if ! flock -w 60 -E 73 9; then
+      printf 'Cleanup scheduling unavailable; returning 73 after exact owned-resource shutdown only.\n' >&2
+      exit_code=73
+    fi
   fi
 
   if [[ -z "$lab" ]]; then
