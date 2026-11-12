@@ -22,7 +22,11 @@ for relative in config.jsonc profiles profiles/agent; do
   fi
 done
 
-mapfile -d '' resources < <(find "$source_dir" -type f -print0)
+resources_file=$(mktemp)
+
+trap 'rm -f -- "$resources_file"' EXIT
+find "$source_dir" -type f -print0 > "$resources_file"
+mapfile -d '' resources < "$resources_file"
 
 for source in "${resources[@]}"; do
   relative=${source#"$source_dir/"}

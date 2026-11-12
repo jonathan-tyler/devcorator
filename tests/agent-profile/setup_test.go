@@ -112,3 +112,42 @@ func TestSetupRefusesDestinationLinks(t *testing.T) {
 		t.Fatalf("symlink destination changed: %v, %v", entries, err)
 	}
 }
+
+func TestSetupRefusesIncompleteResourceDiscovery(t *testing.T) {
+	fixture := t.TempDir()
+	directory := t.TempDir()
+	script, err := os.ReadFile("../../examples/profiles/agent/setup.sh")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, filepath.Join(fixture, "setup.sh"), string(script))
+	unreadable := filepath.Join(fixture, ".devcontainer/unreadable")
+	write(t, filepath.Join(unreadable, "resource"), "synthetic\n")
+
+	if err := os.Chmod(unreadable, 0000); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		if err := os.Chmod(unreadable, 0755); err != nil {
+			t.Error(err)
+		}
+	})
+
+	command := exec.Command("bash", filepath.Join(fixture, "setup.sh"), directory)
+	command.Env = append(os.Environ(), "BASH_ENV=/dev/null", "LC_ALL=C")
+	output, err := command.CombinedOutput()
+
+	if err == nil || !strings.Contains(string(output), "Permission denied") ||
+		strings.Contains(string(output), "profile ready:") {
+		t.Fatalf("expected discovery failure, not readiness: %v: %s", err, output)
+	}
+
+	entries, err := os.ReadDir(directory)
+
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed discovery partially populated configuration: %v, %v", entries, err)
+	}
+}
