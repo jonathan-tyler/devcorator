@@ -1,0 +1,27 @@
+{
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": ".",
+    "args": {
+      "USER_UID": "${localEnv:DEV_UID}",
+      "USER_GID": "${localEnv:DEV_GID}",
+      "FIXTURE_OWNER": "${localEnv:AGENT_TEST_OWNER}"
+    },
+    "options": ["--memory=2g", "--jobs=1"]
+  },
+  "containerUser": "nonroot",
+  "remoteUser": "nonroot",
+  "updateRemoteUserUID": false,
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "runArgs": [
+    "--name=${localEnv:AGENT_TEST_OWNER}",
+    "--userns=keep-id",
+    "--security-opt=no-new-privileges",
+    "--security-opt=label=disable",
+    "--tmpfs=/tmp:rw,mode=1777,size=64m",
+    "--cpus=2",
+    "--memory=1g",
+    "--pids-limit=256"
+  ]
+}

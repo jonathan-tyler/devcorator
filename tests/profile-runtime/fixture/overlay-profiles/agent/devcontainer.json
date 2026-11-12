@@ -1,0 +1,8 @@
+{
+  // Only this native fragment is applied, not a replacement project definition.
+  "name": "Synthetic local profile",
+  "features": {
+    "ghcr.io/devcontainers/feature-starter/hello:1.0.2": {"greeting": "profile-oci-proof"},
+    "./proof": {"message": "selected-option"},
+  },
+}

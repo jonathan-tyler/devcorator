@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Host-only: build and run the actual distroless image without development mounts.
+# Development-lab-only: build/assert the distroless target sibling without development mounts.
 set -euo pipefail
+
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
 cd "$repo"
 mkdir -p tests/output
-run=$(mktemp -d "$repo/tests/output/runtime.XXXXXX")
-owner=devcorator-$(basename "$run")
+run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-runtime.XXXXXX")
+owner=$(basename "$run")
 image=localhost/devcorator-runtime:$owner
 
 finish() {
@@ -29,6 +31,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 [[ $(podman info --format '{{.Host.Security.Rootless}} {{.Host.Arch}}') == 'true amd64' ]]
 podman build --no-cache --jobs=1 --memory=4g --target runtime --tag "$image" . > "$run/build.log" 2>&1
 podman image inspect "$image" | jq '.[0] | {Id,Digest,Architecture,Os,User:.Config.User,Entrypoint:.Config.Entrypoint,Cmd:.Config.Cmd}' | tee "$run/image.json"
@@ -46,7 +49,7 @@ for option in bare -h --help unsupported; do
     expected=2
   fi
 
-  id=$(podman create --label "devcorator.runtime-test=$owner" --network=none --read-only \
+  id=$(podman create --name "$owner-$option" --label "devcorator.runtime-test=$owner" --network=none --read-only \
     --cap-drop=all --security-opt=no-new-privileges --cpus=1 --memory=128m "$image" "${args[@]}")
   [[ $(podman inspect "$id" | jq '.[0].Mounts | length') == 0 ]]
   podman start --attach "$id" > "$run/$option.log" 2>&1 || true
@@ -55,7 +58,7 @@ for option in bare -h --help unsupported; do
 
   if [[ "$expected" == 0 ]]; then
     grep -F 'Usage:' "$run/$option.log"
-    grep -F 'information only' "$run/$option.log"
+    grep -F 'help information only' "$run/$option.log"
   else
     grep -F 'unsupported arguments' "$run/$option.log"
   fi
@@ -67,7 +70,7 @@ done
 for executable in /bin/sh /bin/bash /usr/bin/dnf /usr/bin/ls; do
   name=$(basename "$executable")
 
-  if podman run --rm --network=none --entrypoint "$executable" "$image" > "$run/absent-$name.log" 2>&1; then
+  if podman run --rm --name "$owner-absent-$name" --network=none --entrypoint "$executable" "$image" > "$run/absent-$name.log" 2>&1; then
     printf 'Unexpected runtime utility: %s\n' "$executable" >&2
     exit 1
   fi

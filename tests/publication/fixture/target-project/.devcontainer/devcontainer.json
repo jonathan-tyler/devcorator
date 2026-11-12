@@ -1,0 +1,9 @@
+{
+  "name": "Published greeting",
+  "build": {
+    "dockerfile": "Containerfile",
+    "context": ".",
+    "options": ["--memory=2g", "--jobs=1"]
+  },
+  "features": {}
+}

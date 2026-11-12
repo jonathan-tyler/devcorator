@@ -44,10 +44,10 @@ if [[ ${1:-} == --selection-only ]]; then
 fi
 
 : "${DEV_TEST_OWNER:?Supply a unique proof owner via DEV_TEST_OWNER}"
-# shellcheck source=.devcontainer/setup-host.sh
-source .devcontainer/setup-host.sh
+# shellcheck source=.devcontainer/host/setup.sh
+source .devcontainer/host/setup.sh
 engine=(podman --remote --url "$CONTAINER_HOST")
-provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
+provider=(--workspace-folder "$repo" --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false)
 owned_modes=()
 image_probe=
 socket_before=$(stat -c '%a %u:%g' "$DEV_PODMAN_SOCKET")
@@ -104,6 +104,8 @@ for mode in authoring verification; do
   [[ ! -e "$run/missing" ]]
   [[ -z $("${engine[@]}" ps -aq --filter "label=devcorator.verification=$DEV_TEST_OWNER-$mode") ]]
   grep -F 'no host directory was created' "$run/$mode-missing.log"
+  export DEV_PODMAN_EVENTS_SINCE
+  DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
   devcontainer up "${provider[@]}" --config "$config" "${labels[@]}" > "$run/$mode-up.json" 2> "$run/$mode-up.log"
   id=$(jq -er '.containerId' "$run/$mode-up.json")
   printf 'ID: %s\n' "$id" | tee -a "$run/$mode-subject.txt"
@@ -126,7 +128,7 @@ for mode in authoring verification; do
       index("no-new-privileges") != null and index("label=disable") != null)
   ' "$run/$mode-inspect.json" >/dev/null
 
-  devcontainer exec "${provider[@]}" --config "$config" "${labels[@]}" bash -c '
+  devcontainer exec "${provider[@]}" --config "$config" --container-id "$id" bash -c '
     set -euo pipefail
     test "$(id -u)" = "$1"; test "$(id -g)" = "$2"
     test "$PWD" = "$3"; test "$HOME" = /home/nonroot
@@ -147,13 +149,13 @@ for mode in authoring verification; do
   grep -Fx "$(< "$run/host-engine.txt")" "$run/$mode-entry.log"
 
   if [[ "$mode" == authoring ]]; then
-    devcontainer exec "${provider[@]}" --config "$config" "${labels[@]}" bash -c \
+    devcontainer exec "${provider[@]}" --config "$config" --container-id "$id" bash -c \
       'printf "authored-through-mount\n" > "$XDG_CONFIG_HOME/devcorator/profiles/synthetic/authoring-marker"'
     [[ $(< "$DEV_CONFIG_SOURCE/profiles/synthetic/authoring-marker") == authored-through-mount ]]
   else
     find "$DEV_CONFIG_SOURCE" -type f -exec sha256sum {} + | sort > "$run/before.sha256"
 
-    if devcontainer exec "${provider[@]}" --config "$config" "${labels[@]}" bash -c \
+    if devcontainer exec "${provider[@]}" --config "$config" --container-id "$id" bash -c \
       'printf "forbidden\n" > "$XDG_CONFIG_HOME/devcorator/profiles/synthetic/authoring-marker"' > "$run/write-refused.log" 2>&1; then
       printf 'Verification mount incorrectly permitted writing.\n' >&2
       exit 1

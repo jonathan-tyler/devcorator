@@ -13,7 +13,8 @@ both are selected. This is a soft dependency, not a product stage/profile model.
 Both installers run as root during image construction, not on the host.
 
 Local Features must be beneath a disposable workspace's `.devcontainer/` and
-referenced relative to its `devcontainer.json`. `bash tests/features/verify.sh`
+referenced relative to its `devcontainer.json`. Inside the development lab,
+`bash tests/features/verify.sh`
 copies the unchanged examples to that valid layout, using the pinned Hummingbird
 core-runtime builder in `tests/features/fixture/`. The fixture creates a synthetic
 nonroot user; it does not mount a home, socket or credentials. Its intentionally
@@ -22,8 +23,10 @@ absent from the base, working afterward, byte-identical copied dotfiles and corr
 home/ownership through CLI build/start/exec. It removes only its own disposable
 workspace, container and image tags and preserves shared base images/caches.
 
-The runner is host-only and requires the Dev Container CLI, rootless Podman,
-shellcheck and jq. It emits selected observations and logs under `tests/output/`.
+Run `bash tests/host/verify.sh` on the physical host to enter the configured lab and
+execute this container-only runner. The lab supplies the Dev Container CLI,
+ShellCheck and jq and reaches rootless Podman through the physical-host socket.
+It emits selected observations and logs under `tests/output/`.
 Builds are serialized and resource bounded; check available host capacity before
 invoking it alongside other work. The examples demonstrate Linux/amd64 only and
 are not published registry Features.

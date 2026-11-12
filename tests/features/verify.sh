@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
-# Host-only: real CLI build/start/exec, never direct host installer execution.
+# Development-lab-only: real CLI build/start/exec and target-sibling assertions.
 set -euo pipefail
 
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
 cd "$repo"
-# shellcheck source=.devcontainer/setup-host.sh
-source .devcontainer/setup-host.sh
+[[ -f /run/.containerenv && "$HOME" == /home/nonroot ]]
+export DEV_UID DEV_GID
+DEV_UID=$(id -u)
+DEV_GID=$(id -g)
+
 mkdir -p tests/output
-run=$(mktemp -d "$repo/tests/output/features.XXXXXX")
-workspace=$(mktemp -d "$repo/tests/features/.workspace.XXXXXX")
-FEATURE_TEST_OWNER="devcorator-$(basename "$workspace")"
+run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-features.XXXXXX")
+workspace=$run/target-project
+mkdir "$workspace"
+FEATURE_TEST_OWNER=$(basename "$run")
 export FEATURE_TEST_OWNER
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
 subject=
 sentinel=
-provider=(--workspace-folder "$workspace" --docker-path podman --docker-compose-path /usr/bin/false)
+install -m 0700 components/profiles/internal/infrastructure/podman-provider.sh "$run/podman-provider"
+provider=(--workspace-folder "$workspace" --docker-path "$run/podman-provider" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$workspace" --id-label "devcorator.feature-test=$FEATURE_TEST_OWNER")
 
 finish() {
@@ -59,21 +64,26 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 mkdir "$workspace/.devcontainer"
-cp tests/features/fixture/* "$workspace/.devcontainer/"
+cp tests/features/fixture/target-project/.devcontainer/* "$workspace/.devcontainer/"
+jq --arg name "$FEATURE_TEST_OWNER-subject" '.runArgs += ["--name="+$name]' tests/features/fixture/target-project/.devcontainer/devcontainer.json > "$workspace/.devcontainer/devcontainer.json"
 cp -R examples/features/tools examples/features/dotfiles "$workspace/.devcontainer/"
+
 printf 'Feature subject: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$workspace" "$FEATURE_TEST_OWNER"
-podman run --rm --user 0 --cpus=2 --memory=1g --entrypoint /bin/bash \
+podman run --rm --name "$FEATURE_TEST_OWNER-base-probe" --user 0 --cpus=2 --memory=1g --entrypoint /bin/bash \
   --mount "type=bind,source=$repo/tests/features/base-assert.sh,target=/base-assert.sh,readonly" \
   "$base" /base-assert.sh | tee "$run/base.log"
-sentinel=$(podman create --label "devcorator.feature-sentinel=$FEATURE_TEST_OWNER" "$base")
-devcontainer build "${provider[@]}" --no-cache > "$run/build.json" 2> "$run/build.log"
+sentinel=$(podman create --name "$FEATURE_TEST_OWNER-sentinel" --label "devcorator.feature-sentinel=$FEATURE_TEST_OWNER" "$base")
+devcontainer build "${provider[@]}" --buildkit=never --no-cache > "$run/build.json" 2> "$run/build.log"
+
 # Native ordering must override the deliberately reversed declaration in the fixture.
 tools_line=$(grep -n -m1 'Tools installed:' "$run/build.log" | cut -d: -f1)
 dotfiles_line=$(grep -n -m1 'Dotfiles copied to' "$run/build.log" | cut -d: -f1)
 [[ "$tools_line" -lt "$dotfiles_line" ]]
 printf 'Native Feature order: tools line=%s before dotfiles line=%s\n' "$tools_line" "$dotfiles_line"
-devcontainer up "${provider[@]}" "${labels[@]}" > "$run/up.json" 2> "$run/up.log"
+
+devcontainer up "${provider[@]}" --buildkit=never "${labels[@]}" > "$run/up.json" 2> "$run/up.log"
 subject=$(jq -er .containerId "$run/up.json")
 printf 'Feature subject ID: %s\n' "$subject"
 podman inspect "$subject" | jq '.[0] | {Id,Image,User:.Config.User,Mounts}' > "$run/identity.json"
@@ -81,6 +91,7 @@ jq -e --arg workspace "$workspace" \
   '(.Mounts | length) == 1 and .Mounts[0].Source == $workspace and .Mounts[0].Destination == $workspace' \
   "$run/identity.json" >/dev/null
 devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/assert.sh | tee "$run/assert.log"
+
 diff -r examples/features/tools "$workspace/.devcontainer/tools"
 diff -r examples/features/dotfiles "$workspace/.devcontainer/dotfiles"
 printf 'Original Feature inputs unchanged.\n'

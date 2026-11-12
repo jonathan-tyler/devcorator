@@ -133,7 +133,7 @@ func componentOwner(path string) string {
 }
 
 func TestDependencyPolicy(t *testing.T) {
-	component := module + "components/application"
+	component := module + "components/profiles"
 	core := component + "/internal/core"
 	infrastructure := component + "/internal/infrastructure"
 	driver := module + "cmd/devcorator"

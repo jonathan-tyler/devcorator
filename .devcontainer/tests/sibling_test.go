@@ -17,7 +17,7 @@ type containerIdentity struct {
 	Config struct{ Labels map[string]string }
 }
 
-func TestOuterCLICreatesSiblingThroughHostEngine(t *testing.T) {
+func TestDevelopmentCLICreatesSiblingThroughHostEngine(t *testing.T) {
 	output := os.Getenv("DEV_TEST_OUTPUT")
 
 	if !filepath.IsAbs(output) {
@@ -42,7 +42,7 @@ func TestOuterCLICreatesSiblingThroughHostEngine(t *testing.T) {
 	baseImage := os.Getenv("DEV_TEST_BASE_IMAGE")
 
 	if baseImage == "" {
-		t.Fatal("DEV_TEST_BASE_IMAGE must identify the outer image to preserve")
+		t.Fatal("DEV_TEST_BASE_IMAGE must identify the development image to preserve")
 	}
 
 	sentinel := command(t, "dev-podman", "create", "--label", "devcorator.sentinel="+owner, baseImage, "sleep", "infinity")
@@ -103,11 +103,12 @@ func TestOuterCLICreatesSiblingThroughHostEngine(t *testing.T) {
 		}
 
 		command(t, "dev-podman", "image", "exists", baseImage)
-		t.Logf("CLEANUP: owned sibling/image removed; sentinel=%s preserved; shared outer image retained", sentinel)
+		t.Logf("CLEANUP: owned sibling/image removed; sentinel=%s preserved; shared development image retained", sentinel)
 	})
 
 	provider := []string{"--workspace-folder", workspace, "--docker-path", "dev-podman", "--docker-compose-path", "/usr/bin/false",
 		"--id-label", "devcontainer.local_folder=" + workspace, "--id-label", "devcorator.smoke=" + owner}
+
 	up := command(t, "devcontainer", append([]string{"up"}, provider...)...)
 	var result struct {
 		ContainerID string `json:"containerId"`
@@ -121,13 +122,13 @@ func TestOuterCLICreatesSiblingThroughHostEngine(t *testing.T) {
 	var identities []containerIdentity
 
 	if err := json.Unmarshal([]byte(inspection), &identities); err != nil || len(identities) != 1 {
-		t.Fatalf("host inspection: %v %s", err, inspection)
+		t.Fatalf("host-engine inspection through development socket: %v %s", err, inspection)
 	}
 
 	identity := identities[0]
 
 	if identity.ID != result.ContainerID || identity.Config.Labels["devcorator.smoke"] != owner || len(identity.Mounts) != 1 || identity.Mounts[0].Source != workspace || identity.Mounts[0].Destination != workspace {
-		t.Fatalf("host identity/mount mismatch: %+v", identity)
+		t.Fatalf("host-engine identity/mount mismatch: %+v", identity)
 	}
 
 	proof, err := json.MarshalIndent(identity, "", "  ")

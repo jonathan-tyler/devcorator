@@ -1,0 +1,2 @@
+# Source: accepted Hummingbird core-runtime 2.43, Linux/amd64.
+FROM registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
