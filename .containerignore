@@ -4,6 +4,8 @@
 .devcontainer/*
 !.devcontainer/dev-podman.sh
 !.devcontainer/check-ready.sh
+!.devcontainer/cli-notice/
+!.devcontainer/cli-notice/**
 !go.mod
 !LICENSE.md
 !THIRD_PARTY_NOTICES.md

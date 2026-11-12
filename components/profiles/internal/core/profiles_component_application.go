@@ -50,6 +50,7 @@ type Runtime interface {
 type ProfilesComponentApplication struct {
 	Sources Sources
 	Runtime Runtime
+	CLI     InstalledCLI
 }
 
 func (application ProfilesComponentApplication) Apply(ctx context.Context, request ApplyRequest) (Environment, error) {
@@ -64,6 +65,10 @@ func (application ProfilesComponentApplication) Apply(ctx context.Context, reque
 	}
 
 	request = selection.Request
+
+	if err := admitCLI(ctx, application.CLI); err != nil {
+		return Environment{}, err
+	}
 
 	if err := application.Runtime.Verify(ctx, request); err != nil {
 		return Environment{}, err

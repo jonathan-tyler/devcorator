@@ -18,3 +18,6 @@ fi
 
 printf 'Ready: uid=%s gid=%s HOME=%s rootless=%s socket=%s\n' \
   "$(id -u)" "$(id -g)" "$HOME" "$rootless" "$CONTAINER_HOST"
+
+# Optional availability information cannot defeat engine readiness.
+dev-cli-notice || true

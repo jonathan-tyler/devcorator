@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/jonathan-tyler/devcorator/components/profiles/internal/core"
 )
@@ -21,6 +22,22 @@ type NativeEnvironment struct {
 
 var _ core.Sources = NativeEnvironment{}
 var _ core.Runtime = NativeEnvironment{}
+var _ core.InstalledCLI = NativeEnvironment{}
+
+func (native NativeEnvironment) Version(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "devcontainer", "--version")
+	command.Stderr = native.Diagnostics
+	output, err := command.Output()
+	observed := strings.TrimSpace(string(output))
+
+	if err != nil {
+		return observed, fmt.Errorf("unavailable or unreadable version: %w", err)
+	}
+
+	return observed, nil
+}
 
 func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selection, error) {
 	for _, folder := range []*string{&request.WorkspaceFolder, &request.ProfileFolder} {
@@ -71,7 +88,7 @@ func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRe
 		return fmt.Errorf("up supports nonroot Linux/WSL linux/amd64 with rootless Podman")
 	}
 
-	for _, facility := range []string{"devcontainer", "podman"} {
+	for _, facility := range []string{"podman"} {
 		if _, err := exec.LookPath(facility); err != nil {
 			return fmt.Errorf("install %s on PATH for native up: %w", facility, err)
 		}
