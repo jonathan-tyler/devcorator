@@ -143,6 +143,9 @@ Ignored `tests/output/environment.*` holds logs and fixtures. On failure inspect
 user service, socket owner/mode, and UID mapping; **do not chmod the socket**. A
 missing CLI is a host prerequisite, not a reason to install it inside a launcher.
 
+The default verifier generates an invocation owner automatically; set a unique
+`DEV_TEST_OWNER` to supply one explicitly, as required by the named verifier.
+
 ## Scoped cleanup
 
 The verifier removes only its labelled disposable sibling/image and sentinel after
