@@ -1,9 +1,9 @@
 # Application architecture
 
-Devcorator currently exposes application information only. The native executable
-and the `runtime` image accept no arguments, `-h`, or `--help`; other arguments
-are usage errors. Help requires no engine, network or external CLI. No environment
-decoration command is implemented or advertised.
+Devcorator exposes application information and local registry convenience commands.
+Help requires no engine, network or external CLI. Registry management requires
+rootless Podman, but not a Feature client. No environment decoration command is
+implemented or advertised. See [local registry](local-registry.md) for usage.
 
 ## Ownership and dependencies
 
@@ -15,13 +15,21 @@ decoration command is implemented or advertised.
 - `cmd/devcorator` composes the component explicitly and owns argument validation,
   terminal rendering, diagnostics and process exit codes. It is a driving adapter,
   not a business component.
+- `components/registry` is the cohesive registry lifecycle surface. Its local core
+  owns instance identity, ownership/refusal policy, image adoption and readiness
+  orchestration, with engine and readiness ports. Its infrastructure implements
+  Podman, temporary build-context materialization and loopback HTTP probes.
+- `applications/registry` is an independently buildable Distribution application.
+  It has no dependency on Go management. An embedded resource package delivers
+  that same build context to the native executable; the registry adapter consumes
+  it without discovering a source checkout.
 
 Keep one module. Consumers use component root packages, never sibling internals.
 Core must not depend on infrastructure; components must not depend on commands.
 Go enforces internal visibility and package cycles. `architecture/` checks the
 remaining transitive dependency directions and collapsed component cycles using
 the actual loaded package graph.
-The current component graph has no sibling edges. When adding components, keep
+The application and registry components have no sibling edges. When adding components, keep
 their collapsed graph acyclic as well as their individual package graph.
 Production imports are checked for the supported Linux/amd64 default build context;
 new build tags/platforms require corresponding verification.
@@ -31,8 +39,10 @@ new build tags/platforms require corresponding verification.
 The root Containerfile shares `build-base` between `development` and `build`.
 The independent distroless `runtime` receives only the statically built executable
 and runs as UID/GID 65532. It does not include external Dev Container tools for
-future product behavior. The build-context allowlist includes only application
-source, its module file and the existing environment probes, not examples,
+product orchestration. Registry commands in that image diagnose missing Podman;
+they do not turn the help image into an engine-enabled environment. The
+build-context allowlist includes application source, the standalone registry's
+delivered build resources, its module file and the existing environment probes, not examples,
 verification fixtures, output, Git state or personal configuration.
 
 Run `bash tests/verify.sh` on the supported rootless Podman host. It uses the
@@ -41,3 +51,8 @@ actual runtime without mounts/network, and builds the local Feature fixture
 through the installed Dev Container CLI. No host Go installation is needed.
 See [development environment](development-environment.md) for the separate
 environment/socket/sibling verification entrypoint.
+
+Run `bash tests/registry/verify.sh` on the host for real registry lifecycle,
+source-free delivery and shared-loopback Feature interoperability. Select `native`
+or `client` to run either seam independently. These checks use disposable resources
+and retain their stopped development lab; see [local registry](local-registry.md).

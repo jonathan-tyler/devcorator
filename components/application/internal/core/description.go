@@ -10,6 +10,6 @@ func Describe() Description {
 	return Description{
 		Name:       "Devcorator",
 		Purpose:    "Development environment decoration.",
-		Capability: "Application information only; environment commands are not implemented.",
+		Capability: "Local registry management is available; environment decoration commands are not implemented.",
 	}
 }

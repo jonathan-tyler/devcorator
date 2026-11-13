@@ -6,6 +6,7 @@ set -euo pipefail
 go version
 gopls version
 devcontainer --version
-[[ -z $(gofmt -l cmd components architecture) ]]
+[[ -z $(gofmt -l cmd components architecture applications tests/registry/sourcefree) ]]
+node --check tests/registry/manifest.mjs
 go vet ./...
 go test -count=1 -v ./...

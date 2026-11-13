@@ -34,7 +34,7 @@ podman build --no-cache --jobs=1 --memory=4g --target runtime --tag "$image" . >
 podman image inspect "$image" | jq '.[0] | {Id,Digest,Architecture,Os,User:.Config.User,Entrypoint:.Config.Entrypoint,Cmd:.Config.Cmd}' | tee "$run/image.json"
 jq -e '.Architecture == "amd64" and .Os == "linux" and .User == "65532:65532"' "$run/image.json" >/dev/null
 
-for option in bare -h --help unsupported; do
+for option in bare -h --help unsupported registry-help registry-status; do
   args=()
   expected=0
 
@@ -46,6 +46,13 @@ for option in bare -h --help unsupported; do
     expected=2
   fi
 
+  if [[ "$option" == registry-help ]]; then
+    args=(registry --help)
+  elif [[ "$option" == registry-status ]]; then
+    args=(registry status)
+    expected=1
+  fi
+
   id=$(podman create --label "devcorator.runtime-test=$owner" --network=none --read-only \
     --cap-drop=all --security-opt=no-new-privileges --cpus=1 --memory=128m "$image" "${args[@]}")
   [[ $(podman inspect "$id" | jq '.[0].Mounts | length') == 0 ]]
@@ -55,7 +62,13 @@ for option in bare -h --help unsupported; do
 
   if [[ "$expected" == 0 ]]; then
     grep -F 'Usage:' "$run/$option.log"
-    grep -F 'information only' "$run/$option.log"
+
+    if [[ "$option" != registry-help ]]; then
+      grep -F 'registry management' "$run/$option.log"
+    fi
+  elif [[ "$option" == registry-status ]]; then
+    grep -F 'podman' "$run/$option.log"
+    grep -F 'not found' "$run/$option.log"
   else
     grep -F 'unsupported arguments' "$run/$option.log"
   fi
@@ -64,7 +77,7 @@ for option in bare -h --help unsupported; do
   podman rm "$id" >/dev/null
 done
 
-for executable in /bin/sh /bin/bash /usr/bin/dnf /usr/bin/ls; do
+for executable in /bin/sh /bin/bash /usr/bin/dnf /usr/bin/ls /usr/local/bin/devcontainer /usr/bin/podman; do
   name=$(basename "$executable")
 
   if podman run --rm --network=none --entrypoint "$executable" "$image" > "$run/absent-$name.log" 2>&1; then

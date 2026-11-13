@@ -6,9 +6,9 @@ repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
 cd "$repo"
 # shellcheck source=.devcontainer/setup-host.sh
 source .devcontainer/setup-host.sh
-shellcheck .devcontainer/*.sh tests/*.sh tests/features/*.sh tests/features/fixture/*.sh examples/features/*/install.sh
+shellcheck .devcontainer/*.sh tests/*.sh tests/features/*.sh tests/features/fixture/*.sh tests/registry/*.sh examples/features/*/install.sh
 
-for script in tests/*.sh tests/features/*.sh tests/features/fixture/*.sh examples/features/*/install.sh; do
+for script in tests/*.sh tests/features/*.sh tests/features/fixture/*.sh tests/registry/*.sh examples/features/*/install.sh; do
   bash -n "$script"
 done
 

@@ -1,0 +1,8 @@
+# CNCF Distribution 3.1.2, Hummingbird default variant, Linux/amd64 child manifest.
+FROM registry.access.redhat.com/hi/distribution@sha256:49122e4ad65b77fd4c62207a89268cc92651dbc1c011e58aeecf0628ba63c089
+COPY --chown=65532:65532 config.yml /etc/distribution/config.yml
+COPY --chown=65532:65532 data/ /var/lib/registry/
+USER 65532:65532
+EXPOSE 5000
+ENTRYPOINT ["registry"]
+CMD ["serve", "/etc/distribution/config.yml"]
