@@ -1,6 +1,7 @@
 package agentprofile_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,17 +55,25 @@ func TestSetupSeedsRelativeResourcesAndPreservesExistingState(t *testing.T) {
 	requireBytes(t, filepath.Join(directory, "profiles/other/sentinel"), "keep\n")
 
 	for _, relative := range []string{
-		"devcontainer.json", "tools-agent/install.sh", "tools-agent/release.env",
-		"tools-agent/repositories/fedora.repo", "dotfiles-agent/install.sh",
-		"dotfiles-agent/target.files/.vimrc", "dotfiles-agent/target.files/.config/devcorator/agent.conf",
+		"devcontainer.json", "features/tools/devcontainer-feature.json",
+		"features/tools/install.sh", "features/tools/release.env",
+		"features/tools/repositories/fedora.repo", "features/dotfiles/devcontainer-feature.json",
+		"features/dotfiles/install.sh", "features/dotfiles/home/.vimrc",
+		"features/dotfiles/home/.config/devcorator/agent.conf",
 	} {
-		source, err := os.ReadFile(filepath.Join("../../examples/profiles/agent/.devcontainer", relative))
+		source, err := os.ReadFile(filepath.Join("../../examples/profiles/agent", relative))
 
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		requireBytes(t, filepath.Join(directory, "profiles/agent", relative), string(source))
+	}
+
+	for _, relative := range []string{".devcontainer", "setup.sh", "tools-agent", "dotfiles-agent"} {
+		if _, err := os.Lstat(filepath.Join(directory, "profiles/agent", relative)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected installed resource %s: %v", relative, err)
+		}
 	}
 }
 
@@ -77,7 +86,7 @@ func TestSetupCreatesMissingSettingsAndRefusesConflictsBeforeCopying(t *testing.
 
 	requireBytes(t, filepath.Join(directory, "config.jsonc"), "{}\n")
 	conflicted := t.TempDir()
-	path := filepath.Join(conflicted, "profiles/agent/tools-agent/install.sh")
+	path := filepath.Join(conflicted, "profiles/agent/features/tools/install.sh")
 	write(t, path, "do not overwrite\n")
 	output, err := seed(t, conflicted)
 
@@ -95,21 +104,91 @@ func TestSetupCreatesMissingSettingsAndRefusesConflictsBeforeCopying(t *testing.
 }
 
 func TestSetupRefusesDestinationLinks(t *testing.T) {
-	directory := t.TempDir()
-	outside := t.TempDir()
+	for _, relative := range []string{
+		"config.jsonc", "profiles", "profiles/agent/features",
+		"profiles/agent/features/dotfiles/home",
+		"profiles/agent/features/dotfiles/home/.vimrc",
+	} {
+		t.Run(relative, func(t *testing.T) {
+			directory := t.TempDir()
+			outside := t.TempDir()
+			link := filepath.Join(directory, relative)
 
-	if err := os.Symlink(outside, filepath.Join(directory, "profiles")); err != nil {
+			if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.Symlink(outside, link); err != nil {
+				t.Fatal(err)
+			}
+
+			if output, err := seed(t, directory); err == nil || !strings.Contains(output, "conflict:") {
+				t.Fatalf("expected symlink refusal: %v: %s", err, output)
+			}
+
+			entries, err := os.ReadDir(outside)
+
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("symlink destination changed: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestPopulatedProfileKeepsNativeIdentitiesAndOrdering(t *testing.T) {
+	directory := t.TempDir()
+
+	if output, err := seed(t, directory); err != nil {
+		t.Fatalf("setup: %v: %s", err, output)
+	}
+
+	profile := filepath.Join(directory, "profiles/agent")
+	data, err := os.ReadFile(filepath.Join(profile, "devcontainer.json"))
+
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if output, err := seed(t, directory); err == nil || !strings.Contains(output, "conflict:") {
-		t.Fatalf("expected symlink refusal: %v: %s", err, output)
+	var selection struct {
+		Name     string                     `json:"name"`
+		Features map[string]json.RawMessage `json:"features"`
 	}
 
-	entries, err := os.ReadDir(outside)
+	if err := json.Unmarshal(data, &selection); err != nil {
+		t.Fatal(err)
+	}
 
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("symlink destination changed: %v, %v", entries, err)
+	if selection.Name != "agent" || len(selection.Features) != 2 {
+		t.Fatalf("unexpected agent selection: %s", data)
+	}
+
+	for _, feature := range []string{"tools", "dotfiles"} {
+		if _, ok := selection.Features["./features/"+feature]; !ok {
+			t.Fatalf("missing profile-relative Feature: %s", feature)
+		}
+
+		data, err := os.ReadFile(filepath.Join(profile, "features", feature, "devcontainer-feature.json"))
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var metadata struct {
+			ID            string   `json:"id"`
+			InstallsAfter []string `json:"installsAfter"`
+		}
+
+		if err := json.Unmarshal(data, &metadata); err != nil {
+			t.Fatal(err)
+		}
+
+		if metadata.ID != feature+"-agent" {
+			t.Fatalf("changed native Feature identity: %q", metadata.ID)
+		}
+
+		if feature == "dotfiles" && (len(metadata.InstallsAfter) != 1 || metadata.InstallsAfter[0] != "./features/tools") {
+			t.Fatalf("dotfiles must follow the selected local tools: %v", metadata.InstallsAfter)
+		}
 	}
 }
 
@@ -123,7 +202,8 @@ func TestSetupRefusesIncompleteResourceDiscovery(t *testing.T) {
 	}
 
 	write(t, filepath.Join(fixture, "setup.sh"), string(script))
-	unreadable := filepath.Join(fixture, ".devcontainer/unreadable")
+	write(t, filepath.Join(fixture, "devcontainer.json"), "{}\n")
+	unreadable := filepath.Join(fixture, "features/unreadable")
 	write(t, filepath.Join(unreadable, "resource"), "synthetic\n")
 
 	if err := os.Chmod(unreadable, 0000); err != nil {

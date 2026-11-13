@@ -8,7 +8,7 @@ if [[ $# != 1 || "$1" != /* || ! -d "$1" || -L "$1" ]]; then
 fi
 
 selected=$(realpath -e -- "$1")
-source_dir=$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")/.devcontainer")
+source_dir=$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")
 profile="$selected/profiles/agent"
 
 # Validate every destination before copying anything. Existing settings are never merged or replaced.
@@ -25,7 +25,7 @@ done
 resources_file=$(mktemp)
 
 trap 'rm -f -- "$resources_file"' EXIT
-find "$source_dir" -type f -print0 > "$resources_file"
+find "$source_dir/devcontainer.json" "$source_dir/features" -type f -print0 > "$resources_file"
 mapfile -d '' resources < "$resources_file"
 
 for source in "${resources[@]}"; do

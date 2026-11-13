@@ -50,16 +50,24 @@ find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-bef
 git rev-parse HEAD > "$run/source-revision.txt"
 sha256sum "$PROFILE_BINARY" > "$run/binary.sha256"
 go version -m "$PROFILE_BINARY" > "$run/binary-build.txt"
-mkdir -p "$workspace/.devcontainer/dotfiles-agent"
+mkdir -p "$workspace/.devcontainer/features/dotfiles"
 fixture=tests/agent-features/fixture/target-project/.devcontainer
 cp "$fixture/assert.sh" "$workspace/.devcontainer/"
-cp -R "$AGENT_CONFIG_ROOT/profiles/agent/dotfiles-agent/target.files" "$workspace/.devcontainer/dotfiles-agent/"
+cp -R "$AGENT_CONFIG_ROOT/profiles/agent/features/dotfiles/home" "$workspace/.devcontainer/features/dotfiles/"
 podman build --memory=512m --jobs=1 --build-arg "USER_UID=$(id -u)" \
   --build-arg "USER_GID=$(id -g)" --build-arg "FIXTURE_OWNER=$owner" \
   -t "$owner-base" -f "$fixture/Containerfile" "$fixture" > "$run/base-build.log" 2>&1
 jq --arg image "$owner-base" --arg owner "$owner" \
   'del(.build) + {image:$image} | .runArgs += ["--label=devcorator.agent-proof="+$owner]' \
   "$fixture/devcontainer.json" > "$workspace/.devcontainer/devcontainer.json"
+find "$workspace" -type f -exec sha256sum {} + | sort > "$run/project-before.sha256"
+{
+  printf 'Profile fragment: %s\n' "$AGENT_CONFIG_ROOT/profiles/agent/devcontainer.json"
+  jq . "$AGENT_CONFIG_ROOT/profiles/agent/devcontainer.json"
+  printf 'Local Feature metadata and payload identities:\n'
+  find "$AGENT_CONFIG_ROOT/profiles/agent/features" -type f -exec sha256sum {} + | sort
+} > "$run/profile-inputs.txt"
+
 sentinel=$(podman create --name "$owner-sentinel" "$base")
 printf 'Native target: initial=absent owner=%s workspace=%s profile=%s\n' \
   "$owner" "$workspace" "$AGENT_CONFIG_ROOT/profiles/agent"
@@ -81,5 +89,7 @@ devcontainer exec --workspace-folder "$effective" --config "$config" --container
   bash .devcontainer/assert.sh | tee "$run/assert.log"
 find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-after.sha256"
 cmp "$run/source-before.sha256" "$run/source-after.sha256"
+find "$workspace" -type f -exec sha256sum {} + | sort > "$run/project-after.sha256"
+cmp "$run/project-before.sha256" "$run/project-after.sha256"
 [[ ! -e "$HOME/.config/devcorator/agent.conf" && ! -e /usr/local/bin/opencode ]]
 printf 'PASS: native application, tools, rendered ownership, source preservation and no self-application\n'

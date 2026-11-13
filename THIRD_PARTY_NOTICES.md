@@ -40,7 +40,7 @@ applicable when those artifacts are built or used.
   governs the fetched package. The fixture supplies a greeting option but does
   not copy or modify upstream source. The test observes the resolved OCI digest
   in its disposable lockfile and does not publish its fixture image.
-- `examples/profiles/agent/.devcontainer/tools-agent/` downloads the official
+- `examples/profiles/agent/features/tools/` downloads the official
   [OpenCode release](https://github.com/anomalyco/opencode/releases) selected by
   `release.env`, without modifying its binary. OpenCode's
   [MIT license](https://github.com/anomalyco/opencode/blob/v1.19.5/LICENSE),

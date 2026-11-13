@@ -25,7 +25,7 @@ for relative in .vimrc .config .config/devcorator .config/devcorator/agent.conf;
   fi
 done
 
-source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/target.files
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/home
 
 if [[ ! -f "$source_dir/.vimrc" || ! -f "$source_dir/.config/devcorator/agent.conf" ]]; then
   printf 'Synthetic dotfile payload is missing.\n' >&2

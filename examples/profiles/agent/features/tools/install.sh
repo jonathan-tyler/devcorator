@@ -8,7 +8,7 @@ fi
 
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
-# shellcheck source=examples/profiles/agent/.devcontainer/tools-agent/release.env
+# shellcheck source=examples/profiles/agent/features/tools/release.env
 source "$source_dir/release.env"
 
 if [[ ! "$OPENCODE_VERSION" =~ ^1\.[0-9]+\.[0-9]+$ || ! "$OPENCODE_SHA256" =~ ^[a-f0-9]{64}$ ||

@@ -1,9 +1,11 @@
 # Local agent payloads
 
-`examples/profiles/agent/.devcontainer/` contains a native Feature selection and
+`examples/profiles/agent/` contains a native Feature selection and
 its local sources. The profile's `devcontainer.json` has only `name` and
 `features`; it is selection input, not a complete environment or an application
-loader. Keep local references relative to that file and beneath `.devcontainer/`.
+loader. Keep local references relative to that file, under `features/tools` and
+`features/dotfiles`. The directories contain native Feature metadata and installers;
+their metadata IDs remain `tools-agent` and `dotfiles-agent`.
 An environment consumer supplies its own base, user, workspace and runtime policy.
 Native application is described in [Profile application](profile-application.md);
 publication remains an explicit external CLI operation, not part of `up`.
@@ -26,7 +28,7 @@ English OCR data and a minimal DejaVu font allow a synthetic image-to-text check
 Package signatures remain enabled; package versions follow the configured
 Hummingbird repository, not a locked RPM snapshot.
 
-`tools-agent/release.env` is the explicit OpenCode release/build input. Updating it
+`features/tools/release.env` is the explicit OpenCode release/build input. Updating it
 requires selecting a stable major-1 release from the official upstream releases,
 reviewing its Linux x64 glibc archive, and updating both archive and license hashes.
 The installer never resolves `latest`. GitHub's asset SHA-256 detects mismatched
@@ -46,7 +48,7 @@ The minimal `vi` reads `.virc` by default; `.vimrc` is an overwrite/ownership sa
 not a claim that minimal `vi` loads that file automatically.
 
 When publishing copies of these sources, change the dotfiles Feature's
-`installsAfter` entry from `./tools-agent` to the tools Feature's fully qualified
+`installsAfter` entry from `./features/tools` to the tools Feature's fully qualified
 OCI identity without its version, e.g., `registry.example/team/tools-agent`.
 The native CLI matches distribution identities; a local path does not order a
 published Feature. Keep the original local example unchanged when preparing
@@ -77,6 +79,27 @@ There is no profile picker, default-profile selection or new settings schema.
 The current executable accepts an explicit directory, not a `profilesDirectory`
 setting; if you keep profiles elsewhere, select that directory explicitly and
 preserve the local Feature trees beside its `devcontainer.json`.
+
+The installed layout is self-contained beneath the selected configuration root:
+
+```text
+config.jsonc
+profiles/agent/
+  devcontainer.json
+  features/
+    tools/                       # Metadata, installer, release and repositories
+    dotfiles/                    # Metadata and installer
+      home/
+        .vimrc
+        .config/devcorator/agent.conf
+```
+
+For externally prepared dotfiles, copy the home-relative payload into
+`profiles/agent/features/dotfiles/home/`. No particular renderer is required. The
+bounded installer copies the two sample paths shown above; it does not discover
+or synchronize arbitrary files. Setup seeds synthetic samples only and refuses
+different existing resources; it does not inspect, populate or migrate private
+configuration. OCI-supplied Features need no placeholder local directories.
 
 Build and invoke the native executable inside the authoring lab:
 

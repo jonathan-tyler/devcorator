@@ -66,7 +66,7 @@ for relative in .vimrc .config/devcorator/agent.conf; do
   target=$HOME/$relative
 
   [[ $(stat -c '%u:%g %a' "$target") == "$(id -u):$(id -g) 644" ]]
-  source_hash=$(sha256sum ".devcontainer/dotfiles-agent/target.files/$relative")
+  source_hash=$(sha256sum ".devcontainer/features/dotfiles/home/$relative")
   target_hash=$(sha256sum "$target")
   [[ ${source_hash%% *} == "${target_hash%% *}" ]]
   printf '%s\n' "$target_hash"

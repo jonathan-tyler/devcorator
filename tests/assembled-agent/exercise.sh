@@ -92,8 +92,9 @@ cp tests/assembled-agent/{event.sh,assert.sh} "$project/.devcontainer/"
 jq --arg image "$PROFILE_IMAGE" '.image=$image | .runArgs += ["--tmpfs=/tmp:rw,mode=1777,size=64m"]' \
   tests/profile-runtime/fixture/target-project/.devcontainer/devcontainer.json > "$project/.devcontainer/devcontainer.json"
 
-cp -R examples/profiles/agent/.devcontainer/{tools-agent,dotfiles-agent} "$profile/"
-printf 'environment=synthetic\neditor=vi\nrevision=first\n' > "$profile/dotfiles-agent/target.files/.config/devcorator/agent.conf"
+cp -R examples/profiles/agent/features/tools "$profile/tools-agent"
+cp -R examples/profiles/agent/features/dotfiles "$profile/dotfiles-agent"
+printf 'environment=synthetic\neditor=vi\nrevision=first\n' > "$profile/dotfiles-agent/home/.config/devcorator/agent.conf"
 
 tools=$FEATURE_REGISTRY/agent/tools-agent:1
 dotfiles=$FEATURE_REGISTRY/agent/dotfiles-agent:1
@@ -171,8 +172,8 @@ resolve fresh tools-agent
 resolve fresh dotfiles-agent
 tar -xOf "$run/fresh-tools-agent.tgz" ./release.env > "$run/published-release.env"
 cmp "$profile/tools-agent/release.env" "$run/published-release.env"
-tar -xOf "$run/fresh-dotfiles-agent.tgz" ./target.files/.config/devcorator/agent.conf > "$run/published-dotfiles.txt"
-cmp "$profile/dotfiles-agent/target.files/.config/devcorator/agent.conf" "$run/published-dotfiles.txt"
+tar -xOf "$run/fresh-dotfiles-agent.tgz" ./home/.config/devcorator/agent.conf > "$run/published-dotfiles.txt"
+cmp "$profile/dotfiles-agent/home/.config/devcorator/agent.conf" "$run/published-dotfiles.txt"
 
 fresh fresh 1.19.5 first
 tools_line=$(grep -n -m1 'Agent tools installed:' "$run/fresh.log" | cut -d: -f1)
@@ -208,7 +209,7 @@ rm "$project/fail-required-hook"
 # Reuse is not an update, even after the selected distribution channel advances.
 jq '.version="1.1.0"' "$profile/dotfiles-agent/devcontainer-feature.json" > "$run/changed.json"
 mv "$run/changed.json" "$profile/dotfiles-agent/devcontainer-feature.json"
-printf 'environment=synthetic\neditor=vi\nrevision=second\n' > "$profile/dotfiles-agent/target.files/.config/devcorator/agent.conf"
+printf 'environment=synthetic\neditor=vi\nrevision=second\n' > "$profile/dotfiles-agent/home/.config/devcorator/agent.conf"
 publish dotfiles dotfiles-agent
 resolve dotfiles tools-agent
 resolve dotfiles dotfiles-agent
