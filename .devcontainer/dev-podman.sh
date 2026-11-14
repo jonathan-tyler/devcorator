@@ -15,4 +15,18 @@ if [[ ! -S "$socket_path" || ! -r "$socket_path" || ! -w "$socket_path" ]]; then
   exit 1
 fi
 
+if [[ ${1:-} == events ]]; then
+  for argument in "${@:2}"; do
+    if [[ "$argument" == --since || "$argument" == --since=* ]]; then
+      exec podman-remote --url "$socket_url" "$@"
+    fi
+  done
+
+  # A remote subscription can open after a fast start. Replay from before connecting;
+  # the CLI still verifies the real event against its unique workspace/owner labels.
+  since=$(date -u +%FT%TZ)
+  shift
+  exec podman-remote --url "$socket_url" events --since "$since" "$@"
+fi
+
 exec podman-remote --url "$socket_url" "$@"

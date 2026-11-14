@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type containerIdentity struct {
@@ -18,6 +19,23 @@ type containerIdentity struct {
 }
 
 func TestDevelopmentCLICreatesSiblingThroughHostEngine(t *testing.T) {
+	testDevelopmentSibling(t)
+}
+
+func TestDevelopmentCLIHandlesDelayedEventSubscription(t *testing.T) {
+	providerDir, err := filepath.Abs("fixtures/delayed-events")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", providerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	testDevelopmentSibling(t)
+}
+
+func testDevelopmentSibling(t *testing.T) {
+	t.Helper()
+
 	output := os.Getenv("DEV_TEST_OUTPUT")
 
 	if !filepath.IsAbs(output) {
@@ -107,8 +125,10 @@ func TestDevelopmentCLICreatesSiblingThroughHostEngine(t *testing.T) {
 	})
 
 	provider := []string{"--workspace-folder", workspace, "--docker-path", "dev-podman", "--docker-compose-path", "/usr/bin/false",
-		"--id-label", "devcontainer.local_folder=" + workspace, "--id-label", "devcorator.smoke=" + owner}
+		"--id-label", "devcontainer.local_folder=" + workspace, "--id-label", "devcorator.smoke=" + owner,
+		"--log-level", "trace"}
 
+	started := time.Now().UTC().Format(time.RFC3339)
 	up := command(t, "devcontainer", append([]string{"up"}, provider...)...)
 	var result struct {
 		ContainerID string `json:"containerId"`
@@ -139,6 +159,21 @@ func TestDevelopmentCLICreatesSiblingThroughHostEngine(t *testing.T) {
 
 	if err := os.WriteFile(filepath.Join(workspace, "host-identity.json"), proof, 0644); err != nil {
 		t.Fatal(err)
+	}
+
+	history := command(t, "dev-podman", "events", "--stream=false", "--format", "json",
+		"--filter", "container="+identity.ID, "--filter", "event=start", "--since", started)
+	var event struct{ ID string }
+
+	if err := json.Unmarshal([]byte(history), &event); err != nil || event.ID != identity.ID {
+		t.Fatalf("explicit event history: %v %s", err, history)
+	}
+
+	future := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+
+	if got := command(t, "dev-podman", "events", "--stream=false", "--format", "json",
+		"--filter", "container="+identity.ID, "--filter", "event=start", "--since="+future); got != "" {
+		t.Fatalf("explicit future event bound returned history: %s", got)
 	}
 
 	args := append([]string{"exec"}, provider...)

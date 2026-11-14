@@ -60,6 +60,12 @@ The image user matches the host UID/GID, with writable `HOME=/home/nonroot` and
 Podman `keep-id`; automatic UID rewriting is deliberately disabled. The installed
 `dev-podman` client connects to the mounted rootless socket; no nested engine runs.
 
+For event streams without an explicit `--since`, the client replays from the
+subscription invocation's timestamp before opening the remote connection. This
+keeps a fast sibling start visible even when the remote subscription opens late;
+the Dev Container CLI still matches the real event's workspace and owner labels.
+An explicit `--since` or `--since=...` is passed through unchanged.
+
 Socket API access grants **host-user-equivalent authority**, including arbitrary
 host mounts and execution. A read-only socket mount does not make the API read-only.
 Use only trusted code and extensions. Nonroot/no-new-privileges do not contain that
@@ -205,6 +211,9 @@ Inside it, the verifier explicitly runs
 The Go suite checks tools, compiles/runs a temporary fixture, and uses the installed
 CLI to build/start/execute a uniquely owned sibling. It correlates the host engine's
 ID and canonical mount with fresh workspace content and tests missing socket failure.
+The sibling checks also delay remote event subscription establishment to verify
+startup completion, not merely that a container is running. Trace logs beside each
+workspace retain the startup event and subsequent CLI progress.
 The host also tests inaccessible-socket rejection and verifies final shutdown.
 Do not run container-scoped probes or Go tests on the host.
 
