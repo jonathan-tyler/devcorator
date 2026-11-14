@@ -11,6 +11,6 @@
 !components/**
 !cmd/
 !cmd/**
-!applications/
-!applications/**
+!registry/
+!registry/**
 **/*_test.go

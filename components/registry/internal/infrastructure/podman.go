@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	registryapp "github.com/jonathan-tyler/devcorator/applications/registry"
 	"github.com/jonathan-tyler/devcorator/components/registry/internal/core"
+	registryapp "github.com/jonathan-tyler/devcorator/registry"
 )
 
 type Podman struct{}

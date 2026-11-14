@@ -10,12 +10,12 @@ mode=${1:-all}
 [[ "$mode" == all || "$mode" == native || "$mode" == client ]]
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/registry.XXXXXX")
-owner=devcorator-$(basename "$run" | tr '[:upper:]' '[:lower:]')
+owner=${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$run" | tr '[:upper:]' '[:lower:]')
 outer=
 image=localhost/devcorator-registry-fixture:$owner
 server=$owner-server
 volume=$owner-data
-port=15327
+port=$((${TEST_REGISTRY_PORT:-15326} + 1))
 provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.registry-test=$owner")
 
@@ -78,7 +78,7 @@ fi
 
 if [[ "$mode" == all || "$mode" == client ]]; then
   podman build --layers=true --memory=1g --jobs=1 --label "devcorator.registry-fixture=$owner" \
-    --tag "$image" applications/registry > "$run/application-build.log" 2>&1
+    --tag "$image" registry > "$run/application-build.log" 2>&1
   podman run --rm --network=none "$image" --version | tee "$run/server-version.log"
   podman volume create --label "devcorator.registry-fixture=$owner" "$volume" >/dev/null
 

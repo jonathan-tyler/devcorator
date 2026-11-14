@@ -15,11 +15,12 @@ implemented or advertised. See [local registry](local-registry.md) for usage.
 - `cmd/devcorator` composes the component explicitly and owns argument validation,
   terminal rendering, diagnostics and process exit codes. It is a driving adapter,
   not a business component.
-- `components/registry` is the cohesive registry lifecycle surface. Its local core
+- `components/registry` exposes named `Build`, `Start`, `Stop` and `Status` operations.
+  The CLI selects the operation; the component's local core
   owns instance identity, ownership/refusal policy, image adoption and readiness
   orchestration, with engine and readiness ports. Its infrastructure implements
   Podman, temporary build-context materialization and loopback HTTP probes.
-- `applications/registry` is an independently buildable Distribution application.
+- Root `registry/` is an independently buildable Distribution application.
   It has no dependency on Go management. An embedded resource package delivers
   that same build context to the native executable; the registry adapter consumes
   it without discovering a source checkout.

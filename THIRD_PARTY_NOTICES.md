@@ -35,7 +35,7 @@ an attribution or modification entry.
 - `.devcontainer/` uses the upstream Dev Container CLI, gopls and development RPMs.
   These are environment tools, not copied project source. Installation does not
   transfer their copyright to this project.
-- `applications/registry/Containerfile` references CNCF Distribution 3.1.2 via
+- `registry/Containerfile` references CNCF Distribution 3.1.2 via
   Red Hat/Project Hummingbird's Linux/amd64 image, pinned by its operative child
   manifest digest in that file. Distribution is upstream
   [Apache-2.0 licensed](https://github.com/distribution/distribution/blob/v3.1.2/LICENSE);

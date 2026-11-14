@@ -9,7 +9,7 @@ source .devcontainer/setup-host.sh
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/features.XXXXXX")
 workspace=$(mktemp -d "$repo/tests/features/.workspace.XXXXXX")
-FEATURE_TEST_OWNER="devcorator-$(basename "$workspace")"
+FEATURE_TEST_OWNER="${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$workspace")"
 export FEATURE_TEST_OWNER
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
 subject=

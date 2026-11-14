@@ -85,8 +85,20 @@ func runRegistry(args []string, stdout, stderr io.Writer) int {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+
 	component := registry.RegistryComponent{}
-	report, err := component.Execute(ctx, action, i)
+	var report registry.Report
+
+	switch action {
+	case "build":
+		report, err = component.Build(ctx, i)
+	case "start":
+		report, err = component.Start(ctx, i)
+	case "stop":
+		report, err = component.Stop(ctx, i)
+	case "status":
+		report, err = component.Status(ctx, i)
+	}
 
 	if err != nil {
 		fmt.Fprintf(stderr, "devcorator: %v\n", err)

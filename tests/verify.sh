@@ -19,7 +19,7 @@ done
 git diff --check
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/application.XXXXXX")
-owner=devcorator-$(basename "$run")
+owner=${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$run")
 outer=
 provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.application-test=$owner")

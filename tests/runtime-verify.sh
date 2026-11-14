@@ -6,7 +6,7 @@ repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")
 cd "$repo"
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/runtime.XXXXXX")
-owner=devcorator-$(basename "$run")
+owner=${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$run")
 image=localhost/devcorator-runtime:$owner
 
 finish() {

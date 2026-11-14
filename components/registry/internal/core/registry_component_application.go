@@ -84,49 +84,72 @@ type RegistryComponentApplication struct {
 	Readiness Readiness
 }
 
-func (s RegistryComponentApplication) Execute(ctx context.Context, action string, i Instance) (Report, error) {
+func (s RegistryComponentApplication) managedImage(ctx context.Context, i Instance) (Report, Image, error) {
 	r := Report{Instance: i}
 
 	if err := i.Validate(); err != nil {
-		return r, err
+		return r, Image{}, err
 	}
 
 	if err := s.Engine.Rootless(ctx); err != nil {
-		return r, err
+		return r, Image{}, err
 	}
 
 	image, err := s.Engine.Image(ctx, i)
 
 	if err != nil {
-		return r, err
+		return r, Image{}, err
 	}
 
 	if image.ID != "" && image.Labels[ApplicationLabel] != Application {
-		return r, fmt.Errorf("image collision: %s is not a managed registry image; leave it unchanged", i.Image())
+		return r, image, fmt.Errorf("image collision: %s is not a managed registry image; leave it unchanged", i.Image())
 	}
 
 	r.ManagedID = image.ID
+	return r, image, nil
+}
 
-	if action == "build" {
-		if err := s.Engine.Build(ctx, i); err != nil {
-			return r, err
-		}
-
-		built, err := s.Engine.Image(ctx, i)
-		r.ManagedID = built.ID
-		r.State = "built"
-		return r, err
-	}
-
-	container, err := s.Engine.Container(ctx, i)
+func (s RegistryComponentApplication) Build(ctx context.Context, i Instance) (Report, error) {
+	r, _, err := s.managedImage(ctx, i)
 
 	if err != nil {
 		return r, err
 	}
 
+	if err := s.Engine.Build(ctx, i); err != nil {
+		return r, err
+	}
+
+	built, err := s.Engine.Image(ctx, i)
+	r.ManagedID = built.ID
+	r.State = "built"
+	return r, err
+}
+
+type observation struct {
+	report       Report
+	image        Image
+	container    Container
+	volumeExists bool
+}
+
+// Observe validates shared ownership and configuration before any lifecycle operation.
+func (s RegistryComponentApplication) observe(ctx context.Context, i Instance) (observation, error) {
+	r, image, err := s.managedImage(ctx, i)
+
+	if err != nil {
+		return observation{report: r}, err
+	}
+
+	container, err := s.Engine.Container(ctx, i)
+
+	if err != nil {
+		return observation{report: r}, err
+	}
+
 	if container.ID != "" {
 		if container.Labels[OwnerLabel] != i.ContainerName || container.Labels[ConfigLabel] != i.Configuration() || !container.Configuration {
-			return r, fmt.Errorf("container/configuration collision: %s is not this matching owned instance; leave it unchanged", i.ContainerName)
+			return observation{report: r}, fmt.Errorf("container/configuration collision: %s is not this matching owned instance; leave it unchanged", i.ContainerName)
 		}
 
 		r.ContainerID = container.ID
@@ -136,45 +159,69 @@ func (s RegistryComponentApplication) Execute(ctx context.Context, action string
 	volume, exists, err := s.Engine.Volume(ctx, i)
 
 	if err != nil {
-		return r, err
+		return observation{report: r}, err
 	}
 
 	if exists && volume[OwnerLabel] != i.ContainerName {
-		return r, fmt.Errorf("volume collision: %s is not owned by %s; leave it unchanged", i.DataVolume, i.ContainerName)
+		return observation{report: r}, fmt.Errorf("volume collision: %s is not owned by %s; leave it unchanged", i.DataVolume, i.ContainerName)
 	}
 
-	if action == "status" {
-		r.State = "absent"
+	return observation{report: r, image: image, container: container, volumeExists: exists}, nil
+}
 
-		if container.ID != "" {
-			r.State = "stopped"
+func (s RegistryComponentApplication) Status(ctx context.Context, i Instance) (Report, error) {
+	observed, err := s.observe(ctx, i)
+	r := observed.report
 
-			if container.Running {
-				r.State = "running-unready"
-
-				if s.Readiness.Ready(ctx, i.Endpoint()) {
-					r.State = "ready"
-				}
-			}
-		}
-
-		return r, nil
+	if err != nil {
+		return r, err
 	}
 
-	if action == "stop" {
-		if container.Running {
-			if err := s.Engine.Stop(ctx, container.ID); err != nil {
-				return r, err
-			}
-		}
+	r.State = "absent"
 
+	if observed.container.ID != "" {
 		r.State = "stopped"
-		return r, nil
+
+		if observed.container.Running {
+			r.State = "running-unready"
+
+			if s.Readiness.Ready(ctx, i.Endpoint()) {
+				r.State = "ready"
+			}
+		}
 	}
 
-	if action != "start" {
-		return r, fmt.Errorf("unsupported registry action %q", action)
+	return r, nil
+}
+
+func (s RegistryComponentApplication) Stop(ctx context.Context, i Instance) (Report, error) {
+	observed, err := s.observe(ctx, i)
+	r := observed.report
+
+	if err != nil {
+		return r, err
 	}
+
+	if observed.container.Running {
+		if err := s.Engine.Stop(ctx, observed.container.ID); err != nil {
+			return r, err
+		}
+	}
+
+	r.State = "stopped"
+	return r, nil
+}
+
+func (s RegistryComponentApplication) Start(ctx context.Context, i Instance) (Report, error) {
+	observed, err := s.observe(ctx, i)
+	r := observed.report
+
+	if err != nil {
+		return r, err
+	}
+
+	image := observed.image
+	container := observed.container
 
 	if container.Running {
 		if container.ImageID != image.ID {
@@ -195,7 +242,7 @@ func (s RegistryComponentApplication) Execute(ctx context.Context, action string
 			r.ManagedID = image.ID
 		}
 
-		if !exists {
+		if !observed.volumeExists {
 			if err := s.Engine.CreateVolume(ctx, i); err != nil {
 				return r, err
 			}

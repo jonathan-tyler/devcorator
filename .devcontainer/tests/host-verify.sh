@@ -13,7 +13,7 @@ jq -e . .devcontainer/tests/fixtures/sibling/devcontainer.json >/dev/null
 git diff --check
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/environment.XXXXXX")
-owner=devcorator-$(basename "$run")
+owner=${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$run")
 outer=
 engine=(podman --remote --url "$CONTAINER_HOST")
 provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)

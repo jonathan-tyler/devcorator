@@ -54,7 +54,7 @@ func violations(graph map[string][]string) []string {
 		if strings.HasPrefix(source, module) &&
 			!strings.HasPrefix(source, module+"components/") &&
 			!strings.HasPrefix(source, module+"cmd/") &&
-			source != module+"architecture" && source != module+"applications/registry" &&
+			source != module+"architecture" && source != module+"registry" &&
 			source != module+"tests/registry/sourcefree" {
 			result = append(result, "unsupported global package: "+source)
 		}
@@ -166,7 +166,7 @@ func TestDependencyPolicy(t *testing.T) {
 		{"registry composition", map[string][]string{
 			driver:                         {module + "components/registry"},
 			module + "components/registry": {module + "components/registry/internal/core", module + "components/registry/internal/infrastructure"},
-			module + "components/registry/internal/infrastructure": {module + "components/registry/internal/core", module + "applications/registry"},
+			module + "components/registry/internal/infrastructure": {module + "components/registry/internal/core", module + "registry"},
 		}, true},
 		{"registry core cannot use adapter", map[string][]string{module + "components/registry/internal/core": {module + "components/registry/internal/infrastructure"}}, false},
 		{"registry cannot use profile", map[string][]string{module + "components/registry": {module + "components/profile"}}, false},

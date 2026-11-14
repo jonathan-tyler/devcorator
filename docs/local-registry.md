@@ -60,7 +60,7 @@ probe, not a claim that any Feature was published or installed.
 Build the application directly, without Go or Devcorator:
 
 ```sh
-podman build --tag localhost/local-distribution applications/registry
+podman build --tag localhost/local-distribution registry
 podman volume create local-distribution-data
 podman run --name local-distribution --user=65532:65532 --read-only \
   --cap-drop=all --security-opt=no-new-privileges \

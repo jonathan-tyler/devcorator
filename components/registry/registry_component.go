@@ -13,7 +13,22 @@ type Report = core.Report
 
 type RegistryComponent struct{}
 
-func (RegistryComponent) Execute(ctx context.Context, action string, instance Instance) (Report, error) {
-	service := core.RegistryComponentApplication{Engine: infrastructure.Podman{}, Readiness: infrastructure.HTTP{}}
-	return service.Execute(ctx, action, instance)
+func (RegistryComponent) Build(ctx context.Context, instance Instance) (Report, error) {
+	return application().Build(ctx, instance)
+}
+
+func (RegistryComponent) Start(ctx context.Context, instance Instance) (Report, error) {
+	return application().Start(ctx, instance)
+}
+
+func (RegistryComponent) Stop(ctx context.Context, instance Instance) (Report, error) {
+	return application().Stop(ctx, instance)
+}
+
+func (RegistryComponent) Status(ctx context.Context, instance Instance) (Report, error) {
+	return application().Status(ctx, instance)
+}
+
+func application() core.RegistryComponentApplication {
+	return core.RegistryComponentApplication{Engine: infrastructure.Podman{}, Readiness: infrastructure.HTTP{}}
 }
