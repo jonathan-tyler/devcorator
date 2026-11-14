@@ -31,6 +31,7 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund @devcontainers/cl
     chown -R nonroot:nonroot /home/nonroot
 
 COPY .devcontainer/dev-podman.sh /usr/local/bin/dev-podman
+COPY .devcontainer/podman-event-args.sh /usr/local/bin/podman-event-args.sh
 COPY .devcontainer/check-ready.sh /usr/local/bin/dev-environment-check
 RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check
 USER nonroot

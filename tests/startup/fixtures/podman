@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\0' "$@" > "${STARTUP_ARGUMENTS:?}"
+
+if [[ -n ${STARTUP_ENGINE:-} ]]; then
+  # Hold subscription opening until the test has emitted the real engine event.
+  while [[ ! -e ${STARTUP_RELEASE:?} ]]; do
+    sleep 0.01
+  done
+
+  exec "$STARTUP_ENGINE" "$@"
+fi

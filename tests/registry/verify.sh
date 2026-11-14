@@ -16,7 +16,7 @@ image=localhost/devcorator-registry-fixture:$owner
 server=$owner-server
 volume=$owner-data
 port=$((${TEST_REGISTRY_PORT:-15326} + 1))
-provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
+provider=(--workspace-folder "$repo" --docker-path "$repo/.devcontainer/host-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.registry-test=$owner")
 
 finish() {

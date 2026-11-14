@@ -16,14 +16,20 @@ From the checkout on the host:
 ```bash
 cd "$(pwd -P)"
 source .devcontainer/setup-host.sh
-devcontainer up --workspace-folder "$PWD" --docker-path podman --docker-compose-path /usr/bin/false
-devcontainer exec --workspace-folder "$PWD" --docker-path podman --docker-compose-path /usr/bin/false bash
+devcontainer up --workspace-folder "$PWD" --docker-path "$PWD/.devcontainer/host-podman.sh" --docker-compose-path /usr/bin/false
+devcontainer exec --workspace-folder "$PWD" --docker-path "$PWD/.devcontainer/host-podman.sh" --docker-compose-path /usr/bin/false bash
 ```
 
 The host-only setup helper exports the caller's UID/GID and socket selection and
 checks the rootless connection. To select a different **local, user-owned** Unix
 socket, export `DEV_PODMAN_SOCKET` before sourcing it. Save the `containerId` from
 `up` for shutdown. Rebuild/recreate after changing host identity.
+
+The host provider delegates to Podman. For an event subscription without an explicit
+`--since` or `--until`, both it and the installed socket client add an invocation-time
+`--since` bound. This retains real events emitted while Podman opens the stream, so
+the CLI does not miss a fast container start. Filters and explicit query bounds pass
+through unchanged; no readiness event is synthesized.
 
 The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image

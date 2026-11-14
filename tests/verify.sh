@@ -7,6 +7,8 @@ cd "$repo"
 # shellcheck source=.devcontainer/setup-host.sh
 source .devcontainer/setup-host.sh
 shellcheck .devcontainer/*.sh tests/*.sh tests/features/*.sh tests/features/fixture/*.sh tests/registry/*.sh examples/features/*/install.sh
+shellcheck tests/startup/*.sh tests/startup/fixtures/podman
+bash tests/startup/arguments.sh
 
 for script in tests/*.sh tests/features/*.sh tests/features/fixture/*.sh tests/registry/*.sh examples/features/*/install.sh; do
   bash -n "$script"
@@ -21,7 +23,7 @@ mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/application.XXXXXX")
 owner=${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$run")
 outer=
-provider=(--workspace-folder "$repo" --docker-path podman --docker-compose-path /usr/bin/false)
+provider=(--workspace-folder "$repo" --docker-path "$repo/.devcontainer/host-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.application-test=$owner")
 
 finish() {

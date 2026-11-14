@@ -14,7 +14,7 @@ export FEATURE_TEST_OWNER
 base=registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f
 subject=
 sentinel=
-provider=(--workspace-folder "$workspace" --docker-path podman --docker-compose-path /usr/bin/false)
+provider=(--workspace-folder "$workspace" --docker-path "$repo/.devcontainer/host-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$workspace" --id-label "devcorator.feature-test=$FEATURE_TEST_OWNER")
 
 finish() {
