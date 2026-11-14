@@ -16,8 +16,9 @@ USER 0
 ARG USER_UID=1000
 ARG USER_GID=1000
 
+# Let npm's exact Node dependency select a compatible pair from the rolling repository.
 RUN dnf install -y --setopt=install_weak_deps=False \
-      nodejs24 nodejs24-npm podman-remote jq findutils tar gzip && \
+      nodejs24-npm podman-remote jq findutils tar gzip && \
     dnf clean all && \
     groupadd --gid "${USER_GID}" nonroot && \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
