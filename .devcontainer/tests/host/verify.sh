@@ -28,23 +28,29 @@ finish() {
   trap - EXIT
 
   # Backstop Go cleanup when a catchable interruption terminates its test process.
-  local id
+  local id ids
 
-  for id in $("${engine[@]}" ps -aq --filter "label=devcorator.smoke=$owner-sibling"); do
+  ids=$("${engine[@]}" ps -aq --filter "label=devcorator.smoke=$owner-sibling") || exit_code=1
+
+  for id in $ids; do
     "${engine[@]}" rm -f "$id" >/dev/null || exit_code=1
   done
 
-  for id in $("${engine[@]}" images -q --no-trunc --filter "label=devcorator.fixture=$owner-sibling" --filter dangling=false); do
+  ids=$("${engine[@]}" images -q --no-trunc --filter "label=devcorator.fixture=$owner-sibling" --filter dangling=false) || exit_code=1
+
+  for id in $ids; do
     "${engine[@]}" image rm --no-prune "$id" >/dev/null || exit_code=1
   done
 
-  for id in $("${engine[@]}" ps -aq --filter "label=devcorator.sentinel=$owner-sibling"); do
+  ids=$("${engine[@]}" ps -aq --filter "label=devcorator.sentinel=$owner-sibling") || exit_code=1
+
+  for id in $ids; do
     "${engine[@]}" rm "$id" >/dev/null || exit_code=1
   done
 
   # Recover only this invocation's subject if startup failed before returning JSON.
   if [[ -z "$lab" ]]; then
-    lab=$("${engine[@]}" ps -aq --filter "label=devcorator.verification=$owner")
+    lab=$("${engine[@]}" ps -aq --filter "label=devcorator.verification=$owner") || exit_code=1
   fi
 
   if [[ -n "$lab" ]]; then

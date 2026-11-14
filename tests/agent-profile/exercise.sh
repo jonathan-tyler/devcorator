@@ -73,6 +73,10 @@ printf 'Native target: initial=absent owner=%s workspace=%s profile=%s\n' \
   "$owner" "$workspace" "$AGENT_CONFIG_ROOT/profiles/agent"
 "$PROFILE_BINARY" up --workspace-folder "$workspace" --profile "$AGENT_CONFIG_ROOT/profiles/agent" \
   > "$run/up.json" 2> "$run/up.log"
+tools_line=$(grep -n -m1 'Agent tools installed:' "$run/up.log" | cut -d: -f1)
+dotfiles_line=$(grep -n -m1 'Agent dotfiles installed:' "$run/up.log" | cut -d: -f1)
+[[ "$tools_line" -lt "$dotfiles_line" ]]
+printf 'Native profile ordering: tools line=%s before dotfiles line=%s\n' "$tools_line" "$dotfiles_line"
 id=$(jq -er .containerId "$run/up.json")
 effective=$(jq -er .effectiveWorkspace "$run/up.json")
 config=$(jq -er .effectiveConfig "$run/up.json")

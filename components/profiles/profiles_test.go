@@ -79,9 +79,16 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 		writeFile(t, filepath.Join(bin, tool), string(data), 0700)
 	}
 
-	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer.json"), `{"image":"example.test/project@sha256:fixed","remoteUser":"nonroot","postStartCommand":"echo ready"}`, 0600)
+	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer.json"), `{"image":"example.test/project@sha256:fixed","remoteUser":"nonroot","postStartCommand":"echo ready","features":{"./ordered":{},"./support":{}}}`, 0600)
 	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer-lock.json"), `{"features":{}}`, 0600)
-	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{"./proof":{"enabled":true},"example.test/features/remote:1":{}}}`, 0600)
+	writeFile(t, filepath.Join(workspace, ".devcontainer", "ordered", "devcontainer-feature.json"), `{"id":"project-ordered","installsAfter":["./support"]}`, 0600)
+	writeFile(t, filepath.Join(workspace, ".devcontainer", "support", "devcontainer-feature.json"), `{"id":"project-support"}`, 0600)
+	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{"./proof":{"enabled":true},"./support":{},"example.test/features/remote:1":{}}}`, 0600)
+
+	profileMetadata := `{"id":"profile-proof","installsAfter":["./support","example.test/features/remote:1","./not-selected"],"description":"Preserve other metadata"}`
+
+	writeFile(t, filepath.Join(profile, "proof", "devcontainer-feature.json"), profileMetadata, 0600)
+	writeFile(t, filepath.Join(profile, "support", "devcontainer-feature.json"), `{"id":"profile-support"}`, 0600)
 	writeFile(t, filepath.Join(profile, "proof", "resource.txt"), "profile-relative bytes", 0600)
 	component := profiles.CreateNativeProfilesComponent(io.Discard)
 	request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile}
@@ -109,11 +116,58 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 
 	features := effective["features"].(map[string]any)
 	localReference := ""
+	references := map[string]string{}
+	dependencies := map[string][]string{}
 
 	for reference := range features {
 		if strings.HasPrefix(reference, "./") {
-			localReference = reference
+			metadata, err := os.ReadFile(filepath.Join(filepath.Dir(environment.EffectiveConfig), reference, "devcontainer-feature.json"))
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var feature struct {
+				ID            string
+				InstallsAfter []string
+				Description   string
+			}
+
+			if err := json.Unmarshal(metadata, &feature); err != nil {
+				t.Fatal(err)
+			}
+
+			references[feature.ID] = reference
+			dependencies[feature.ID] = feature.InstallsAfter
+
+			if feature.ID == "profile-proof" {
+				localReference = reference
+
+				if feature.Description != "Preserve other metadata" {
+					t.Fatalf("unrelated Feature metadata changed: %s", metadata)
+				}
+			}
 		}
+	}
+
+	for _, scenario := range []struct{ feature, dependency string }{
+		{"project-ordered", "project-support"}, {"profile-proof", "profile-support"},
+	} {
+		got := dependencies[scenario.feature]
+
+		if len(got) == 0 || references[scenario.dependency] == "" || got[0] != references[scenario.dependency] {
+			t.Fatalf("local Feature order lost or crossed source roots: %s after %s: %v", scenario.feature, scenario.dependency, got)
+		}
+	}
+
+	if got := dependencies["profile-proof"]; len(got) != 3 || got[1] != "example.test/features/remote:1" || got[2] != "./not-selected" {
+		t.Fatalf("unmapped ordering references changed: %v", got)
+	}
+
+	unchanged, err := os.ReadFile(filepath.Join(profile, "proof", "devcontainer-feature.json"))
+
+	if err != nil || string(unchanged) != profileMetadata {
+		t.Fatalf("source metadata changed: %s %v", unchanged, err)
 	}
 
 	if localReference == "" || features["example.test/features/remote:1"] == nil {
