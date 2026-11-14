@@ -69,7 +69,7 @@ jq -e --arg repo "$repo" --arg socket "$DEV_PODMAN_SOCKET" \
   "$run/outer-identity.json" >/dev/null
 before=$(stat -c '%a %u:%g' "$DEV_PODMAN_SOCKET")
 base_image=$("${engine[@]}" inspect --format '{{.Image}}' "$outer")
-devcontainer exec "${provider[@]}" "${labels[@]}" env DEV_TEST_OUTPUT="$run" DEV_TEST_OWNER="$owner" DEV_TEST_BASE_IMAGE="$base_image" \
+devcontainer exec "${provider[@]}" "${labels[@]}" env TEST_RESOURCE_PREFIX="${TEST_RESOURCE_PREFIX:-devcorator-}" DEV_TEST_OUTPUT="$run" DEV_TEST_OWNER="$owner" DEV_TEST_BASE_IMAGE="$base_image" \
   go test -count=1 -v ./.devcontainer/tests | tee "$run/environment-tests.log"
 devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/tests/container-source-checks.sh
 
