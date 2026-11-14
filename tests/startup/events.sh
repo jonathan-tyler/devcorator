@@ -72,9 +72,12 @@ done
 
 pids=()
 [[ ! -s "$run/default.jsonl" ]]
-jq -se --arg id "$id" 'length == 1 and .[0].ID == $id and .[0].Status == "start"' "$run/provider.jsonl" >/dev/null
-# Podman history may enrich a start event with an exit-only field absent from the live stream.
-jq -S 'del(.ContainerExitCode)' "$run/history.jsonl" > "$run/history-start.json"
-jq -S 'del(.ContainerExitCode)' "$run/provider.jsonl" > "$run/provider-start.json"
+jq -se --arg id "$id" --arg owner "$owner" \
+  'length == 1 and .[0].ID == $id and .[0].Status == "start" and .[0].Type == "container" and .[0].Attributes["devcorator.startup-test"] == $owner and .[0].timeNano > 0' \
+  "$run/provider.jsonl" >/dev/null
+# Compare real event identity and the CLI-matching owner, not enriched image/exit metadata.
+start_event='{ID,Image,Name,Status,time,timeNano,Type,owner:.Attributes["devcorator.startup-test"]}'
+jq -S "$start_event" "$run/history.jsonl" > "$run/history-start.json"
+jq -S "$start_event" "$run/provider.jsonl" > "$run/provider-start.json"
 diff "$run/history-start.json" "$run/provider-start.json"
 printf 'Real start during subscription opening: default misses; provider returns matching real event.\n'
