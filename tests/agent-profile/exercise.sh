@@ -22,12 +22,19 @@ sentinel=
 finish() {
   local code=$?
   local id
+  local ids
 
   trap - EXIT
 
-  for id in $(podman ps -aq --no-trunc --filter "label=devcorator.agent-proof=$owner"); do
-    podman rm -f "$id" >/dev/null || code=1
-    printf 'Disposable native target removed: %s\n' "$id"
+  ids=$(podman ps -aq --no-trunc --filter "label=devcorator.agent-proof=$owner") || code=1
+
+  for id in $ids; do
+    if podman rm -f "$id" >/dev/null; then
+      printf 'Disposable native target removed: %s\n' "$id"
+    else
+      printf 'Failed to remove disposable native target: %s\n' "$id" >&2
+      code=1
+    fi
   done
 
   if [[ -n "$sentinel" ]]; then
@@ -45,15 +52,14 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-bash examples/profiles/agent/setup.sh "$AGENT_CONFIG_ROOT"
+[[ -f "$AGENT_CONFIG_ROOT/config.jsonc" && -f "$AGENT_CONFIG_ROOT/profiles/agent/devcontainer.json" ]]
 find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-before.sha256"
 git rev-parse HEAD > "$run/source-revision.txt"
 sha256sum "$PROFILE_BINARY" > "$run/binary.sha256"
 go version -m "$PROFILE_BINARY" > "$run/binary-build.txt"
-mkdir -p "$workspace/.devcontainer/features/dotfiles"
+mkdir -p "$workspace/.devcontainer"
 fixture=tests/agent-features/fixture/target-project/.devcontainer
-cp "$fixture/assert.sh" "$workspace/.devcontainer/"
-cp -R "$AGENT_CONFIG_ROOT/profiles/agent/features/dotfiles/home" "$workspace/.devcontainer/features/dotfiles/"
+CGO_ENABLED=0 go build -o "$workspace/.devcontainer/agent-capabilities" ./tests/agent-profile/capabilities
 podman build --memory=512m --jobs=1 --build-arg "USER_UID=$(id -u)" \
   --build-arg "USER_GID=$(id -g)" --build-arg "FIXTURE_OWNER=$owner" \
   -t "$owner-base" -f "$fixture/Containerfile" "$fixture" > "$run/base-build.log" 2>&1
@@ -73,10 +79,6 @@ printf 'Native target: initial=absent owner=%s workspace=%s profile=%s\n' \
   "$owner" "$workspace" "$AGENT_CONFIG_ROOT/profiles/agent"
 "$PROFILE_BINARY" up --workspace-folder "$workspace" --profile "$AGENT_CONFIG_ROOT/profiles/agent" \
   > "$run/up.json" 2> "$run/up.log"
-tools_line=$(grep -n -m1 'Agent tools installed:' "$run/up.log" | cut -d: -f1)
-dotfiles_line=$(grep -n -m1 'Agent dotfiles installed:' "$run/up.log" | cut -d: -f1)
-[[ "$tools_line" -lt "$dotfiles_line" ]]
-printf 'Native profile ordering: tools line=%s before dotfiles line=%s\n' "$tools_line" "$dotfiles_line"
 id=$(jq -er .containerId "$run/up.json")
 effective=$(jq -er .effectiveWorkspace "$run/up.json")
 config=$(jq -er .effectiveConfig "$run/up.json")
@@ -90,7 +92,7 @@ jq -e --arg workspace "$workspace" --arg profile "$AGENT_CONFIG_ROOT/profiles/ag
 ' "$run/identity.json" >/dev/null
 devcontainer exec --workspace-folder "$effective" --config "$config" --container-id "$id" \
   --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false \
-  bash .devcontainer/assert.sh | tee "$run/assert.log"
+  .devcontainer/agent-capabilities | tee "$run/assert.log"
 find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-after.sha256"
 cmp "$run/source-before.sha256" "$run/source-after.sha256"
 find "$workspace" -type f -exec sha256sum {} + | sort > "$run/project-after.sha256"
