@@ -53,7 +53,13 @@ func TestSeededLocalAgent(t *testing.T) {
 	l.Setenv("TMPDIR", l.Path("tmp"))
 	labtest.Must(t, os.MkdirAll(l.Path("tmp"), 0700))
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/target-project"), project)
+	l.Copy(filepath.Join(l.Repo, "tests/assembled-agent/event.sh"), filepath.Join(project, ".devcontainer/event.sh"))
 	l.Copy(filepath.Join(l.Repo, "tests/assembled-agent/seeded-functional.sh"), filepath.Join(project, "functional.sh"))
+	projectDefinition := "target-project/.devcontainer/devcontainer.json"
+	definition := labtest.Decode[map[string]any](t, l.Read(projectDefinition))
+
+	definition["runArgs"] = append(definition["runArgs"].([]any), "--tmpfs=/tmp:rw,mode=1777,size=64m")
+	l.JSON(projectDefinition, definition)
 	l.Run("image-build", "podman", "build", "--jobs=1", "--memory=512m", "--build-arg", "FIXTURE_OWNER="+l.Owner, "--tag", image, "tests/agent-features/fixture/target-project/.devcontainer")
 	t.Cleanup(func() { l.ProfileCleanup(profile, image) })
 	projectBefore := l.Snapshot(filepath.Join(project, ".devcontainer"))
