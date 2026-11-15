@@ -133,6 +133,8 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 
 		sort.Strings(keys)
 
+		localFeatures := map[string]string{}
+
 		for number, reference := range keys {
 			key := reference
 
@@ -143,6 +145,8 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 				if err := copyTree(path, filepath.Join(directory, key)); err != nil {
 					return core.Effective{}, fmt.Errorf("stage local Feature %q: %w", reference, err)
 				}
+
+				localFeatures[reference] = key
 			} else if strings.HasPrefix(reference, "/") || !strings.Contains(reference, "/") || strings.Contains(reference, "://") {
 				return core.Effective{}, fmt.Errorf("Feature %q must be a native relative local source or OCI reference", reference)
 			}
@@ -152,6 +156,13 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 			}
 
 			features[key] = source.features[reference]
+		}
+
+		// Ordering references share the selecting definition's root, not another source's root.
+		for _, key := range localFeatures {
+			if err := rewriteFeatureOrdering(filepath.Join(directory, key), localFeatures); err != nil {
+				return core.Effective{}, fmt.Errorf("stage local Feature ordering: %w", err)
+			}
 		}
 	}
 
@@ -216,6 +227,64 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	completed = true
 
 	return core.Effective{Workspace: effectiveDirectory, Config: path}, nil
+}
+
+func rewriteFeatureOrdering(directory string, references map[string]string) error {
+	path := filepath.Join(directory, "devcontainer-feature.json")
+	metadata, err := readObject(path)
+
+	if err != nil {
+		return err
+	}
+
+	raw, present := metadata["installsAfter"]
+
+	if !present {
+		return nil
+	}
+
+	var value any
+
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return fmt.Errorf("local Feature installsAfter: %w", err)
+	}
+
+	if value == nil {
+		return fmt.Errorf("local Feature installsAfter must be an array of strings")
+	}
+
+	dependencies, err := stringArray(value)
+
+	if err != nil {
+		return fmt.Errorf("local Feature installsAfter: %w", err)
+	}
+
+	changed := false
+
+	for index, dependency := range dependencies {
+		if staged, selected := references[dependency]; selected {
+			dependencies[index] = staged
+			changed = true
+		}
+	}
+
+	if !changed {
+		return nil
+	}
+
+	metadata["installsAfter"], err = json.Marshal(dependencies)
+
+	if err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(metadata, "", "  ")
+
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, data, 0600)
 }
 
 func stringArray(value any) ([]string, error) {
