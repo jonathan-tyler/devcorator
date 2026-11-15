@@ -2,6 +2,9 @@
 # Host-only: isolate the provider from the real engine and shell startup hooks.
 set -euo pipefail
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
+
+mkdir -p "$repo/tests/output"
+
 run=$(mktemp -d "$repo/tests/output/startup-arguments.XXXXXX")
 provider=$repo/.devcontainer/host-podman.sh
 fixture_path=$repo/tests/startup/fixtures:/usr/bin:/bin

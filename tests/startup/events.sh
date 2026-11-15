@@ -3,6 +3,9 @@
 set -euo pipefail
 repo=$(realpath "$(dirname "${BASH_SOURCE[0]}")/../..")
 image=${1:?Pass the independently built development image ID}
+
+mkdir -p "$repo/tests/output"
+
 run=$(mktemp -d "$repo/tests/output/startup-stream.XXXXXX")
 owner=${TEST_RESOURCE_PREFIX:-devcorator-}$(basename "$run")
 engine=$(command -v podman)
