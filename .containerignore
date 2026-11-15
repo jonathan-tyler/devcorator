@@ -11,4 +11,6 @@
 !components/**
 !cmd/
 !cmd/**
+!internal/
+!internal/**
 **/*_test.go

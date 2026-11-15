@@ -43,6 +43,7 @@ ENV CGO_ENABLED=0 GOMAXPROCS=2 GOFLAGS=-p=2
 WORKDIR /src
 COPY go.mod ./
 COPY components/ ./components/
+COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
 RUN go build -trimpath -ldflags=-s -o /out/devcorator ./cmd/devcorator

@@ -17,6 +17,12 @@ See [profile application](profile-application.md) for supported inputs and runti
   returns the selected container and effective-state identities. Core owns source
   and runtime ports; filesystem, installed Dev Container CLI and Podman access stay
 behind the component's construction boundary. No shared workflow model is needed.
+- `internal/jsonc` owns only comment, string/escape and trailing-comma mechanics.
+  It is a standard-library-only syntax module, not a component or shared kernel.
+  Callers own I/O, object decoding, validation and diagnostics. Settings rejects
+  commas without preceding values and redacts decoder diagnostics; profile loading
+  retains its existing comma interpretation and contextual decoder errors. Do not
+  use shared normalization to unify those distinct acceptance or diagnostic policies.
 
 Keep one module. Consumers use component root packages, never sibling internals.
 Core must not depend on infrastructure; components must not depend on commands.

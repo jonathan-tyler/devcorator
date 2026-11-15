@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/jonathan-tyler/devcorator/internal/jsonc"
 )
 
 // Settings remain CLI input, not profile policy or a writable credential store.
@@ -58,93 +60,16 @@ func validSecretName(name string) bool {
 	return regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`).MatchString(name)
 }
 
-// Remove JSONC comments and trailing commas without interpreting strings as syntax.
 // Unknown keys remain available for extensions at this same settings path.
 func settingsObject(data []byte) (map[string]json.RawMessage, error) {
-	inString, escaped := false, false
+	report, err := jsonc.Normalize(data)
 
-	for index := 0; index < len(data); index++ {
-		character := data[index]
-
-		if inString {
-			if escaped {
-				escaped = false
-			} else if character == '\\' {
-				escaped = true
-			} else if character == '"' {
-				inString = false
-			}
-
-			continue
-		}
-
-		if character == '"' {
-			inString = true
-			continue
-		}
-
-		if character != '/' || index+1 >= len(data) {
-			continue
-		}
-
-		switch data[index+1] {
-		case '/':
-			for index < len(data) && data[index] != '\n' {
-				data[index] = ' '
-				index++
-			}
-		case '*':
-			data[index], data[index+1] = ' ', ' '
-			index += 2
-
-			for index+1 < len(data) && !(data[index] == '*' && data[index+1] == '/') {
-				data[index] = ' '
-				index++
-			}
-
-			if index+1 >= len(data) {
-				return nil, fmt.Errorf("unclosed JSONC comment")
-			}
-
-			data[index], data[index+1] = ' ', ' '
-			index++
-		}
+	if err != nil {
+		return nil, err
 	}
 
-	inString, escaped = false, false
-
-	for index, character := range data {
-		if inString {
-			if escaped {
-				escaped = false
-			} else if character == '\\' {
-				escaped = true
-			} else if character == '"' {
-				inString = false
-			}
-		} else if character == '"' {
-			inString = true
-		} else if character == ',' {
-			previous := index - 1
-
-			for previous >= 0 && (data[previous] == ' ' || data[previous] == '\n' || data[previous] == '\r' || data[previous] == '\t') {
-				previous--
-			}
-
-			if previous < 0 || data[previous] == '{' || data[previous] == '[' || data[previous] == ',' || data[previous] == ':' {
-				return nil, fmt.Errorf("expected a value before comma")
-			}
-
-			next := index + 1
-
-			for next < len(data) && (data[next] == ' ' || data[next] == '\n' || data[next] == '\r' || data[next] == '\t') {
-				next++
-			}
-
-			if next < len(data) && (data[next] == '}' || data[next] == ']') {
-				data[index] = ' '
-			}
-		}
+	if report.MissingValueBeforeComma {
+		return nil, fmt.Errorf("expected a value before comma")
 	}
 
 	var object map[string]json.RawMessage
