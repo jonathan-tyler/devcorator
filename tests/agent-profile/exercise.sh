@@ -60,6 +60,7 @@ go version -m "$PROFILE_BINARY" > "$run/binary-build.txt"
 mkdir -p "$workspace/.devcontainer"
 fixture=tests/agent-features/fixture/target-project/.devcontainer
 CGO_ENABLED=0 go build -o "$workspace/.devcontainer/agent-capabilities" ./tests/agent-profile/capabilities
+CGO_ENABLED=0 go test -c -tags=target -o "$workspace/.devcontainer/capability-failures" ./tests/agent-profile/capabilities
 podman build --memory=512m --jobs=1 --build-arg "USER_UID=$(id -u)" \
   --build-arg "USER_GID=$(id -g)" --build-arg "FIXTURE_OWNER=$owner" \
   -t "$owner-base" -f "$fixture/Containerfile" "$fixture" > "$run/base-build.log" 2>&1
@@ -93,6 +94,9 @@ jq -e --arg workspace "$workspace" --arg profile "$AGENT_CONFIG_ROOT/profiles/ag
 devcontainer exec --workspace-folder "$effective" --config "$config" --container-id "$id" \
   --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false \
   .devcontainer/agent-capabilities | tee "$run/assert.log"
+devcontainer exec --workspace-folder "$effective" --config "$config" --container-id "$id" \
+  --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false \
+  .devcontainer/capability-failures -test.v | tee "$run/failures.log"
 find "$AGENT_CONFIG_ROOT" -type f -exec sha256sum {} + | sort > "$run/source-after.sha256"
 cmp "$run/source-before.sha256" "$run/source-after.sha256"
 find "$workspace" -type f -exec sha256sum {} + | sort > "$run/project-after.sha256"

@@ -183,6 +183,14 @@ unknown/skipped check requests fail nonzero with the check name. `all` requires
 every capability; a selected check proves only that capability. The configuration
 oracle is the synthetic example's exact home-file bytes, modes and UID/GID.
 These checks do not log in to a provider or prove usefulness with private settings.
+The profile exercise also runs a separately compiled target test executable. To
+repeat its negative cases without provisioning another target, compile it in the
+development environment with `CGO_ENABLED=0 go test -c -tags=target -o
+tests/output/capability-failures ./tests/agent-profile/capabilities`, copy it into
+the disposable target and run `./capability-failures -test.v`. It proves missing
+tools, execution/version failures and rejected rendered bytes/modes, restoring
+target home-file bytes and modes afterward. Do not run this target-only suite in
+the development lab or against personal home files.
 
 **Read-only data is not read-only engine authority.** Both named environments have
 the same approved rootless engine socket and host-user-equivalent API authority
