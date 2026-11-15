@@ -32,4 +32,8 @@ done
 
 invoke inspect 'subject with spaces' --format '{{.State.Status}}'
 [[ ${#actual[@]} == 4 && ${actual[0]} == inspect && ${actual[1]} == 'subject with spaces' && ${actual[3]} == '{{.State.Status}}' ]]
+ln -s "$provider" "$run/provider-link"
+provider=$run/provider-link
+invoke events --format json --filter event=start
+[[ ${#actual[@]} == 7 && ${actual[0]} == events && ${actual[1]} == --since && ${actual[6]} == event=start ]]
 printf 'Provider arguments: invocation bound, explicit bounds, filters and non-event calls pass.\n'
