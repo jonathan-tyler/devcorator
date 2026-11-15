@@ -23,6 +23,7 @@ finish() {
   local code=$?
   local id
   local ids
+  local sentinel_state
 
   trap - EXIT
 
@@ -38,8 +39,15 @@ finish() {
   done
 
   if [[ -n "$sentinel" ]]; then
-    [[ $(podman inspect --format '{{.State.Status}}' "$sentinel") == created ]] || code=1
-    printf 'Unchanged owned sentinel: %s; removing only this disposable sentinel\n' "$sentinel"
+    sentinel_state=$(podman inspect --format '{{.State.Status}}' "$sentinel") || code=1
+
+    if [[ "$sentinel_state" != created ]]; then
+      printf 'Owned sentinel changed unexpectedly: %s state=%s\n' "$sentinel" "$sentinel_state" >&2
+      code=1
+    else
+      printf 'Unchanged owned sentinel: %s; removing only this disposable sentinel\n' "$sentinel"
+    fi
+
     podman rm "$sentinel" >/dev/null || code=1
   fi
 
