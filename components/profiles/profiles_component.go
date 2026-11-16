@@ -10,6 +10,11 @@ import (
 type ProfilesApplyRequest = core.ApplyRequest
 type ProfilesEnvironment = core.Environment
 
+// SupportedDevContainerCLI returns the exact version admitted by profile application.
+func SupportedDevContainerCLI() string {
+	return core.SupportedDevContainerCLI()
+}
+
 type ProfilesComponent interface {
 	Apply(context.Context, ProfilesApplyRequest) (ProfilesEnvironment, error)
 }

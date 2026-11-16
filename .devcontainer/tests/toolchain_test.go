@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonathan-tyler/devcorator/components/profiles"
 )
 
 func command(t *testing.T, name string, args ...string) string {
@@ -72,6 +74,12 @@ func TestToolchainCompilesAndRuns(t *testing.T) {
 
 	if got := command(t, fixture); got != "go-toolchain-ok" {
 		t.Fatalf("compiled fixture returned %q", got)
+	}
+}
+
+func TestInstalledCLIMatchesAdmission(t *testing.T) {
+	if installed := command(t, "devcontainer", "--version"); installed != profiles.SupportedDevContainerCLI() {
+		t.Fatalf("installed CLI %q differs from admitted %q", installed, profiles.SupportedDevContainerCLI())
 	}
 }
 

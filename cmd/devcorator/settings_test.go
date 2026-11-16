@@ -85,7 +85,7 @@ func TestAuthSettingsSelection(t *testing.T) {
 			}
 
 			write(filepath.Join(profile, "devcontainer.json"), `{"features":{}}`, 0600)
-			write(filepath.Join(bin, "devcontainer"), "#!/bin/sh\nprintf 'unexpected launch' >&2\nexit 99\n", 0700)
+			write(filepath.Join(bin, "devcontainer"), "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '0.90.0\\n'; exit 0; fi\nprintf 'unexpected launch' >&2\nexit 99\n", 0700)
 			write(filepath.Join(bin, "podman"), `#!/bin/sh
 case "$1" in
   info) printf 'true amd64\n' ;;

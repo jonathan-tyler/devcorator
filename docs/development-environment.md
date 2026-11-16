@@ -48,12 +48,25 @@ through unchanged; no readiness event is synthesized.
 
 The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
-and tool pins live in that source, not in this guide. RPM repositories are rolling,
+and tool pins live in that source, except the Dev Container CLI baseline: installation and
+the source-independent native executable consume
+`components/profiles/internal/core/devcontainer-version.txt`. RPM repositories are rolling,
 so rebuilds are not promised bit-identical. The root `.containerignore` allows
 only the build definition, installed probes and application source/module inputs;
 tests, examples, output, Git state and credentials are not image inputs. The separate
 `build` and `runtime` targets are described in [application architecture](architecture.md).
 Keep secrets outside the build context.
+
+After required readiness checks, the development-start hook makes one optional
+three-second-bounded lookup against the official npm registry's
+`@devcontainers/cli` latest metadata. A strictly newer stable version produces an
+availability notice showing the pin and available version, never an installation
+or supported-version change. Offline, timeout, rate-limit, redirect, oversized or
+malformed responses are silent and do not defeat readiness. A locked per-user
+cache marker binds attempts to PID 1's kernel start time and host boot identity:
+replaying hooks or entering the same running lab does not repeat the lookup; an
+actual restart permits one new attempt. Unwritable cache state skips the notice.
+Product commands never perform this lookup.
 
 ## Socket and workspace constraints
 

@@ -25,11 +25,19 @@ RUN dnf install -y --setopt=install_weak_deps=False \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
       --home-dir /home/nonroot --shell /bin/bash nonroot
 
-RUN npm install --global --ignore-scripts --no-audit --no-fund @devcontainers/cli@0.90.0 && \
+COPY components/profiles/internal/core/devcontainer-version.txt /tmp/devcontainer-version.txt
+RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/cli@$(tr -d '\n' < /tmp/devcontainer-version.txt)" && \
     npm cache clean --force && \
     GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 && \
     go clean -modcache -cache && \
     chown -R nonroot:nonroot /home/nonroot
+
+COPY go.mod /tmp/cli-notice/go.mod
+COPY components/ /tmp/cli-notice/components/
+COPY .devcontainer/cli-notice/ /tmp/cli-notice/.devcontainer/cli-notice/
+RUN cd /tmp/cli-notice && \
+    GOCACHE=/tmp/cli-notice-build-cache GOPATH=/tmp/cli-notice-gopath \
+    go build -trimpath -o /usr/local/bin/dev-cli-notice ./.devcontainer/cli-notice
 
 COPY .devcontainer/dev-podman.sh /usr/local/bin/dev-podman
 COPY .devcontainer/podman-event-args.sh /usr/local/bin/podman-event-args.sh

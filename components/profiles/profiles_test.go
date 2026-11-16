@@ -33,8 +33,8 @@ func TestProfileValidationPrecedesFacilities(t *testing.T) {
 		{"null features", `{"features":null}`, "features must be an object"},
 		{"wrong options", `{"features":{"./proof":42}}`, "native boolean, string or object"},
 		{"image override", `{"features":{},"image":"unexpected"}`, "unsupported profile field"},
-		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "install devcontainer"},
-		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "install devcontainer"},
+		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "required @devcontainers/cli 0.90.0"},
+		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "required @devcontainers/cli 0.90.0"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile := t.TempDir(), t.TempDir()

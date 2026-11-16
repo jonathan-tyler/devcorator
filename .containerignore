@@ -5,6 +5,8 @@
 !.devcontainer/dev-podman.sh
 !.devcontainer/podman-event-args.sh
 !.devcontainer/check-ready.sh
+!.devcontainer/cli-notice/
+!.devcontainer/cli-notice/**
 !go.mod
 !LICENSE.md
 !THIRD_PARTY_NOTICES.md

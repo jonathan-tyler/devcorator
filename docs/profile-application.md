@@ -7,6 +7,14 @@ CLI and rootless Podman:
 devcorator up --workspace-folder /absolute/project --profile /absolute/profile
 ```
 
+Profile application admits only the exact Dev Container CLI version embedded in
+the executable from `components/profiles/internal/core/devcontainer-version.txt`.
+Missing, unreadable, malformed and unequal installed versions fail before engine
+work or effective-state creation. Diagnostics name the required and observed
+versions and how to install/select the required executable on `PATH`. Help remains
+facility-independent. There is no product registry command in this implementation.
+See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
+
 The profile directory contains one JSONC `devcontainer.json` with required native
 `features` and optional `name`. Other top-level properties are rejected. Feature
 options remain native booleans, strings or option objects. Local references start
