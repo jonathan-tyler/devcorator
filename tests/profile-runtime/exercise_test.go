@@ -66,6 +66,7 @@ func TestLocalProfileRuntime(t *testing.T) {
 	labtest.Must(t, err)
 	l.Contains(string(events), fmt.Sprintf("initialize|development-lab-cli|%d|/home/nonroot|%s", os.Getuid(), project))
 	l.Equal(strings.TrimSpace(l.Run("local-payload", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/profile-proof.txt")), "selected-option:synthetic profile resource")
+	l.Equal(strings.TrimSpace(l.Run("local-install-order", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/profile-install-order.txt")), "proof\nafter-proof")
 	l.Contains(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "hello"), "profile-oci-proof, nonroot!")
 	l.Run("stop", "podman", "stop", fresh.ContainerID)
 	restart := l.Up(binary, "restart", project, profile)

@@ -76,7 +76,7 @@ from a disposable source copy inside the lab:
 
 ```bash
 mkdir "$run/source"
-cp -R go.mod components cmd "$run/source/"
+cp -R go.mod components cmd registry "$run/source/"
 printf '%s\n' "$CLI_CANDIDATE" \
   > "$run/source/components/profiles/internal/core/devcontainer-version.txt"
 (cd "$run/source" && CGO_ENABLED=0 go build -trimpath -o "$run/devcorator" ./cmd/devcorator)

@@ -1,0 +1,6 @@
+{
+  "id": "after-proof",
+  "version": "1.0.0",
+  "name": "Synthetic ordered Feature",
+  "installsAfter": ["./proof"]
+}

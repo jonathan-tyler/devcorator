@@ -1,11 +1,61 @@
 package main_test
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestRegistryIgnoresProfileSettingsAndCLIAdmission(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "devcorator")
+
+	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, output)
+	}
+
+	for _, version := range []string{"missing", "malformed", "0.91.0"} {
+		t.Run(version, func(t *testing.T) {
+			home, bin := t.TempDir(), t.TempDir()
+			settings := filepath.Join(home, "devcorator")
+
+			if err := os.Mkdir(settings, 0700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(settings, "config.jsonc"), []byte(`{"authSecret":42}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			if version != "missing" {
+				if err := os.WriteFile(filepath.Join(bin, "devcontainer"), []byte("#!/bin/sh\nprintf '"+version+"\\n'\n"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for _, args := range [][]string{{"--help"}, {"up", "--help"}, {"registry", "--help"}, {"registry", "status"}} {
+				command := exec.Command(binary, args...)
+				command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home}
+				output, err := command.CombinedOutput()
+
+				if args[len(args)-1] == "status" {
+					exit, ok := err.(*exec.ExitError)
+
+					if !ok || exit.ExitCode() != 1 || !strings.Contains(string(output), "podman") {
+						t.Fatalf("registry did not reach independent engine boundary: %v %s", err, output)
+					}
+				} else if err != nil || !strings.Contains(string(output), "Usage") {
+					t.Fatalf("help: %v %s", err, output)
+				}
+
+				if strings.Contains(string(output), "authSecret") || strings.Contains(string(output), "CLI admission") {
+					t.Fatalf("profile policy leaked into %v: %s", args, output)
+				}
+			}
+		})
+	}
+}
 
 func TestHelpProcess(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "devcorator")

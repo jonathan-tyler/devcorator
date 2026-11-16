@@ -12,7 +12,7 @@ the executable from `components/profiles/internal/core/devcontainer-version.txt`
 Missing, unreadable, malformed and unequal installed versions fail before engine
 work or effective-state creation. Diagnostics name the required and observed
 versions and how to install/select the required executable on `PATH`. Help remains
-facility-independent. There is no product registry command in this implementation.
+facility-independent. [Registry management](local-registry.md) does not use CLI admission.
 See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
 
 The profile directory contains one JSONC `devcontainer.json` with required native

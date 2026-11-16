@@ -4,5 +4,6 @@
   "features": {
     "ghcr.io/devcontainers/feature-starter/hello:1.0.2": {"greeting": "profile-oci-proof"},
     "./proof": {"message": "selected-option"},
+    "./after-proof": {},
   },
 }
