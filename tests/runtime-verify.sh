@@ -67,7 +67,8 @@ for option in bare -h --help unsupported registry-help registry-status; do
     grep -F 'Usage:' "$run/$option.log"
 
     if [[ "$option" != registry-help ]]; then
-      grep -F 'registry management' "$run/$option.log"
+      grep -F 'Registry management' "$run/$option.log"
+      grep -F 'help information only' "$run/$option.log"
     fi
   elif [[ "$option" == registry-status ]]; then
     grep -F 'podman' "$run/$option.log"
