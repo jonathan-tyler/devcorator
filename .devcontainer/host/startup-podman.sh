@@ -2,12 +2,9 @@
 # Host bootstrap provider; all readiness and lifecycle work still belongs to the CLI.
 set -euo pipefail
 
-if [[ ${1:-} == events ]]; then
-  shift
+provider_file=$(realpath "${BASH_SOURCE[0]}")
+provider_directory=$(dirname "$provider_file")
 
-  # Subscription startup can miss a fast container start. Replay real events since CLI launch;
-  # the CLI still matches the new subject's unique owner labels before accepting its event.
-  exec podman events --since "${DEV_PODMAN_EVENTS_SINCE:?Set the timestamp before launching the Dev Container CLI}" "$@"
-fi
-
-exec podman "$@"
+# shellcheck source=.devcontainer/podman-event-args.sh
+source "$provider_directory/../podman-event-args.sh"
+exec podman "${podman_args[@]}"

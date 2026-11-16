@@ -51,6 +51,14 @@ func violations(graph map[string][]string) []string {
 	components := map[string]map[string]bool{}
 
 	for source := range graph {
+		if strings.HasPrefix(source, module) &&
+			!strings.HasPrefix(source, module+"components/") &&
+			!strings.HasPrefix(source, module+"cmd/") &&
+			source != module+"architecture" && source != module+"registry" &&
+			!strings.HasPrefix(source, module+"tests/") {
+			result = append(result, "unsupported global package: "+source)
+		}
+
 		if !strings.HasPrefix(source, module+"components/") {
 			continue
 		}
@@ -76,8 +84,10 @@ func violations(graph map[string][]string) []string {
 
 			isDriver := strings.HasPrefix(target, module+"cmd/")
 			coreToInfrastructure := strings.Contains(source, "/internal/core") && strings.Contains(target, "/internal/infrastructure")
+			registryProfile := (owner == "registry" && dependencyOwner == "profiles") || (owner == "profiles" && dependencyOwner == "registry")
+			sharedKernel := dependencyOwner == "shared" || dependencyOwner == "kernel"
 
-			if isDriver || coreToInfrastructure {
+			if isDriver || coreToInfrastructure || registryProfile || sharedKernel {
 				result = append(result, source+" must not depend on "+target)
 			}
 
@@ -153,6 +163,16 @@ func TestDependencyPolicy(t *testing.T) {
 			component:                      {module + "components/settings"},
 			module + "components/settings": {core},
 		}, false},
+		{"registry composition", map[string][]string{
+			driver:                         {module + "components/registry"},
+			module + "components/registry": {module + "components/registry/internal/core", module + "components/registry/internal/infrastructure"},
+			module + "components/registry/internal/infrastructure": {module + "components/registry/internal/core", module + "registry"},
+		}, true},
+		{"registry core cannot use adapter", map[string][]string{module + "components/registry/internal/core": {module + "components/registry/internal/infrastructure"}}, false},
+		{"registry cannot use profiles", map[string][]string{module + "components/registry": {component}}, false},
+		{"profiles cannot use registry", map[string][]string{component: {module + "components/registry"}}, false},
+		{"no shared kernel", map[string][]string{component: {module + "components/shared"}}, false},
+		{"no global workflow helper", map[string][]string{component: {module + "workflow"}, module + "workflow": {}}, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			found := violations(scenario.graph)

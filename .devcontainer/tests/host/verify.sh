@@ -7,7 +7,12 @@ cd "$repo"
 # shellcheck source=.devcontainer/host/setup.sh
 source .devcontainer/host/setup.sh
 shellcheck .devcontainer/*.sh .devcontainer/host/*.sh .devcontainer/tests/*.sh .devcontainer/tests/host/*.sh .devcontainer/tests/fixtures/sibling/*.sh
-bash -n .devcontainer/host/setup.sh .devcontainer/check-ready.sh .devcontainer/dev-podman.sh
+bash tests/startup/arguments.sh
+
+for script in .devcontainer/*.sh .devcontainer/host/*.sh tests/startup/*.sh tests/startup/fixtures/podman; do
+  bash -n "$script"
+done
+
 jq -e . .devcontainer/devcontainer.json >/dev/null
 jq -e . .devcontainer/tests/fixtures/sibling/devcontainer.json >/dev/null
 git diff --check
@@ -78,6 +83,7 @@ jq -e --arg repo "$repo" --arg socket "$DEV_PODMAN_SOCKET" \
 
 before=$(stat -c '%a %u:%g' "$DEV_PODMAN_SOCKET")
 base_image=$("${engine[@]}" inspect --format '{{.Image}}' "$lab")
+bash tests/startup/events.sh "$base_image"
 
 devcontainer exec "${provider[@]}" "${labels[@]}" env DEV_TEST_OUTPUT="$run" DEV_TEST_OWNER="$owner" DEV_TEST_BASE_IMAGE="$base_image" \
   go test -count=1 -v ./.devcontainer/tests | tee "$run/environment-tests.log"

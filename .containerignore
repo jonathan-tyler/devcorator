@@ -3,6 +3,7 @@
 !.devcontainer
 .devcontainer/*
 !.devcontainer/dev-podman.sh
+!.devcontainer/podman-event-args.sh
 !.devcontainer/check-ready.sh
 !go.mod
 !LICENSE.md
@@ -11,4 +12,6 @@
 !components/**
 !cmd/
 !cmd/**
+!registry/
+!registry/**
 **/*_test.go

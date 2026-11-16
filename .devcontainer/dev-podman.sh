@@ -15,4 +15,9 @@ if [[ ! -S "$socket_path" || ! -r "$socket_path" || ! -w "$socket_path" ]]; then
   exit 1
 fi
 
-exec podman-remote --url "$socket_url" "$@"
+provider_file=$(realpath "${BASH_SOURCE[0]}")
+provider_directory=$(dirname "$provider_file")
+
+# shellcheck source=.devcontainer/podman-event-args.sh
+source "$provider_directory/podman-event-args.sh"
+exec podman-remote --url "$socket_url" "${podman_args[@]}"

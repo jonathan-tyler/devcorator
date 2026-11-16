@@ -39,6 +39,13 @@ the launch timestamp so a fast start is not missed. Exact-ID entry avoids select
 an unrelated lab when several containers share workspace labels. Rebuild/recreate
 after changing host identity; never remove an existing container without ownership.
 
+The host provider delegates to Podman. For an event subscription without an explicit
+`--since` or `--until`, both it and the installed socket client add a `--since` bound
+from `DEV_PODMAN_EVENTS_SINCE` when supplied, or from invocation time otherwise.
+This retains real events emitted while Podman opens the stream, so
+the CLI does not miss a fast container start. Filters and explicit query bounds pass
+through unchanged; no readiness event is synthesized.
+
 The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
 and tool pins live in that source, not in this guide. RPM repositories are rolling,

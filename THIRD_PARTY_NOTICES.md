@@ -51,6 +51,17 @@ applicable when those artifacts are built or used.
   package license/notice files remain in the image.
 - `tests/agent-features/fixture/target-project/.devcontainer/Containerfile` references the same Hummingbird
   core-runtime builder family described above.
+- `registry/Containerfile` references CNCF Distribution 3.1.2 via
+  Red Hat/Project Hummingbird's Linux/amd64 image, pinned by its operative child
+  manifest digest in that file. Distribution is upstream
+  [Apache-2.0 licensed](https://github.com/distribution/distribution/blob/v3.1.2/LICENSE);
+  the image's package licenses, notices and Red Hat image terms also apply.
+  The Containerfile, `config.yml`, data-directory marker and context allowlist are
+  original project build resources, embedded unchanged by `resources.go` into the
+  native executable. No server binary or upstream source is vendored or bundled
+  into the help runtime. Building the standalone image derives from the pinned
+  upstream image and retains its filesystem notices; the project's MIT license
+  does not relicense Distribution or the image's other contents.
 
 When adding third-party source or assets, inventory each affected repository
 path, upstream origin, license, required attribution and material modifications

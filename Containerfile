@@ -16,8 +16,9 @@ USER 0
 ARG USER_UID=1000
 ARG USER_GID=1000
 
+# Let npm's exact Node dependency select a compatible pair from the rolling repository.
 RUN dnf install -y --setopt=install_weak_deps=False \
-      nodejs24 nodejs24-npm podman-remote jq findutils tar gzip \
+      nodejs24-npm podman-remote jq findutils tar gzip \
       curl openssl diffutils ShellCheck util-linux-core && \
     dnf clean all && \
     groupadd --gid "${USER_GID}" nonroot && \
@@ -31,6 +32,7 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund @devcontainers/cl
     chown -R nonroot:nonroot /home/nonroot
 
 COPY .devcontainer/dev-podman.sh /usr/local/bin/dev-podman
+COPY .devcontainer/podman-event-args.sh /usr/local/bin/podman-event-args.sh
 COPY .devcontainer/check-ready.sh /usr/local/bin/dev-environment-check
 RUN chmod 0755 /usr/local/bin/dev-podman /usr/local/bin/dev-environment-check && \
     ln -s /usr/local/bin/dev-podman /usr/local/bin/podman
@@ -43,6 +45,7 @@ ENV CGO_ENABLED=0 GOMAXPROCS=2 GOFLAGS=-p=2
 WORKDIR /src
 COPY go.mod ./
 COPY components/ ./components/
+COPY registry/ ./registry/
 COPY cmd/ ./cmd/
 COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
 RUN go build -trimpath -ldflags=-s -o /out/devcorator ./cmd/devcorator
