@@ -1,0 +1,408 @@
+package main_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jonathan-tyler/devcorator/components/profiles"
+)
+
+type processObservation struct {
+	Args     []string
+	Cwd      string
+	Config   map[string]any
+	Metadata map[string]map[string]any
+	Engine   string
+}
+
+func TestMain(m *testing.M) {
+	if os.Getenv("DEVCORATOR_PROCESS_ENDPOINT") == "1" {
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Println(profiles.SupportedDevContainerCLI())
+			os.Exit(0)
+		}
+
+		cwd, _ := os.Getwd()
+		observation := processObservation{Args: os.Args[1:], Cwd: cwd, Metadata: map[string]map[string]any{}, Engine: os.Getenv("DEVCORATOR_DOCKER_PATH")}
+
+		for index, argument := range os.Args[1:] {
+			if argument == "--config" && index+2 < len(os.Args) {
+				path := os.Args[index+2]
+				data, _ := os.ReadFile(path)
+				_ = json.Unmarshal(data, &observation.Config)
+
+				if features, ok := observation.Config["features"].(map[string]any); ok {
+					for reference := range features {
+						if strings.HasPrefix(reference, "./") {
+							metadata, _ := os.ReadFile(filepath.Join(filepath.Dir(path), reference, "devcontainer-feature.json"))
+							var object map[string]any
+							_ = json.Unmarshal(metadata, &object)
+							observation.Metadata[reference] = object
+						}
+					}
+				}
+			}
+		}
+
+		data, _ := json.Marshal(observation)
+		_ = os.WriteFile(os.Getenv("OBSERVATION"), data, 0600)
+
+		if os.Getenv("ENDPOINT_SIGNAL") == "1" {
+			signals := make(chan os.Signal, 1)
+			signal.Notify(signals, syscall.SIGTERM)
+			_ = os.WriteFile(os.Getenv("READY"), []byte("ready"), 0600)
+			<-signals
+			signal.Reset(syscall.SIGTERM)
+			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+			select {}
+		}
+
+		fmt.Fprint(os.Stdout, "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n")
+		fmt.Fprint(os.Stderr, "native diagnostics\n")
+		code, _ := strconv.Atoi(os.Getenv("ENDPOINT_EXIT"))
+		os.Exit(code)
+	}
+
+	os.Exit(m.Run())
+}
+
+func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, operation := range []string{"up", "build", "read-configuration"} {
+		t.Run(operation, func(t *testing.T) {
+			profile := t.TempDir()
+			command, path := controlledCommand(t, binary, operation, "--profile", profile, "--additional-features", `{"example.test/features/extra:1":{}}`)
+			bin := strings.TrimPrefix(command.Env[0], "PATH=")
+			podman, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(bin, "podman"), podman, 0700); err != nil {
+				t.Fatal(err)
+			}
+
+			if operation == "up" {
+				engine := filepath.Join(command.Dir, "caller tools", "engine")
+
+				if err := os.MkdirAll(filepath.Dir(engine), 0700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(engine, podman, 0700); err != nil {
+					t.Fatal(err)
+				}
+
+				command.Args = append(command.Args, "--docker-path", "./caller tools/engine", "--docker-compose-path", "./absent compose provider")
+			}
+
+			project := `{"build":{"dockerfile":"Containerfile","context":"."},"initializeCommand":["printf","hello"],"features":{}}`
+			config := filepath.Join(command.Dir, ".devcontainer.json")
+			fragment := `{"features":{"./ordered":{},"./support":{}}}`
+			sources := map[string]string{
+				config: project,
+				filepath.Join(command.Dir, ".devcontainer-lock.json"):          `{"features":{}}`,
+				filepath.Join(profile, "devcontainer.json"):                    fragment,
+				filepath.Join(profile, "ordered", "devcontainer-feature.json"): `{"id":"ordered","installsAfter":["./support"]}`,
+				filepath.Join(profile, "support", "devcontainer-feature.json"): `{"id":"support"}`,
+			}
+
+			for source, data := range sources {
+				if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.WriteFile(source, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			temporary := t.TempDir()
+			command.Env = append(command.Env, "TMPDIR="+temporary)
+			output, err := command.CombinedOutput()
+
+			if err != nil {
+				t.Fatalf("profile %s: %v %s", operation, err, output)
+			}
+
+			observed := observe(t, path)
+
+			if operation == "up" && observed.Engine != "./caller tools/engine" {
+				t.Fatalf("explicit caller-relative engine was not selected: %q", observed.Engine)
+			}
+			build := observed.Config["build"].(map[string]any)
+
+			if build["dockerfile"] != filepath.Join(command.Dir, "Containerfile") || build["context"] != command.Dir {
+				t.Fatalf("build inputs were moved: %v", build)
+			}
+
+			var ordered, support string
+
+			for reference, metadata := range observed.Metadata {
+				if metadata["id"] == "ordered" {
+					ordered = reference
+				} else if metadata["id"] == "support" {
+					support = reference
+				}
+			}
+
+			if ordered == "" || support == "" || !reflect.DeepEqual(observed.Metadata[ordered]["installsAfter"], []any{support}) {
+				t.Fatalf("local Feature roots/order lost: %v", observed.Metadata)
+			}
+
+			for source, original := range sources {
+				if data, err := os.ReadFile(source); err != nil || string(data) != original {
+					t.Fatalf("source changed: %s", source)
+				}
+			}
+
+			if operation != "up" {
+				entries, err := os.ReadDir(temporary)
+
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("temporary command state not released: %v %v", entries, err)
+				}
+			}
+		})
+	}
+}
+
+func forwardingBinary(t *testing.T) string {
+	t.Helper()
+	binary := filepath.Join(t.TempDir(), "devcorator")
+
+	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, output)
+	}
+
+	return binary
+}
+
+func controlledCommand(t *testing.T, binary string, args ...string) (*exec.Cmd, string) {
+	t.Helper()
+	bin, home, workspace := t.TempDir(), t.TempDir(), t.TempDir()
+	endpoint, err := os.Executable()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(endpoint, filepath.Join(bin, "devcontainer")); err != nil {
+		t.Fatal(err)
+	}
+
+	observation := filepath.Join(t.TempDir(), "observation.json")
+	command := exec.Command(binary, args...)
+	command.Dir = workspace
+	command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "DEVCORATOR_PROCESS_ENDPOINT=1", "OBSERVATION=" + observation}
+	return command, observation
+}
+
+func observe(t *testing.T, path string) processObservation {
+	t.Helper()
+	data, err := os.ReadFile(path)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var result processObservation
+
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+
+	return result
+}
+
+func TestCompleteForwardingSurface(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, family := range []string{"up", "build", "exec", "read-configuration", "set-up", "run-user-commands", "outdated", "upgrade", "features", "templates", "future-native-command"} {
+		t.Run(family, func(t *testing.T) {
+			args := []string{family, "--native-option=space and 'quotes'", "--", "child", "--profile", "opaque", "--auth-secret", "--help", ""}
+			command, path := controlledCommand(t, binary, args...)
+			command.Env = append(command.Env, "ENDPOINT_EXIT=37")
+			var stdout, stderr bytes.Buffer
+			command.Stdout, command.Stderr = &stdout, &stderr
+			err := command.Run()
+			exit, ok := err.(*exec.ExitError)
+
+			if !ok || exit.ExitCode() != 37 || stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" || stderr.String() != "native diagnostics\n" {
+				t.Fatalf("native streams/status changed: %v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+			}
+
+			observed := observe(t, path)
+			expected := args
+
+			if family != "features" && family != "templates" && family != "outdated" && family != "future-native-command" {
+				defaults := []string{family, "--docker-path", "podman"}
+
+				if family != "set-up" {
+					defaults = append(defaults, "--docker-compose-path", "podman-compose")
+				}
+
+				expected = append(defaults, args[1:]...)
+			}
+
+			if !reflect.DeepEqual(observed.Args, expected) || observed.Cwd != command.Dir {
+				t.Fatalf("argv/cwd changed: %+v want %q at %s", observed, expected, command.Dir)
+			}
+		})
+	}
+}
+
+func TestExecChildArgumentsAreOpaque(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, options := range [][]string{
+		{"--remote-env", "VALUE=with spaces", "--container-id=selected"},
+		{"--mount-workspace-git-root", "false"},
+		{"--no-mount-workspace-git-root"},
+		{"--"},
+	} {
+		args := append([]string{"exec"}, options...)
+		args = append(args, "printf", "--profile", "--docker-path", "--help", "--auth-secret", "value")
+		command, path := controlledCommand(t, binary, args...)
+
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("exec: %v %s", err, output)
+		}
+
+		expected := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, args[1:]...)
+
+		if observed := observe(t, path); !reflect.DeepEqual(observed.Args, expected) {
+			t.Fatalf("consumed child arguments: %q", observed.Args)
+		}
+	}
+}
+
+func TestForwardedSignals(t *testing.T) {
+	binary := forwardingBinary(t)
+	command, _ := controlledCommand(t, binary, "features", "info", "example.test/features/proof:1")
+	ready := filepath.Join(t.TempDir(), "ready")
+	command.Env = append(command.Env, "ENDPOINT_SIGNAL=1", "READY="+ready)
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = command.Process.Kill() })
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("endpoint did not become ready")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- command.Wait() }()
+
+	select {
+	case err := <-done:
+		exit, ok := err.(*exec.ExitError)
+
+		if !ok || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+			t.Fatalf("signal status not preserved: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("wrapper did not propagate signal")
+	}
+}
+
+func TestFeatureNormalizationAndProjectPrecedence(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, operation := range []string{"build", "read-configuration"} {
+		for _, conflicting := range []bool{false, true} {
+			t.Run(fmt.Sprint(operation, conflicting), func(t *testing.T) {
+				profile := t.TempDir()
+				fragment := `{"name":"selected","features":{"example.test/features/shared:1":{"mode":"additional"}}}`
+
+				if err := os.WriteFile(filepath.Join(profile, "devcontainer.json"), []byte(fragment), 0600); err != nil {
+					t.Fatal(err)
+				}
+
+				input := `{"example.test/features/shared:1":{"mode":"additional"},"example.test/features/other:2":true}`
+
+				if conflicting {
+					input = `{"example.test/features/shared:1":{"mode":"conflict"}}`
+				}
+
+				command, path := controlledCommand(t, binary, operation, "--profile", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
+				config := filepath.Join(command.Dir, ".devcontainer.json")
+				project := `{"image":"example.test/image:1","features":{"example.test/features/shared:1":{"mode":"project"}}}`
+
+				if err := os.WriteFile(config, []byte(project), 0600); err != nil {
+					t.Fatal(err)
+				}
+
+				var stdout, stderr bytes.Buffer
+				command.Stdout, command.Stderr = &stdout, &stderr
+				err := command.Run()
+
+				if conflicting {
+					if err == nil || !strings.Contains(stderr.String(), "conflicting additional") {
+						t.Fatalf("ambiguous additional set accepted: %v %s", err, &stderr)
+					}
+
+					if _, err := os.Stat(path); !os.IsNotExist(err) {
+						t.Fatal("conflict delegated effects")
+					}
+
+					return
+				}
+
+				if err != nil || !strings.Contains(stderr.String(), "Warning: project options win") || strings.Contains(stderr.String(), "\x1b") || strings.Contains(stdout.String(), "Warning") {
+					t.Fatalf("precedence diagnostic: %v stdout=%s stderr=%s", err, &stdout, &stderr)
+				}
+
+				observed := observe(t, path)
+				count := 0
+
+				for index, argument := range observed.Args {
+					if argument == "--additional-features" {
+						count++
+						var features map[string]any
+
+						if err := json.Unmarshal([]byte(observed.Args[index+1]), &features); err != nil || len(features) != 2 || features["example.test/features/shared:1"].(map[string]any)["mode"] != "project" {
+							t.Fatalf("incorrect normalized Features: %s", observed.Args[index+1])
+						}
+					}
+				}
+
+				if count != 1 {
+					t.Fatalf("upstream received %d additional flags: %q", count, observed.Args)
+				}
+
+				if data, err := os.ReadFile(config); err != nil || string(data) != project {
+					t.Fatal("project source changed")
+				}
+			})
+		}
+	}
+}

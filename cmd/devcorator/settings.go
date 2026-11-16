@@ -6,52 +6,92 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
+type settings struct {
+	DockerPath        string
+	DockerComposePath string
+	ProfilesDirectory string
+	AuthSecret        string
+}
+
 // Settings remain CLI input, not profile policy or a writable credential store.
-func configuredAuthSecret() (string, error) {
+func readSettings() (settings, error) {
 	directory := os.Getenv("XDG_CONFIG_HOME")
 
 	if directory == "" {
 		home, err := os.UserHomeDir()
 
 		if err != nil {
-			return "", fmt.Errorf("locate settings: %w", err)
+			return settings{}, fmt.Errorf("locate settings: %w", err)
 		}
 
 		directory = filepath.Join(home, ".config")
 	}
 
 	path := filepath.Join(directory, "devcorator", "config.jsonc")
+	base, err := filepath.Abs(filepath.Dir(path))
+
+	if err != nil {
+		return settings{}, err
+	}
+
+	result := settings{DockerPath: "podman", DockerComposePath: "podman-compose", ProfilesDirectory: filepath.Join(base, "profiles")}
 	data, err := os.ReadFile(path)
 
 	if os.IsNotExist(err) {
-		return "", nil
+		return result, nil
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("read settings %s: %w", path, err)
+		return settings{}, fmt.Errorf("read settings %s: %w", path, err)
 	}
 
 	object, err := settingsObject(data)
 
 	if err != nil {
-		return "", fmt.Errorf("parse settings %s: %w", path, err)
+		return settings{}, fmt.Errorf("parse settings %s: %w", path, err)
+	}
+
+	for key, target := range map[string]*string{"dockerPath": &result.DockerPath, "dockerComposePath": &result.DockerComposePath, "profilesDirectory": &result.ProfilesDirectory} {
+		raw, supplied := object[key]
+
+		if !supplied {
+			continue
+		}
+
+		var value string
+
+		if json.Unmarshal(raw, &value) != nil || !validPath(value) {
+			return settings{}, fmt.Errorf("settings %s: %s must be a nonempty path or executable name", path, key)
+		}
+
+		if !filepath.IsAbs(value) && (key == "profilesDirectory" || strings.ContainsRune(value, filepath.Separator)) {
+			value = filepath.Join(base, value)
+		}
+
+		*target = value
 	}
 
 	raw, supplied := object["authSecret"]
 
 	if !supplied {
-		return "", nil
+		return result, nil
 	}
 
 	var name string
 
 	if json.Unmarshal(raw, &name) != nil || !validSecretName(name) {
-		return "", fmt.Errorf("settings %s: authSecret must be a nonempty Podman secret name, not a path or credential value", path)
+		return settings{}, fmt.Errorf("settings %s: authSecret must be a nonempty Podman secret name, not a path or credential value", path)
 	}
 
-	return name, nil
+	result.AuthSecret = name
+	return result, nil
+}
+
+func validPath(value string) bool {
+	return strings.TrimSpace(value) != "" && !strings.ContainsAny(value, "\x00\n\r")
 }
 
 func validSecretName(name string) bool {

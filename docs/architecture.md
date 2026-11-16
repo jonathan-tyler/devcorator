@@ -1,7 +1,8 @@
 # Application architecture
 
-Devcorator exposes facility-independent help and a native `up` command for one
-directory-selected Feature profile, plus local registry management. Help requires no engine, network or external
+Devcorator exposes facility-independent help, native Dev Container CLI forwarding,
+explicit profile application for `up`, `build` and `read-configuration`, plus local
+registry management. Help requires no engine, network or external
 CLI. Functional orchestration requires the installed Dev Container CLI and rootless
 Podman; the distroless `runtime` image does not bundle those external facilities.
 See [profile application](profile-application.md) for supported inputs and runtime auth.
@@ -14,7 +15,9 @@ See [profile application](profile-application.md) for supported inputs and runti
   neither a separate component nor configuration access.
 - `components/profiles` owns profile validation, environment selection and the
   invariant that reuse is not an update. Its public `ProfilesComponent.Apply`
-  returns the selected container and effective-state identities. Core owns source
+  returns the selected container and effective-state identities; the native command
+  streams upstream JSON instead. The public preparation surface stages disposable
+  definitions for build/inspection without selecting runtime auth. Core owns source
   and runtime ports; filesystem, installed Dev Container CLI and Podman access stay
   behind the component's construction boundary. No shared workflow model is needed.
 - `components/registry` exposes named `Build`, `Start`, `Stop` and `Status` operations.

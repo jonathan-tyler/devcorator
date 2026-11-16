@@ -1,0 +1,32 @@
+package profiles
+
+import (
+	"context"
+	"io"
+
+	"github.com/jonathan-tyler/devcorator/components/profiles/internal/core"
+	"github.com/jonathan-tyler/devcorator/components/profiles/internal/infrastructure"
+)
+
+type DelegatedFailure = core.DelegatedFailure
+
+// AdmitInstalledCLI applies the same version policy to every delegated operation.
+func AdmitInstalledCLI(ctx context.Context, diagnostics io.Writer) error {
+	return core.AdmitCLI(ctx, infrastructure.NativeEnvironment{Diagnostics: diagnostics})
+}
+
+type ProfilesDefinition = core.Effective
+
+// PrepareCommand stages a source-preserving definition for build or configuration inspection.
+// The caller releases it after the delegated operation; no runtime or auth is selected here.
+func PrepareCommand(ctx context.Context, request ProfilesApplyRequest, diagnostics io.Writer) (ProfilesDefinition, string, func(), error) {
+	return (infrastructure.NativeEnvironment{Diagnostics: diagnostics}).PrepareCommand(ctx, request)
+}
+
+// ApplyNative streams the upstream result while retaining profile admission and reuse policy.
+func ApplyNative(ctx context.Context, request ProfilesApplyRequest, output, diagnostics io.Writer) error {
+	native := infrastructure.NativeEnvironment{Diagnostics: diagnostics, Output: output, Engine: request.DockerPath}
+	application := core.ProfilesComponentApplication{Sources: native, Runtime: native, CLI: native}
+	_, err := application.Apply(ctx, request)
+	return err
+}

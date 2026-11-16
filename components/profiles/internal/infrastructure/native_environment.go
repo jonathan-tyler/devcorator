@@ -1,15 +1,18 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jonathan-tyler/devcorator/components/profiles/internal/core"
@@ -18,6 +21,8 @@ import (
 // NativeEnvironment accesses directory sources, the installed CLI and the rootless engine.
 type NativeEnvironment struct {
 	Diagnostics io.Writer
+	Output      io.Writer
+	Engine      string
 }
 
 var _ core.Sources = NativeEnvironment{}
@@ -41,7 +46,13 @@ func (native NativeEnvironment) Version(ctx context.Context) (string, error) {
 }
 
 func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selection, error) {
-	for _, folder := range []*string{&request.WorkspaceFolder, &request.ProfileFolder} {
+	folders := []*string{&request.WorkspaceFolder}
+
+	if request.ProfileFolder != "" {
+		folders = append(folders, &request.ProfileFolder)
+	}
+
+	for _, folder := range folders {
 		if *folder == "" {
 			return core.Selection{}, fmt.Errorf("--workspace-folder and --profile directory arguments are required")
 		}
@@ -67,21 +78,70 @@ func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selectio
 		*folder = canonical
 	}
 
-	profile, err := readObject(filepath.Join(request.ProfileFolder, "devcontainer.json"))
+	profile := map[string]json.RawMessage{"features": json.RawMessage(`{}`)}
+	var err error
+
+	if request.ProfileFolder != "" {
+		profile, err = readObject(filepath.Join(request.ProfileFolder, "devcontainer.json"))
+	}
 
 	return core.Selection{Request: request, Profile: profile}, err
 }
 
 func (native NativeEnvironment) command(ctx context.Context, program string, args ...string) ([]byte, error) {
-	command := exec.CommandContext(ctx, program, args...)
-	command.Stderr = native.Diagnostics
-	output, err := command.Output()
-
-	if err != nil {
-		return nil, fmt.Errorf("%s failed: %w (see diagnostics)", program, err)
+	if program == "podman" && native.Engine != "" {
+		program = native.Engine
 	}
 
-	return output, nil
+	command := exec.CommandContext(ctx, program, args...)
+	command.Stderr = native.Diagnostics
+	command.Stdin = os.Stdin
+	command.Env = append(os.Environ(), "DEVCORATOR_DOCKER_PATH="+native.enginePath())
+
+	var output bytes.Buffer
+	command.Stdout = &output
+
+	if native.Output != nil && program == "devcontainer" && len(args) > 0 && args[0] == "up" {
+		command.Stdout = io.MultiWriter(&output, native.Output)
+	}
+
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+
+	done := make(chan struct{})
+	defer close(done)
+
+	go func() {
+		for {
+			select {
+			case received := <-signals:
+				_ = command.Process.Signal(received)
+			case <-done:
+				return
+			}
+		}
+	}()
+
+	err := command.Wait()
+
+	if err != nil {
+		return output.Bytes(), fmt.Errorf("%s failed: %w (see diagnostics)", program, err)
+	}
+
+	return output.Bytes(), nil
+}
+
+func (native NativeEnvironment) enginePath() string {
+	if native.Engine != "" {
+		return native.Engine
+	}
+
+	return "podman"
 }
 
 func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRequest) error {
@@ -89,7 +149,7 @@ func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRe
 		return fmt.Errorf("up supports nonroot Linux/WSL linux/amd64 with rootless Podman")
 	}
 
-	for _, facility := range []string{"podman"} {
+	for _, facility := range []string{native.enginePath()} {
 		if _, err := exec.LookPath(facility); err != nil {
 			return fmt.Errorf("install %s on PATH for native up: %w", facility, err)
 		}
@@ -167,6 +227,18 @@ func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyReq
 		"--docker-path", filepath.Join(effective.Workspace, "podman-provider"), "--docker-compose-path", "/usr/bin/false",
 		"--buildkit=never", "--mount-workspace-git-root=false"}
 
+	if request.DockerComposePath != "" {
+		args[8] = request.DockerComposePath
+	}
+
+	additional, readErr := os.ReadFile(filepath.Join(effective.Workspace, "additional-features.json"))
+
+	if readErr == nil {
+		args = append(args, "--additional-features", string(additional))
+	} else if !os.IsNotExist(readErr) {
+		return "", readErr
+	}
+
 	for _, label := range labels(request) {
 		args = append(args, "--id-label", label)
 	}
@@ -175,10 +247,22 @@ func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyReq
 		args = append(args, "--skip-post-create")
 	}
 
-	output, err := native.command(ctx, "devcontainer", args...)
+	args = append(args, request.Arguments...)
+	runner := native
+
+	if request.AuthSecret != "" {
+		// Publish readiness only after the protected account and deferred lifecycle are ready.
+		runner.Output = nil
+	}
+
+	output, err := runner.command(ctx, "devcontainer", args...)
 
 	if err != nil {
-		return "", fmt.Errorf("profile up did not complete; effective state retained at %s: %w", effective.Workspace, err)
+		if request.AuthSecret != "" && native.Output != nil {
+			_, _ = native.Output.Write(output)
+		}
+
+		return "", core.DelegatedFailure{Err: fmt.Errorf("profile up did not complete; effective state retained at %s: %w", effective.Workspace, err)}
 	}
 
 	var result struct {
@@ -216,7 +300,7 @@ func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyReq
 			filepath.Join(effective.Workspace, "podman-provider"), "--docker-compose-path", "/usr/bin/false")
 
 		if err != nil {
-			return "", fmt.Errorf("profile lifecycle did not complete: %w", err)
+			return "", core.DelegatedFailure{Err: fmt.Errorf("profile lifecycle did not complete: %w", err)}
 		}
 
 		var lifecycle struct {
@@ -225,6 +309,12 @@ func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyReq
 
 		if json.Unmarshal(commands, &lifecycle) != nil || lifecycle.Outcome != "success" {
 			return "", fmt.Errorf("Dev Container CLI did not report successful lifecycle readiness")
+		}
+
+		if native.Output != nil {
+			if _, err := native.Output.Write(output); err != nil {
+				return "", err
+			}
 		}
 	}
 

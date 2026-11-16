@@ -7,7 +7,7 @@ CLI and rootless Podman:
 devcorator up --workspace-folder /absolute/project --profile /absolute/profile
 ```
 
-Profile application admits only the exact Dev Container CLI version embedded in
+Every forwarded operation admits only the exact Dev Container CLI version embedded in
 the executable from `components/profiles/internal/core/devcontainer-version.txt`.
 Missing, unreadable, malformed and unequal installed versions fail before engine
 work or effective-state creation. Diagnostics name the required and observed
@@ -22,12 +22,58 @@ with `./` or `../` and resolve from the profile directory; OCI references are
 resolved by the Dev Container CLI. There is no profile lookup, combination,
 publication, generic configuration merge, shell command or credential synchronization.
 
+## Commands and settings
+
+The wrapper delegates the installed CLI's command surface, including Feature and
+Template authoring, `build`, `exec`, `set-up`, `run-user-commands`, `outdated` and
+`upgrade`. It does not maintain a command allowlist. Arguments retain their boundaries,
+cwd, separators, native streams/JSON and exit/signal statuses; no shell is inserted.
+Arguments after an `exec` child command are opaque to the wrapper. Top-level and
+command help provide wrapper usage without reading settings or requiring tools;
+use `devcontainer <command> --help` for detailed native options.
+
+Explicit `--profile DIR` is translated only for `up`, `build` and
+`read-configuration`. Those commands also combine repeated `--additional-features`
+JSON objects with the profile into one upstream object. Equal duplicate options
+succeed; conflicting additional options reject, without merging option objects.
+When the project selects the same reference with different options, project options
+win with a stderr-only warning (yellow on a color-capable terminal, plain with
+`NO_COLOR`, a dumb terminal or redirected output). No option values are printed.
+Native dependency identities, version distinctions and hard/soft ordering remain
+the Dev Container CLI's responsibility; there is no custom solver or version winner.
+
+The optional JSONC settings file at `$XDG_CONFIG_HOME/devcorator/config.jsonc`
+(fallback `~/.config/devcorator/config.jsonc`) accepts:
+
+```jsonc
+{
+  "dockerPath": "podman",
+  "dockerComposePath": "podman-compose",
+  "profilesDirectory": "profiles",
+  // Optional existing secret name, for up only.
+  "authSecret": "existing-podman-secret-name",
+}
+```
+
+The first three defaults are shown above. `profilesDirectory` is validated and
+stored as a collection path only: it does not enable discovery or selection.
+Configured relative filesystem paths are relative to the settings directory;
+executable basenames use `PATH`. Explicit native `--docker-path` and
+`--docker-compose-path` override settings and remain caller-relative, including
+paths with spaces. Paths are not shell-evaluated, installed or written back.
+Provider defaults are passed only to commands supporting those flags; `set-up`
+receives only the engine path and `outdated` receives neither. There is no wrapper
+Compose probe for image/build operations. Configurable paths do not establish a
+tested Docker/Compose support matrix. Registry management remains independent.
+
 ## Source and environment identity
 
-Image-based projects use `.devcontainer/devcontainer.json` or `.devcontainer.json`.
-Compose and build-based projects are rejected. The verified runtime is a pinned
-Hummingbird core-runtime builder image with a declared nonroot user and real home;
-other engines, platforms, SELinux arrangements and arbitrary users are not verified.
+Projects use `.devcontainer/devcontainer.json` or `.devcontainer.json`, or an explicit
+native config path. Overlay operations preserve project definitions and lockfiles.
+Build definitions retain their original Dockerfile/context paths; Compose files
+retain their original paths. The established real-runtime proof is image-based,
+rootless Podman on Linux/WSL amd64. Broader build/Compose and forwarding paths have
+controlled-process coverage, not a real-runtime compatibility claim.
 
 The CLI's local Feature containment rule requires a disposable effective workspace.
 Only the selected local Feature trees and project lockfile are copied there. The
@@ -40,15 +86,16 @@ run natively in the project's container workspace. Parallel object entries have
 no promised ordering relative to each other.
 
 Local source trees must contain regular files and directories, not symlinks or
-special files. Duplicate project/profile OCI selections are rejected instead of
-overwriting the project's options. The application does not merge profile names
-into the project's definition. Native resolution writes only the disposable
+special files. Project options take precedence over additional selections. The
+application does not merge profile names into the project's definition.
+Native resolution writes only the disposable
 lockfile, not the source lockfile. Image-based Feature builds use a component-local
 Podman provider with a 512 MiB memory cap and one build job.
 
-Successful output is JSON containing `containerId`, the original `workspaceFolder`,
-`effectiveWorkspace`, `effectiveConfig` and `reused`. Workspace/profile canonical
-paths label the selected environment. Subsequent `up` calls reuse that container
+The native command's stdout/JSON is preserved. The component's Go `Apply` API
+separately returns container, effective-state and reuse identities. Workspace/profile
+canonical paths label the selected environment. Engine labels identify retained
+effective state for runtime tooling. Subsequent overlay `up` calls reuse that container
 and its original effective state, not current local Feature changes. A different
 secret binding or ambiguous container selection is rejected; there is no implicit
 replacement or update. Keep effective state while the container exists. Failed
@@ -77,7 +124,8 @@ supplied names fail before launch; only the selected secret's existence/access
 is checked. Names use letters, digits,
 underscore, dot or hyphen, beginning with a letter or digit. Help never reads
 settings, and the CLI never writes them. Unknown keys are left available for future
-extensions at this same path. This does not add profile discovery or runtime defaults.
+extensions at this same path. Auth is never injected into build, authoring or unrelated
+forwarded operations. See the runtime defaults above; profile discovery is not implemented.
 
 The resolved name identifies an existing Podman secret; it never supplies credential
 bytes or reads host auth. The supported account
@@ -96,6 +144,18 @@ host synchronization. Do not use the test suite with real credentials; it create
 and removes only its own generated dummy secret.
 
 ## Verification
+
+Inside the canonical development container, run source-only checks with:
+
+```sh
+go test -count=1 ./cmd/devcorator ./components/... ./architecture
+```
+
+These exercise controlled native processes, settings, admission, profile composition,
+source preservation and the component graph. They do not establish successful real
+CLI/Podman execution of the extended surface or real Feature deduplication, option/version
+variants, hard/soft dependency cycles, installation or container lifecycle. Those
+system seams need separate real-engine verification before release-readiness claims.
 
 `bash tests/host/verify.sh` builds the native process with development-container Go, runs independent
 component/settings/process validation and architecture checks, then exercises synthetic installation,

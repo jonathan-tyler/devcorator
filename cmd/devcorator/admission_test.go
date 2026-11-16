@@ -45,30 +45,32 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			command := exec.Command(binary, "up", "--workspace-folder", workspace, "--profile", profile)
-			command.Dir = workspace
-			command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "TMPDIR=" + temporary}
-			output, err := command.CombinedOutput()
-			exit, ok := err.(*exec.ExitError)
+			for _, operation := range [][]string{{"up", "--workspace-folder", workspace, "--profile", profile}, {"build"}, {"exec", "printf", "hello"}, {"features", "info", "example.test/features/proof:1"}, {"templates", "apply", "--template-id", "example.test/template:1"}, {"read-configuration"}, {"set-up"}, {"run-user-commands"}, {"outdated"}, {"upgrade"}} {
+				command := exec.Command(binary, operation...)
+				command.Dir = workspace
+				command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "TMPDIR=" + temporary}
+				output, err := command.CombinedOutput()
+				exit, ok := err.(*exec.ExitError)
 
-			if !ok || exit.ExitCode() != 1 {
-				t.Fatalf("expected actionable rejection: %v %s", err, output)
-			}
-
-			for _, diagnostic := range []string{"required @devcontainers/cli 0.90.0", "observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.90.0", "PATH", "devcontainer --version"} {
-				if !strings.Contains(string(output), diagnostic) {
-					t.Errorf("missing %q in %s", diagnostic, output)
+				if !ok || exit.ExitCode() != 1 {
+					t.Fatalf("expected actionable rejection: %v %s", err, output)
 				}
-			}
 
-			if _, err := os.Stat(mutation); !os.IsNotExist(err) {
-				t.Fatalf("admission delegated engine work: %v", err)
-			}
+				for _, diagnostic := range []string{"required @devcontainers/cli 0.90.0", "observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.90.0", "PATH", "devcontainer --version"} {
+					if !strings.Contains(string(output), diagnostic) {
+						t.Errorf("missing %q in %s", diagnostic, output)
+					}
+				}
 
-			entries, err := os.ReadDir(temporary)
+				if _, err := os.Stat(mutation); !os.IsNotExist(err) {
+					t.Fatalf("admission delegated engine work: %v", err)
+				}
 
-			if err != nil || len(entries) != 0 {
-				t.Fatalf("admission created effective state: %v %v", entries, err)
+				entries, err := os.ReadDir(temporary)
+
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("admission created effective state: %v %v", entries, err)
+				}
 			}
 		})
 	}

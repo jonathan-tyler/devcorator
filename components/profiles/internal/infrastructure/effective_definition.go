@@ -33,7 +33,19 @@ func projectConfig(workspace string) (string, error) {
 
 func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection core.Selection) (core.Effective, error) {
 	request := selection.Request
-	original, err := projectConfig(request.WorkspaceFolder)
+	original := request.Config
+	var err error
+
+	if original == "" {
+		original, err = projectConfig(request.WorkspaceFolder)
+	}
+
+	if err != nil {
+		return core.Effective{}, err
+	}
+
+	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, request.AdditionalInputs, native.Diagnostics)
+	defer release()
 
 	if err != nil {
 		return core.Effective{}, err
@@ -45,23 +57,18 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 		return core.Effective{}, err
 	}
 
-	for _, unsupported := range []string{"build", "dockerFile", "dockerComposeFile"} {
-		if _, present := object[unsupported]; present {
-			return core.Effective{}, fmt.Errorf("profile up supports image-based projects, not %s", unsupported)
-		}
-	}
-
 	var config map[string]any
 	encoded, _ := json.Marshal(object)
 	_ = json.Unmarshal(encoded, &config)
 	image, ok := config["image"].(string)
 
-	if !ok || image == "" {
-		return core.Effective{}, fmt.Errorf("project requires a native image")
+	if request.AuthSecret != "" && (!ok || image == "") {
+		return core.Effective{}, fmt.Errorf("runtime auth requires an image-based project with a native image")
 	}
 
 	// Keep workspace substitutions and the invocation-context cwd across the CLI's source boundary.
 	config = substituteWorkspace(config, request.WorkspaceFolder).(map[string]any)
+	rebaseBuildInputs(config, filepath.Dir(original))
 
 	if initialize, present := config["initializeCommand"]; present {
 		wrapped, err := initializeInWorkspace(initialize, request.WorkspaceFolder)
@@ -111,7 +118,6 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 
 	features := map[string]json.RawMessage{}
 	var projectFeatures map[string]json.RawMessage
-	var profileFeatures map[string]json.RawMessage
 
 	if raw, present := object["features"]; present {
 		if err := json.Unmarshal(raw, &projectFeatures); err != nil {
@@ -119,12 +125,12 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 		}
 	}
 
-	_ = json.Unmarshal(selection.Profile["features"], &profileFeatures)
+	additional := map[string]json.RawMessage{}
 
 	for index, source := range []struct {
 		folder   string
 		features map[string]json.RawMessage
-	}{{filepath.Dir(original), projectFeatures}, {request.ProfileFolder, profileFeatures}} {
+	}{{filepath.Dir(original), projectFeatures}, {filepath.Dir(original), additionalFeatures}} {
 		keys := make([]string, 0, len(source.features))
 
 		for key := range source.features {
@@ -152,10 +158,22 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 			}
 
 			if _, collision := features[key]; collision {
-				return core.Effective{}, fmt.Errorf("profile and project both select Feature %q; refusing to overwrite project options", reference)
+				if !core.EqualOptions(features[key], source.features[reference]) {
+					fmt.Fprintln(native.Diagnostics, "Warning: project options win for a conflicting additional Feature")
+				}
+
+				if index == 1 {
+					additional[key] = features[key]
+				}
+
+				continue
 			}
 
 			features[key] = source.features[reference]
+
+			if index == 1 {
+				additional[key] = source.features[reference]
+			}
 		}
 
 		// Ordering references share the selecting definition's root, not another source's root.
@@ -167,6 +185,16 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	}
 
 	config["features"] = features
+	additionalData, err := json.Marshal(additional)
+
+	if err != nil {
+		return core.Effective{}, err
+	}
+
+	if err := os.WriteFile(filepath.Join(effectiveDirectory, "additional-features.json"), additionalData, 0600); err != nil {
+		return core.Effective{}, err
+	}
+
 	runArgs, err := stringArray(config["runArgs"])
 
 	if err != nil {
@@ -227,6 +255,57 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	completed = true
 
 	return core.Effective{Workspace: effectiveDirectory, Config: path}, nil
+}
+
+func rebaseBuildInputs(config map[string]any, directory string) {
+	absolute := func(value string) string {
+		if filepath.IsAbs(value) || strings.Contains(value, "://") {
+			return value
+		}
+
+		path, _ := filepath.Abs(filepath.Join(directory, value))
+		return path
+	}
+
+	if build, present := config["build"].(map[string]any); present {
+		context, present := build["context"].(string)
+
+		if !present {
+			context = "."
+		}
+
+		build["context"] = absolute(context)
+
+		dockerfile, present := build["dockerfile"].(string)
+
+		if !present {
+			dockerfile = "Dockerfile"
+		}
+
+		build["dockerfile"] = absolute(dockerfile)
+	}
+
+	if dockerfile, present := config["dockerFile"].(string); present {
+		config["dockerFile"] = absolute(dockerfile)
+		context, present := config["context"].(string)
+
+		if !present {
+			context = "."
+		}
+
+		config["context"] = absolute(context)
+	}
+
+	switch files := config["dockerComposeFile"].(type) {
+	case string:
+		config["dockerComposeFile"] = absolute(files)
+	case []any:
+		for index, file := range files {
+			if path, ok := file.(string); ok {
+				files[index] = absolute(path)
+			}
+		}
+	}
 }
 
 func rewriteFeatureOrdering(directory string, references map[string]string) error {

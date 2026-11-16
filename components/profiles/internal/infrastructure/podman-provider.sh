@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+engine=${DEVCORATOR_DOCKER_PATH:-podman}
 
 # The CLI's non-BuildKit route otherwise overwrites one engine-global staging tag.
 content_tag=devcorator-feature-content-$(basename "$(dirname "$0")" | tr '[:upper:]' '[:lower:]')
@@ -29,7 +30,7 @@ if [ "$1" = build ]; then
     set -- --build-context "dev_container_feature_content_temp=container-image://$content_tag" "$@"
   fi
 
-  exec podman build --jobs=1 --memory=512m "$@"
+  exec "$engine" build --jobs=1 --memory=512m "$@"
 fi
 
-exec podman "$@"
+exec "$engine" "$@"

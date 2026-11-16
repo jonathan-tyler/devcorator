@@ -7,9 +7,14 @@ import (
 )
 
 type ApplyRequest struct {
-	WorkspaceFolder string
-	ProfileFolder   string
-	AuthSecret      string
+	WorkspaceFolder   string
+	ProfileFolder     string
+	AuthSecret        string
+	DockerPath        string
+	DockerComposePath string
+	Config            string
+	Arguments         []string
+	AdditionalInputs  []string
 }
 
 type Environment struct {
@@ -62,6 +67,26 @@ func (application ProfilesComponentApplication) Apply(ctx context.Context, reque
 
 	if err := validateProfile(selection.Profile); err != nil {
 		return Environment{}, err
+	}
+
+	if len(request.AdditionalInputs) > 0 {
+		var profileFeatures map[string]json.RawMessage
+		_ = json.Unmarshal(selection.Profile["features"], &profileFeatures)
+		objects := []map[string]json.RawMessage{profileFeatures}
+
+		for _, input := range request.AdditionalInputs {
+			var object map[string]json.RawMessage
+
+			if json.Unmarshal([]byte(input), &object) != nil || object == nil {
+				return Environment{}, fmt.Errorf("--additional-features requires a JSON object")
+			}
+
+			objects = append(objects, object)
+		}
+
+		if _, err := CombineFeatures(objects...); err != nil {
+			return Environment{}, err
+		}
 	}
 
 	request = selection.Request

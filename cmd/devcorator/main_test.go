@@ -126,7 +126,7 @@ func TestUnsupportedArguments(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 
-	for _, args := range [][]string{{"decorate"}, {"--unknown"}, {"--help", "extra"}, {"-h", "--help"}} {
+	for _, args := range [][]string{{"--help", "extra"}, {"-h", "--help"}} {
 		command := exec.Command(binary, args...)
 		output, err := command.CombinedOutput()
 		exit, ok := err.(*exec.ExitError)
