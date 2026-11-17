@@ -155,7 +155,9 @@ These exercise controlled native processes, settings, admission, profile composi
 source preservation and the component graph. They do not establish successful real
 CLI/Podman execution of the extended surface or real Feature deduplication, option/version
 variants, hard/soft dependency cycles, installation or container lifecycle. Those
-system seams need separate real-engine verification before release-readiness claims.
+system seams need separate real-engine verification before release-readiness claims;
+use the focused [native CLI campaign](native-cli-verification.md) for synthetic
+direct-versus-wrapped forwarding, settings, additional Features and graph checks.
 
 `bash tests/host/verify.sh` builds the native process with development-container Go, runs independent
 component/settings/process validation and architecture checks, then exercises synthetic installation,
