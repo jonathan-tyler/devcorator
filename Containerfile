@@ -32,7 +32,7 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/c
     go clean -modcache -cache && \
     chown -R nonroot:nonroot /home/nonroot
 
-COPY go.mod /tmp/cli-notice/go.mod
+COPY go.mod go.sum /tmp/cli-notice/
 COPY components/ /tmp/cli-notice/components/
 COPY .devcontainer/cli-notice/ /tmp/cli-notice/.devcontainer/cli-notice/
 RUN cd /tmp/cli-notice && \
@@ -51,7 +51,7 @@ CMD ["sleep", "infinity"]
 FROM build-base AS build
 ENV CGO_ENABLED=0 GOMAXPROCS=2 GOFLAGS=-p=2
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY components/ ./components/
 COPY registry/ ./registry/
 COPY cmd/ ./cmd/

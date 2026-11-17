@@ -8,6 +8,7 @@
 !.devcontainer/cli-notice/
 !.devcontainer/cli-notice/**
 !go.mod
+!go.sum
 !LICENSE.md
 !THIRD_PARTY_NOTICES.md
 !components/
