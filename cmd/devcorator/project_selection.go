@@ -23,6 +23,7 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 		}
 
 		invocation.config, invocation.workspace = project.Config, project.Workspace
+		fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
 		return nil
 	}
 
@@ -77,5 +78,6 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 		invocation.workspace = resolved.Workspace
 	}
 
+	fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
 	return nil
 }

@@ -58,6 +58,24 @@ The campaign checks:
   marker lines. Restart reuse preserves the exact target and installed markers.
 - Unchanged project/profile/settings/lockfile hashes, a running unrelated-subject
   data sentinel, exact target IDs/states and preservation of pre-existing images.
+- Root, conventional and named project definitions, including a nested project
+  whose build reads parent-relative input bytes. Native and wrapped inspection,
+  build and startup use explicit synthetic marker selections. Independent reads
+  establish installed payload/marker bytes, project user, initialization cwd,
+  container hook cwd and workspace substitutions across paths containing spaces.
+- Recursive discovery through hidden/ignored directories without following Git
+  metadata or directory symlinks; malformed-candidate isolation, zero/multiple
+  noninteractive rejection, explicit config/workspace overrides, and real terminal
+  selection/cancellation with separate JSON stdout. Engine events and unchanged
+  container/image/settings state bound the discovery and cancellation no-effect check.
+
+For just the project configuration/path slice, append
+`-test.run '^TestNativeCLI/Project'` to the `exercise.sh` command above. The shared
+setup still builds the executable, publishes harmless synthetic markers and owns
+the preservation sentinel. `ProjectConfigurations` compares native and wrapped
+image/build operations; `ProjectDiscovery` observes filesystem and terminal
+selection without building or starting a project. Keep the full campaign when
+changing forwarding, settings or additional-Feature composition as well.
 
 Controlled executable tests remain responsible for exhaustive command inventory,
 signal propagation, malformed/missing/mismatched CLI admission, invalid settings

@@ -73,6 +73,8 @@ func TestNativeCLI(t *testing.T) {
 	})
 
 	c.publishMarkers()
+	t.Run("ProjectConfigurations", c.projectConfigurations)
+	t.Run("ProjectDiscovery", c.projectDiscovery)
 	t.Run("Forwarding", c.forwarding)
 	t.Run("Settings", c.settings)
 	t.Run("AdditionalFeatures", c.additional)

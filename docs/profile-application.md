@@ -95,15 +95,17 @@ Explicit `--config` (or native `--override-config`) bypasses discovery and the p
 Its supported layout derives P; a nonstandard config requires `--workspace-folder`.
 An explicit workspace, including the native positional build workspace, overrides
 derived P. Relative inputs resolve from caller cwd, before staging. Selection is
-limited to explicit-profile operations: unrelated forwarding, configuration-only
+reported with the config and workspace paths on stderr, never native JSON stdout.
+Selection is limited to explicit-profile operations: unrelated forwarding, configuration-only
 auth, exec, authoring, help and registry do not acquire profile/project pickers.
 Profile collections and portable mode are not implemented.
 
 Overlay operations preserve project definitions and lockfiles.
 Build definitions retain their original Dockerfile/context paths; Compose files
-retain their original paths. The established real-runtime proof is image-based,
-rootless Podman on Linux/WSL amd64. Broader build/Compose and forwarding paths have
-controlled-process coverage, not a real-runtime compatibility claim.
+retain their original paths. The focused native CLI campaign exercises image and
+small single-container builds on rootless Podman on Linux/WSL amd64, including
+parent-relative build inputs and separate host/container workspace paths. Compose
+and a broader platform/engine matrix are not established by that campaign.
 
 The CLI's local Feature containment rule requires a disposable effective workspace.
 Only the selected local Feature trees and project lockfile are copied there. The
