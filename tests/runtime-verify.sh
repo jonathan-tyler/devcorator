@@ -37,7 +37,7 @@ podman build --no-cache --jobs=1 --memory=4g --target runtime --tag "$image" . >
 podman image inspect "$image" | jq '.[0] | {Id,Digest,Architecture,Os,User:.Config.User,Entrypoint:.Config.Entrypoint,Cmd:.Config.Cmd}' | tee "$run/image.json"
 jq -e '.Architecture == "amd64" and .Os == "linux" and .User == "65532:65532"' "$run/image.json" >/dev/null
 
-for option in bare -h --help unsupported registry-help registry-status; do
+for option in bare -h --help forwarded-unavailable registry-help registry-status; do
   args=()
   expected=0
 
@@ -45,8 +45,9 @@ for option in bare -h --help unsupported registry-help registry-status; do
     args=("$option")
   fi
 
-  if [[ "$option" == unsupported ]]; then
-    expected=2
+  if [[ "$option" == forwarded-unavailable ]]; then
+    args=(read-configuration)
+    expected=1
   fi
 
   if [[ "$option" == registry-help ]]; then
@@ -68,13 +69,14 @@ for option in bare -h --help unsupported registry-help registry-status; do
 
     if [[ "$option" != registry-help ]]; then
       grep -F 'Registry management' "$run/$option.log"
-      grep -F 'help information only' "$run/$option.log"
+      grep -F 'External execution tools are not bundled.' "$run/$option.log"
     fi
   elif [[ "$option" == registry-status ]]; then
     grep -F 'podman' "$run/$option.log"
     grep -F 'not found' "$run/$option.log"
   else
-    grep -F 'unsupported arguments' "$run/$option.log"
+    grep -F 'Dev Container CLI admission: required @devcontainers/cli' "$run/$option.log"
+    grep -F 'devcontainer' "$run/$option.log"
   fi
 
   printf 'Runtime %s: exit=%s container=%s no mounts/network\n' "$option" "$observed" "$id"
