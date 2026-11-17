@@ -1,8 +1,11 @@
 package labtest
 
 import (
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -45,14 +48,41 @@ func (l *Lab) Resolve(phase, feature string) Manifest {
 }
 
 type NativeResult struct {
-	ContainerID        string `json:"containerId"`
-	EffectiveWorkspace string `json:"effectiveWorkspace"`
-	EffectiveConfig    string `json:"effectiveConfig"`
-	Reused             bool   `json:"reused"`
+	ContainerID        string
+	EffectiveWorkspace string
+	EffectiveConfig    string
+	Reused             bool
 }
 
 func (l *Lab) Up(binary, phase, project, profile string) NativeResult {
 	l.T.Helper()
+
+	result, err := l.observeUp(binary, phase, project, profile)
+
+	Must(l.T, err)
+	l.T.Logf("%s target=%s effective=%s reused=%t", phase, result.ContainerID, result.EffectiveWorkspace, result.Reused)
+	return result
+}
+
+// Observe engine identity before and after up; stdout belongs to the native CLI.
+func (l *Lab) observeUp(binary, phase, project, profile string) (NativeResult, error) {
+	project, err := filepath.EvalSymlinks(project)
+
+	if err != nil {
+		return NativeResult{}, err
+	}
+
+	profile, err = filepath.EvalSymlinks(profile)
+
+	if err != nil {
+		return NativeResult{}, err
+	}
+
+	before, err := l.observedTarget(phase+"-before", project, profile)
+
+	if err != nil {
+		return NativeResult{}, err
+	}
 
 	arguments := []string{"up", "--workspace-folder", project, "--profile", profile}
 	file, err := os.OpenFile(l.Path("native-arguments.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
@@ -64,14 +94,90 @@ func (l *Lab) Up(binary, phase, project, profile string) NativeResult {
 	Must(l.T, err)
 	Must(l.T, file.Close())
 
-	result := Decode[NativeResult](l.T, []byte(l.Run(phase, binary, arguments...)))
-
-	if len(result.ContainerID) != 64 || !strings.HasPrefix(result.EffectiveWorkspace, l.Path("tmp")+"/") {
-		l.T.Fatalf("%s: missing exact target/effective workspace identity", phase)
+	var native struct {
+		Outcome     string `json:"outcome"`
+		ContainerID string `json:"containerId"`
 	}
 
-	l.T.Logf("%s target=%s effective=%s reused=%t", phase, result.ContainerID, result.EffectiveWorkspace, result.Reused)
-	return result
+	if err := json.Unmarshal([]byte(l.Run(phase, binary, arguments...)), &native); err != nil {
+		return NativeResult{}, fmt.Errorf("%s: decode native up: %w", phase, err)
+	}
+
+	if native.Outcome != "success" || !exactContainerID(native.ContainerID) {
+		return NativeResult{}, fmt.Errorf("%s: missing successful exact native target identity", phase)
+	}
+
+	after, err := l.observedTarget(phase+"-after", project, profile)
+
+	if err != nil {
+		return NativeResult{}, err
+	}
+
+	if after.ContainerID != native.ContainerID {
+		return NativeResult{}, fmt.Errorf("%s: native target does not match observed target", phase)
+	}
+
+	if before.ContainerID != "" {
+		if before != after {
+			return NativeResult{}, fmt.Errorf("%s: existing target/effective identity changed instead of reuse", phase)
+		}
+
+		after.Reused = true
+	}
+
+	return after, nil
+}
+
+func exactContainerID(id string) bool {
+	_, err := hex.DecodeString(id)
+	return len(id) == 64 && err == nil && strings.ToLower(id) == id
+}
+
+func (l *Lab) observedTarget(phase, project, profile string) (NativeResult, error) {
+	ids := strings.Fields(l.Run(phase+"-select", "podman", "ps", "-aq", "--no-trunc",
+		"--filter", "label=devcontainer.local_folder="+project, "--filter", "label=devcorator.profile="+profile))
+
+	if len(ids) == 0 {
+		return NativeResult{}, nil
+	}
+
+	if len(ids) != 1 || !exactContainerID(ids[0]) {
+		return NativeResult{}, fmt.Errorf("%s: ambiguous or inexact observed target identity", phase)
+	}
+
+	var containers []Container
+
+	if err := json.Unmarshal([]byte(l.Run(phase+"-inspect", "podman", "inspect", ids[0])), &containers); err != nil {
+		return NativeResult{}, fmt.Errorf("%s: decode target inspection: %w", phase, err)
+	}
+
+	if len(containers) != 1 || containers[0].ID != ids[0] {
+		return NativeResult{}, fmt.Errorf("%s: inspection does not match exact target identity", phase)
+	}
+
+	container := containers[0]
+	labels := container.Config.Labels
+	workspace := labels["devcorator.effective"]
+	config := labels["devcorator.effective-config"]
+
+	if labels["devcontainer.local_folder"] != project || labels["devcorator.profile"] != profile ||
+		container.Config.User != "nonroot" || !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace ||
+		!strings.HasPrefix(workspace, l.Path("tmp")+string(filepath.Separator)) ||
+		config != filepath.Join(workspace, ".devcontainer", "devcontainer.json") {
+		return NativeResult{}, fmt.Errorf("%s: missing or contradictory owned target/effective identity", phase)
+	}
+
+	mounted := false
+
+	for _, mount := range container.Mounts {
+		mounted = mounted || mount.Source == project && mount.Destination == project
+	}
+
+	if !mounted {
+		return NativeResult{}, fmt.Errorf("%s: target lacks exact source workspace mount", phase)
+	}
+
+	return NativeResult{ContainerID: container.ID, EffectiveWorkspace: workspace, EffectiveConfig: config}, nil
 }
 
 type Container struct {
