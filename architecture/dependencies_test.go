@@ -86,8 +86,9 @@ func violations(graph map[string][]string) []string {
 			coreToInfrastructure := strings.Contains(source, "/internal/core") && strings.Contains(target, "/internal/infrastructure")
 			registryProfile := (owner == "registry" && dependencyOwner == "profiles") || (owner == "profiles" && dependencyOwner == "registry")
 			sharedKernel := dependencyOwner == "shared" || dependencyOwner == "kernel"
+			presentationSDK := strings.HasPrefix(target, "github.com/manifoldco/promptui") || strings.HasPrefix(target, "github.com/chzyer/readline") || strings.HasPrefix(target, "github.com/creack/pty")
 
-			if isDriver || coreToInfrastructure || registryProfile || sharedKernel {
+			if isDriver || coreToInfrastructure || registryProfile || sharedKernel || presentationSDK {
 				result = append(result, source+" must not depend on "+target)
 			}
 
@@ -172,6 +173,7 @@ func TestDependencyPolicy(t *testing.T) {
 		{"registry cannot use profiles", map[string][]string{module + "components/registry": {component}}, false},
 		{"profiles cannot use registry", map[string][]string{component: {module + "components/registry"}}, false},
 		{"no shared kernel", map[string][]string{component: {module + "components/shared"}}, false},
+		{"picker SDK stays in commands", map[string][]string{component: {"github.com/manifoldco/promptui"}}, false},
 		{"no global workflow helper", map[string][]string{component: {module + "workflow"}, module + "workflow": {}}, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {

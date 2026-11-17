@@ -144,6 +144,10 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 				t.Fatalf("explicit caller-relative engine was not selected: %q", observed.Engine)
 			}
 
+			if operation == "up" && !strings.Contains(strings.Join(observed.Args, "|"), "devcorator.source-config="+config) {
+				t.Fatalf("selected config missing from environment identity: %q", observed.Args)
+			}
+
 			build := observed.Config["build"].(map[string]any)
 
 			if build["dockerfile"] != filepath.Join(command.Dir, "Containerfile") || build["context"] != command.Dir {

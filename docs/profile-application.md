@@ -70,8 +70,36 @@ tested Docker/Compose support matrix. Registry management remains independent.
 
 ## Source and environment identity
 
-Projects use `.devcontainer/devcontainer.json` or `.devcontainer.json`, or an explicit
-native config path. Overlay operations preserve project definitions and lockfiles.
+With an explicit profile, `up`, `build` and `read-configuration` discover project
+definitions recursively beneath cwd or `--workspace-folder`. Supported layouts are
+`<P>/.devcontainer.json`, `<P>/.devcontainer/devcontainer.json` and
+`<P>/.devcontainer/<name>/devcontainer.json`, including nested projects. The project
+workspace P is not the config directory, caller cwd or in-container `workspaceFolder`.
+Hidden and Git-ignored directories are included; Git metadata and directory
+symlinks are not followed. Invalid or non-single-container candidates are reported
+on stderr without hiding eligible alternatives. Discovery does not run hooks,
+launch containers, stage overlays or write settings.
+
+Zero candidates fails; one selects without a terminal. Multiple candidates use the
+built-in terminal picker on stdin/stderr, leaving stdout for native JSON. The picker
+shows config and workspace paths as well as names, so duplicate names and spaces
+do not lose identity. Ctrl-C or EOF cancels before launch and persists no last choice.
+Without a terminal, disambiguate explicitly:
+
+```sh
+devcorator build --profile ./profile \
+  --config './project/.devcontainer/named config/devcontainer.json'
+```
+
+Explicit `--config` (or native `--override-config`) bypasses discovery and the picker.
+Its supported layout derives P; a nonstandard config requires `--workspace-folder`.
+An explicit workspace, including the native positional build workspace, overrides
+derived P. Relative inputs resolve from caller cwd, before staging. Selection is
+limited to explicit-profile operations: unrelated forwarding, configuration-only
+auth, exec, authoring, help and registry do not acquire profile/project pickers.
+Profile collections and portable mode are not implemented.
+
+Overlay operations preserve project definitions and lockfiles.
 Build definitions retain their original Dockerfile/context paths; Compose files
 retain their original paths. The established real-runtime proof is image-based,
 rootless Podman on Linux/WSL amd64. Broader build/Compose and forwarding paths have
@@ -96,7 +124,9 @@ Podman provider with a 512 MiB memory cap and one build job.
 
 The native command's stdout/JSON is preserved. The component's Go `Apply` API
 separately returns container, effective-state and reuse identities. Workspace/profile
-canonical paths label the selected environment. Engine labels identify retained
+canonical paths and the selected source config path label the environment. An existing
+environment without source-config identity is refused rather than implicitly adopted
+or replaced by an explicit-profile selection. Engine labels identify retained
 effective state for runtime tooling. Subsequent overlay `up` calls reuse that container
 and its original effective state, not current local Feature changes. A different
 secret binding or ambiguous container selection is rejected; there is no implicit
@@ -153,7 +183,8 @@ Inside the canonical development container, run source-only checks with:
 go test -count=1 ./cmd/devcorator ./components/... ./architecture
 ```
 
-These exercise controlled native processes, settings, admission, profile composition,
+These exercise read-only filesystem discovery, integrated pseudo-terminal selection
+and cancellation, controlled native processes, settings, admission, profile composition,
 source preservation and the component graph. They do not establish successful real
 CLI/Podman execution of the extended surface or real Feature deduplication, option/version
 variants, hard/soft dependency cycles, installation or container lifecycle. Those

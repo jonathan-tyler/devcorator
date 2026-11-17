@@ -78,6 +78,16 @@ func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selectio
 		*folder = canonical
 	}
 
+	if request.Config != "" {
+		absolute, err := filepath.Abs(request.Config)
+
+		if err != nil {
+			return core.Selection{}, err
+		}
+
+		request.Config = absolute
+	}
+
 	profile := map[string]json.RawMessage{"features": json.RawMessage(`{}`)}
 	var err error
 
@@ -175,13 +185,21 @@ func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRe
 }
 
 func labels(request core.ApplyRequest) []string {
-	return []string{"devcontainer.local_folder=" + request.WorkspaceFolder, "devcorator.profile=" + request.ProfileFolder}
+	result := []string{"devcontainer.local_folder=" + request.WorkspaceFolder, "devcorator.profile=" + request.ProfileFolder}
+
+	if request.Config != "" {
+		result = append(result, "devcorator.source-config="+request.Config)
+	}
+
+	return result
 }
 
 func (native NativeEnvironment) Find(ctx context.Context, request core.ApplyRequest) (core.Existing, error) {
 	args := []string{"ps", "-aq", "--no-trunc"}
+	identity := request
+	identity.Config = ""
 
-	for _, label := range labels(request) {
+	for _, label := range labels(identity) {
 		args = append(args, "--filter", "label="+label)
 	}
 
@@ -197,29 +215,45 @@ func (native NativeEnvironment) Find(ctx context.Context, request core.ApplyRequ
 		return core.Existing{}, nil
 	}
 
-	if len(ids) != 1 {
-		return core.Existing{}, fmt.Errorf("multiple environments match workspace/profile; refusing ambiguous reuse")
+	var selected core.Existing
+
+	for _, id := range ids {
+		output, err = native.command(ctx, "podman", "inspect", "--format", "{{json .Config.Labels}}", id)
+
+		if err != nil {
+			return core.Existing{}, err
+		}
+
+		var values map[string]string
+
+		if err := json.Unmarshal(output, &values); err != nil {
+			return core.Existing{}, fmt.Errorf("inspect environment labels: %w", err)
+		}
+
+		if request.Config != "" {
+			if values["devcorator.source-config"] == "" {
+				return core.Existing{}, fmt.Errorf("existing environment %s lacks source-config identity; refusing implicit adoption or replacement", id)
+			}
+
+			if values["devcorator.source-config"] != request.Config {
+				continue
+			}
+		}
+
+		if selected.ContainerID != "" {
+			return core.Existing{}, fmt.Errorf("multiple environments match workspace/profile/config; refusing ambiguous reuse")
+		}
+
+		effective := core.Effective{Workspace: values["devcorator.effective"], Config: values["devcorator.effective-config"]}
+
+		if effective.Workspace == "" || effective.Config == "" {
+			return core.Existing{}, fmt.Errorf("matching container lacks effective state; refusing replacement")
+		}
+
+		selected = core.Existing{ContainerID: id, AuthSecret: values["devcorator.auth-secret"], Effective: effective}
 	}
 
-	output, err = native.command(ctx, "podman", "inspect", "--format", "{{json .Config.Labels}}", ids[0])
-
-	if err != nil {
-		return core.Existing{}, err
-	}
-
-	var values map[string]string
-
-	if err := json.Unmarshal(output, &values); err != nil {
-		return core.Existing{}, fmt.Errorf("inspect environment labels: %w", err)
-	}
-
-	effective := core.Effective{Workspace: values["devcorator.effective"], Config: values["devcorator.effective-config"]}
-
-	if effective.Workspace == "" || effective.Config == "" {
-		return core.Existing{}, fmt.Errorf("matching container lacks effective state; refusing replacement")
-	}
-
-	return core.Existing{ContainerID: ids[0], AuthSecret: values["devcorator.auth-secret"], Effective: effective}, nil
+	return selected, nil
 }
 
 func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyRequest, effective core.Effective) (string, error) {

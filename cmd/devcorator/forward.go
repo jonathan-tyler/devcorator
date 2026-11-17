@@ -214,6 +214,12 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	if supportsFeatures(args[0]) && invocation.profile != "" {
+		if err := selectProject(&invocation, stderr); err != nil {
+			return reportProcessError(err, stderr)
+		}
+	}
+
 	additional := ""
 	releaseFeatures := func() {}
 
