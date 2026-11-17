@@ -50,7 +50,7 @@ The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
 and tool pins live in that source, except the Dev Container CLI baseline: installation and
 the source-independent native executable consume
-`components/profiles/internal/core/devcontainer-version.txt`. RPM repositories are rolling,
+`components/profiles/internal/core/devcontainer-cli-version.txt`. RPM repositories are rolling,
 so rebuilds are not promised bit-identical. The root `.containerignore` allows
 only the build definition, installed probes and application source/module inputs;
 tests, examples, output, Git state and credentials are not image inputs. The separate
