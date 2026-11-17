@@ -258,11 +258,29 @@ func (native NativeEnvironment) Find(ctx context.Context, request core.ApplyRequ
 
 func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyRequest, effective core.Effective) (string, error) {
 	args := []string{"up", "--workspace-folder", effective.Workspace, "--config", effective.Config,
-		"--docker-path", filepath.Join(effective.Workspace, "podman-provider"), "--docker-compose-path", "/usr/bin/false",
-		"--buildkit=never", "--mount-workspace-git-root=false"}
+		"--docker-path", filepath.Join(effective.Workspace, "podman-provider"), "--docker-compose-path", "/usr/bin/false"}
 
 	if request.DockerComposePath != "" {
 		args[8] = request.DockerComposePath
+	}
+
+	// Duplicate scalar options become arrays in the native parser, losing their requested value.
+	for _, option := range []string{"--buildkit=never", "--mount-workspace-git-root=false"} {
+		key, _, _ := strings.Cut(option, "=")
+		explicit := false
+
+		for _, argument := range request.Arguments {
+			name, _, _ := strings.Cut(argument, "=")
+
+			if name == key || name == "--no-"+strings.TrimPrefix(key, "--") {
+				explicit = true
+				break
+			}
+		}
+
+		if !explicit {
+			args = append(args, option)
+		}
 	}
 
 	additional, readErr := os.ReadFile(filepath.Join(effective.Workspace, "additional-features.json"))

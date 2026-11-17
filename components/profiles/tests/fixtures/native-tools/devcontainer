@@ -1,6 +1,11 @@
 #!/bin/sh
 case "$1" in
   --version) printf '0.90.0\n' ;;
-  up) printf '{"outcome":"success","containerId":"controlled-container"}\n' ;;
+  up)
+    if [ -n "${PROFILE_TEST_ARGUMENTS:-}" ]; then
+      printf '%s\n' "$@" > "$PROFILE_TEST_ARGUMENTS" || exit "$?"
+    fi
+
+    printf '{"outcome":"success","containerId":"controlled-container"}\n' ;;
   *) exit 99 ;;
 esac

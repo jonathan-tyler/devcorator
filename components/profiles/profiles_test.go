@@ -156,11 +156,23 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 	writeFile(t, filepath.Join(profile, "support", "devcontainer-feature.json"), `{"id":"profile-support"}`, 0600)
 	writeFile(t, filepath.Join(profile, "proof", "resource.txt"), "profile-relative bytes", 0600)
 	component := profiles.CreateNativeProfilesComponent(io.Discard)
-	request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile}
+	arguments := filepath.Join(t.TempDir(), "arguments.txt")
+
+	t.Setenv("PROFILE_TEST_ARGUMENTS", arguments)
+
+	request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile,
+		Arguments: []string{"--buildkit=never", "--mount-workspace-git-root=false"}}
+
 	environment, err := component.Apply(context.Background(), request)
 
 	if err != nil || environment.Reused || environment.ContainerID != "controlled-container" || environment.WorkspaceFolder != workspace {
 		t.Fatalf("fresh creation: %+v %v", environment, err)
+	}
+
+	forwarded, err := os.ReadFile(arguments)
+
+	if err != nil || strings.Count(string(forwarded), "--buildkit=never\n") != 1 || strings.Count(string(forwarded), "--mount-workspace-git-root=false\n") != 1 {
+		t.Fatalf("native options duplicated: %s %v", forwarded, err)
 	}
 
 	data, err := os.ReadFile(environment.EffectiveConfig)
@@ -261,5 +273,57 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "reuse is not an update") {
 		t.Fatalf("changed binding accepted: %v", err)
+	}
+}
+
+func TestNativeStartupOptionsRemainScalar(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		arguments []string
+		build     string
+		mount     string
+	}{
+		{"defaults", nil, "--buildkit=never\n", "--mount-workspace-git-root=false\n"},
+		{"inline", []string{"--buildkit=never", "--mount-workspace-git-root=false"}, "--buildkit=never\n", "--mount-workspace-git-root=false\n"},
+		{"separate", []string{"--buildkit", "auto", "--mount-workspace-git-root", "true"}, "--buildkit\nauto\n", "--mount-workspace-git-root\ntrue\n"},
+		{"negative", []string{"--no-mount-workspace-git-root"}, "--buildkit=never\n", "--no-mount-workspace-git-root\n"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			bin, workspace, profile := t.TempDir(), t.TempDir(), t.TempDir()
+			arguments := filepath.Join(t.TempDir(), "arguments.txt")
+
+			t.Setenv("PATH", bin)
+			t.Setenv("PROFILE_TEST_EXISTING", "")
+			t.Setenv("PROFILE_TEST_AUTH", "")
+			t.Setenv("PROFILE_TEST_ARGUMENTS", arguments)
+			t.Setenv("TMPDIR", t.TempDir())
+
+			for _, tool := range []string{"podman", "devcontainer"} {
+				data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
+
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				writeFile(t, filepath.Join(bin, tool), string(data), 0700)
+			}
+
+			writeFile(t, filepath.Join(workspace, ".devcontainer.json"), `{"image":"example.test/project:1"}`, 0600)
+			writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{}}`, 0600)
+			_, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
+				WorkspaceFolder: workspace, ProfileFolder: profile, Arguments: scenario.arguments,
+			})
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			forwarded, err := os.ReadFile(arguments)
+			text := string(forwarded)
+
+			if err != nil || strings.Count(text, "--buildkit") != 1 || strings.Count(text, "-mount-workspace-git-root") != 1 || !strings.Contains(text, scenario.build) || !strings.Contains(text, scenario.mount) {
+				t.Fatalf("native scalar option values lost: %s %v", text, err)
+			}
+		})
 	}
 }
