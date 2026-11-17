@@ -34,6 +34,7 @@ func (c *campaign) feature(collection, id, version string, extra map[string]any)
 func (c *campaign) publishMarkers() {
 	shared := map[string]any{c.ref("common"): map[string]any{"value": "shared"}}
 	c.feature("markers", "common", "1.0.0", nil)
+	c.feature("markers", "extra", "1.0.0", nil)
 	c.feature("markers", "left", "1.0.0", map[string]any{"dependsOn": shared})
 	c.feature("markers", "right", "1.0.0", map[string]any{"dependsOn": shared})
 	c.feature("markers", "different", "1.0.0", map[string]any{"dependsOn": map[string]any{c.ref("common"): map[string]any{"value": "distinct"}}})
@@ -44,10 +45,14 @@ func (c *campaign) publishMarkers() {
 	c.feature("markers", "soft-a", "1.0.0", map[string]any{"installsAfter": []string{c.ref("soft-b")}})
 	c.feature("markers", "soft-b", "1.0.0", map[string]any{"installsAfter": []string{c.ref("soft-a")}})
 	c.Publish("markers", c.Path("markers"), "native-proof")
-	c.feature("second-version", "common", "2.0.0", nil)
+	c.feature("second-version", "common", "2.0.0", map[string]any{"options": map[string]any{
+		"marker": map[string]any{"type": "string", "default": "common-v2"},
+		"value":  map[string]any{"type": "string", "default": "default"},
+	}})
+
 	c.Publish("second-version", c.Path("second-version"), "native-proof")
 
-	for _, id := range []string{"common", "left", "right", "different", "versioned", "soft", "cycle-a", "cycle-b", "soft-a", "soft-b"} {
+	for _, id := range []string{"common", "extra", "left", "right", "different", "versioned", "soft", "cycle-a", "cycle-b", "soft-a", "soft-b"} {
 		c.Run("identity-"+id, "devcontainer", "features", "info", "manifest", c.ref(id), "--output-format", "json")
 	}
 
@@ -58,7 +63,7 @@ func (parent *campaign) graph(t *testing.T) {
 	c := parent.with(t)
 	selections := map[string]any{c.ref("left"): map[string]any{}, c.ref("right"): map[string]any{},
 		c.ref("different"): map[string]any{}, c.ref("versioned"): map[string]any{}, c.ref("soft"): map[string]any{}}
-	want := []string{"common:shared", "common:distinct", "common:version-two", "left:default", "right:default", "different:default", "versioned:default", "soft:default"}
+	want := []string{"common:shared", "common:distinct", "common-v2:version-two", "left:default", "right:default", "different:default", "versioned:default", "soft:default"}
 	var observations [][]string
 
 	for _, mode := range []string{"direct", "wrapped"} {
@@ -86,7 +91,7 @@ func (parent *campaign) graph(t *testing.T) {
 		c.Equal(sorted, expected)
 
 		for _, edge := range [][2]string{{"common:shared", "left:default"}, {"common:shared", "right:default"},
-			{"common:distinct", "different:default"}, {"common:version-two", "versioned:default"}, {"left:default", "soft:default"}} {
+			{"common:distinct", "different:default"}, {"common-v2:version-two", "versioned:default"}, {"left:default", "soft:default"}} {
 			if slices.Index(installed, edge[0]) >= slices.Index(installed, edge[1]) {
 				t.Fatalf("native ordering edge %v violated: %v", edge, installed)
 			}

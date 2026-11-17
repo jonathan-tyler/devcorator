@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -84,6 +85,22 @@ func parseInvocation(args []string) (invocation, error) {
 
 			if !validPath(value) {
 				return result, fmt.Errorf("%s requires a nonempty value", key)
+			}
+
+			// Native subprocesses may change cwd before invoking these executables.
+			if (key == "--docker-path" || key == "--docker-compose-path") &&
+				!filepath.IsAbs(value) && strings.ContainsRune(value, filepath.Separator) {
+				absolute, err := filepath.Abs(value)
+
+				if err != nil {
+					return result, err
+				}
+
+				value = absolute
+
+				if inline {
+					argument = key + "=" + value
+				}
 			}
 
 			switch key {

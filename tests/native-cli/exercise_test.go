@@ -35,12 +35,15 @@ func TestNativeCLI(t *testing.T) {
 	c := &campaign{Lab: l, binary: l.Binary(""), image: "localhost/" + l.Owner + "-project:latest",
 		root: os.Getenv("FEATURE_REGISTRY") + "/native-proof"}
 
-	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.90.0")
+	required, err := os.ReadFile(filepath.Join(l.Repo, "components/profiles/internal/core/devcontainer-version.txt"))
+
+	labtest.Must(t, err)
+	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), strings.TrimSpace(string(required)))
 	l.Run("engine-version", "podman", "version")
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
 	l.Run("base-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", c.image, "tests/profile-runtime/fixture")
 	l.Run("base-identity", "podman", "image", "inspect", c.image)
-	imagesBefore := strings.Fields(l.Run("images-before", "podman", "images", "--no-trunc", "--format", "{{.ID}}"))
+	imagesBefore := strings.Fields(l.Run("images-before", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}"))
 
 	t.Cleanup(func() {
 		ids := strings.Fields(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.test-consumer="+l.Owner))
@@ -62,7 +65,7 @@ func TestNativeCLI(t *testing.T) {
 	t.Cleanup(func() {
 		l.Equal(strings.TrimSpace(l.Run("sentinel-data-after", "podman", "exec", sentinel, "cat", "/tmp/sentinel")), "unrelated synthetic data")
 		l.Equal(strings.TrimSpace(l.Run("sentinel-state-after", "podman", "inspect", "--format", "{{.Id}} {{.State.Status}}", sentinel)), sentinel+" running")
-		after := l.Run("images-after", "podman", "images", "--no-trunc", "--format", "{{.ID}}")
+		after := l.Run("images-after", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}")
 
 		for _, image := range imagesBefore {
 			l.Contains(after, image)
@@ -118,6 +121,12 @@ func (c *campaign) start(name, program, project string, options ...string) strin
 		"--buildkit=never", "--mount-workspace-git-root=false"}
 
 	args = append(args, options...)
+
+	if program == "devcontainer" {
+		// The direct baseline is native authoring; only automatic overlays promise preservation.
+		args = append(args, "--no-lockfile")
+	}
+
 	result := labtest.Decode[struct {
 		Outcome     string `json:"outcome"`
 		ContainerID string `json:"containerId"`

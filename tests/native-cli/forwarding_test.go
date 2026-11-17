@@ -74,9 +74,12 @@ func (parent *campaign) forwarding(t *testing.T) {
 			program = c.binary
 		}
 
-		c.Run(mode+"-template-package", program, "templates", "package", relative(t, c.Repo, c.Path("templates")),
-			"--output-folder", relative(t, c.Repo, c.Path(mode+" template packages")))
-		c.Equal(string(c.ArchiveFile(mode+" template packages/devcontainer-template-minimal.tgz", ".devcontainer/devcontainer.json")),
+		namespace := "native-proof/" + mode + "-templates"
+		c.Run(mode+"-template-publish", program, "templates", "publish", relative(t, c.Repo, c.Path("templates")),
+			"--registry", os.Getenv("FEATURE_REGISTRY"), "--namespace", namespace)
+		c.Run(mode+"-template-apply", program, "templates", "apply", "--template-id", os.Getenv("FEATURE_REGISTRY")+"/"+namespace+"/minimal:1",
+			"--workspace-folder", relative(t, c.Repo, c.Path(mode+" template result")))
+		c.Equal(string(c.Read(mode+" template result/.devcontainer/devcontainer.json")),
 			string(c.Read("templates/minimal/.devcontainer/devcontainer.json")))
 	}
 }

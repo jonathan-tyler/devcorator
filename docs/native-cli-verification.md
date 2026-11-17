@@ -45,7 +45,7 @@ manifests, before/after source hashes and exact-ID target inspections.
 
 The campaign checks:
 
-- Native and wrapped Feature/Template packaging effects, manifest inspection,
+- Native and wrapped Feature packaging and Template publish/apply effects, manifest inspection,
   configuration JSON, caller-relative paths, child cwd, argv boundaries, opaque
   wrapper-looking child arguments, stderr and a delegated failure status.
 - Default, settings-relative and explicit caller-relative engine paths, including
@@ -64,6 +64,10 @@ signal propagation, malformed/missing/mismatched CLI admission, invalid settings
 and synthetic auth error paths. The live campaign is representative interoperability
 proof, not every upstream flag, Docker/Compose support, private authentication or
 agent usefulness. Source-only tests cannot replace it.
+
+The direct native `up` baseline uses `--no-lockfile` to avoid an intentional
+authoring write. Wrapped automatic overlays run without that opt-out and must
+preserve the source lockfile. Both retain the same native Feature graph semantics.
 
 ## Lifecycle disposition
 

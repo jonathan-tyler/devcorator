@@ -49,7 +49,8 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 			want := []string{"build", "--docker-path", filepath.Join(settingsDirectory, "configured tools", "engine"), "--docker-compose-path", "compose-on-path", "--image-name", "example.test/result:1"}
 
 			if explicit {
-				want = args
+				want = []string{"build", "--image-name", "example.test/result:1", "--docker-path",
+					filepath.Join(command.Dir, "caller tools/engine"), "--docker-compose-path=" + filepath.Join(command.Dir, "caller tools/compose")}
 			}
 
 			if observed := observe(t, path); !reflect.DeepEqual(observed.Args, want) || observed.Cwd != command.Dir {

@@ -140,9 +140,10 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 
 			observed := observe(t, path)
 
-			if operation == "up" && observed.Engine != "./caller tools/engine" {
+			if operation == "up" && observed.Engine != filepath.Join(command.Dir, "caller tools/engine") {
 				t.Fatalf("explicit caller-relative engine was not selected: %q", observed.Engine)
 			}
+
 			build := observed.Config["build"].(map[string]any)
 
 			if build["dockerfile"] != filepath.Join(command.Dir, "Containerfile") || build["context"] != command.Dir {

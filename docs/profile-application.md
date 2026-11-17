@@ -61,6 +61,8 @@ Configured relative filesystem paths are relative to the settings directory;
 executable basenames use `PATH`. Explicit native `--docker-path` and
 `--docker-compose-path` override settings and remain caller-relative, including
 paths with spaces. Paths are not shell-evaluated, installed or written back.
+Explicit filesystem-relative provider paths are made absolute from the caller's
+cwd before delegation, so native subprocess cwd changes do not reinterpret them.
 Provider defaults are passed only to commands supporting those flags; `set-up`
 receives only the engine path and `outdated` receives neither. There is no wrapper
 Compose probe for image/build operations. Configurable paths do not establish a

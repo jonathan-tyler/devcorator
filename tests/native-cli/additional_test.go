@@ -2,6 +2,7 @@ package nativecli_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ func (parent *campaign) additional(t *testing.T) {
 	project := c.project("additional", map[string]any{c.ref("common"): map[string]any{"value": "project"}})
 	features := map[string]any{c.ref("common"): map[string]any{"value": "overlay"}, c.ref("soft"): map[string]any{}}
 	profile := c.profile("additional", features)
+	features[c.ref("extra")] = map[string]any{}
 	additional, err := json.Marshal(features)
 
 	labtest.Must(t, err)
@@ -38,10 +40,22 @@ func (parent *campaign) additional(t *testing.T) {
 	c.Equal(buildResult["outcome"], "success")
 	id := c.start("additional-up", c.binary, project, options...)
 	installed := c.markers("additional", id)
-	c.Equal(len(installed), 2)
+	c.Equal(len(installed), 3)
 	c.Equal(strings.Count(strings.Join(installed, "\n"), "common:project"), 1)
 	c.Equal(strings.Contains(strings.Join(installed, "\n"), "common:overlay"), false)
 	c.Contains(strings.Join(installed, "\n"), "soft:default")
+	c.Contains(strings.Join(installed, "\n"), "extra:default")
+	directProject := c.project("additional-direct", map[string]any{c.ref("common"): map[string]any{"value": "project"}})
+	c.protect("additional-direct", directProject)
+	features[c.ref("common")] = map[string]any{"value": "project"}
+	directAdditional, err := json.Marshal(features)
+
+	labtest.Must(t, err)
+	directID := c.start("additional-direct", "devcontainer", directProject, "--additional-features", string(directAdditional))
+	directInstalled := c.markers("additional-direct", directID)
+	slices.Sort(installed)
+	slices.Sort(directInstalled)
+	c.Equal(installed, directInstalled)
 
 	conflict, err := json.Marshal(map[string]any{c.ref("common"): map[string]any{"value": "conflicting"}})
 
