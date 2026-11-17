@@ -81,7 +81,7 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 				program := "devcontainer"
 				features := map[string]any{c.ref("extra"): map[string]any{}}
 				profile := c.profile(name, features)
-				options := []string{"--config", fixture.config, "--workspace-folder", fixture.project, "--additional-features", `{"` + c.ref("extra") + `":{}}`, "--no-lockfile"}
+				options := []string{"--config", fixture.config, "--workspace-folder", fixture.project, "--additional-features", `{"` + c.ref("extra") + `":{}}`}
 
 				if scenario.name == "named" {
 					c.JSON(filepath.Join(name+" caller with spaces", "nested project/.devcontainer/second choice/devcontainer.json"), map[string]any{"name": "same display name", "image": c.image})
@@ -113,6 +113,9 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 				if mode == "wrapped" {
 					c.Contains(diagnostics, fixture.config)
 					c.Contains(diagnostics, fixture.project)
+				} else {
+					// Inspection has no lockfile flag; native authoring operations do.
+					options = append(options, "--no-lockfile")
 				}
 
 				build := append([]string{"build", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--buildkit=never"}, options...)
