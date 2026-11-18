@@ -1,0 +1,94 @@
+# Workspace containers
+
+Use `list`, `stop`, `down` and `exec` to inspect or act on one existing
+single-container workspace. These commands do not create an environment, install
+profiles, select a profile, or remember a previous choice.
+
+```console
+devcorator list --json
+devcorator list --workspace-folder /absolute/checkout --all
+devcorator stop --container-id <full-id>
+devcorator down --workspace-folder /absolute/checkout --config /absolute/config.json
+devcorator exec --container-id <full-id> -- sh -c 'printf "%s\n" "$HOME"'
+```
+
+## Inventory and identity
+
+By default, `list` selects the caller's current directory itself. It does not
+search parent directories or nested projects. `--workspace-folder` selects a
+different exact workspace without reading or picking configuration files.
+Only running containers appear unless `--all` is supplied. An empty inventory
+succeeds; JSON output is `[]`.
+
+The human table shows full ID, name, state, workspace and config. `--json` emits
+an array with string fields `id`, `name`, `state`, `workspaceFolder` and a
+string-or-null `configFile`. Diagnostics and terminal UI use stderr, not JSON
+stdout. A missing config is shown as `unknown` in the table and `null` in JSON.
+
+Identity comes from inspected primary metadata: `devcontainer.local_folder`,
+`devcontainer.config_file` for native-created subjects, and
+`devcorator.source-config` for wrapped subjects. Wrapped effective-config paths
+are temporary execution state, not original config identity. Conflicting or
+nonabsolute identity metadata is not silently adopted. A verified workspace
+without original config metadata remains visible but requires a deliberate
+`--container-id` for an action. No verified primary workspace means no listing
+match, even if a name, image or incidental bind mount resembles the checkout.
+
+Workspace, config and instance are different identities: one config may be used
+by several workspaces, and identical workspace/config labels may belong to
+several distinct container IDs. Names are presentation, not selection keys.
+Selectors are absolute, lexically normalized host paths; use the same canonical
+checkout paths used at creation, not interchangeable symlink aliases.
+
+## Selection and actions
+
+Actions accept `--workspace-folder`, `--config` and `--container-id`. Every
+supplied selector must agree with inspected metadata. An explicit ID must be the
+full runtime ID, not a name or abbreviated prefix; it does not bypass consistency
+checks. With no selectors, actions use the caller's current directory. Config
+alone can match across workspaces; ID alone does not implicitly add the caller's
+workspace. Repeated contradictory selectors fail. For native `exec`, a supplied
+`--override-config` is also an original-config selector and must agree with any
+`--config`; it is not permission to change the running environment's identity.
+
+No eligible match fails with a diagnostic. One match is selected directly.
+Several matches require the terminal picker or explicit selectors in scripts.
+The picker displays each instance's ID/name/state/workspace/config; even
+duplicate names and identical label sets remain distinct choices. Canceling has
+no effect. The selected exact ID is inspected again before action. If it has
+disappeared or its identity/state changed, the command fails without choosing a
+replacement. Runtime state can still change after inspection; a runtime error
+is returned rather than retrying against another instance.
+
+- `stop` selects a running instance and retains it after stopping. Only an
+  explicit ID permits an already-stopped no-op success, with an unchanged message.
+- `down` can select a running or stopped instance. It stops a running selection,
+  reinspects it, then removes that exact ID without force or volume removal.
+  It requests no image, network, volume, unrelated-container, prune or Compose
+  teardown operation. A stop followed by failed revalidation/removal can leave
+  the selected container stopped; inspect it before retrying.
+- `exec [OPTIONS] COMMAND [ARGS...]` requires a running selection. The wrapper
+  validates identity, then forwards the admitted native CLI an exact
+  `--container-id`; it does not perform a native label-based first-match lookup.
+  Child arguments after the command or `--` are opaque. Native streams, exit
+  status, signals and terminal descriptors are preserved. Wrapper selectors and
+  provider options precede the child. Native `--id-label` is not a supported
+  action selector; use workspace/config/full-ID selection instead.
+
+Engine and Compose-provider settings use the ordinary `dockerPath` and
+`dockerComposePath` defaults, with explicit native-path options taking precedence.
+List/stop/down use the runtime directly and do not require the Dev Container CLI.
+Exec admits the exact supported CLI version before runtime inspection. The
+supported engine is rootless Podman; configurable paths do not establish tested
+Docker, Compose or platform support.
+
+## Verification boundary
+
+Run `go test -count=1 ./...` inside the canonical development environment for
+controlled runtime-adapter, native-process, picker/PTY, settings and architecture
+checks. These tests observe requested operations and synthetic state transitions.
+They do not establish real-engine label production, real stop/removal/exec, or
+actual volume/image/network and unrelated-subject preservation. Those require
+separate engine-backed verification with owned disposable subjects and data
+sentinels. See [development environment](development-environment.md) for entry
+and scoped shutdown.

@@ -1,10 +1,11 @@
 # Application architecture
 
 Devcorator exposes facility-independent help, native Dev Container CLI forwarding,
-explicit profile application for `up`, `build` and `read-configuration`, plus local
-registry management. Help requires no engine, network or external
-CLI. Functional orchestration requires the installed Dev Container CLI and rootless
-Podman; the distroless `runtime` image does not bundle those external facilities.
+explicit profile application for `up`, `build` and `read-configuration`, existing
+workspace container lifecycle, plus local registry management. Help requires no
+engine, network or external CLI. Native orchestration requires the installed Dev
+Container CLI and rootless Podman; direct workspace list/stop/down require only
+the runtime. The distroless `runtime` image does not bundle those external facilities.
 See [profile application](profile-application.md) for supported inputs and runtime auth.
 
 ## Ownership and dependencies
@@ -25,6 +26,12 @@ See [profile application](profile-application.md) for supported inputs and runti
   owns instance identity, ownership/refusal policy, image adoption and readiness
   orchestration, with engine and readiness ports. Its infrastructure implements
   Podman, temporary build-context materialization and loopback HTTP probes.
+- `components/lifecycle` owns inspected primary workspace/config identity,
+  eligible instance sets, exact-ID revalidation and safe stop/removal. Its public
+  root exposes inventory, candidates and a revalidated action; runtime process
+  access stays in local infrastructure. The CLI maps settings and selectors,
+  renders table/JSON and picker choices, and forwards native exec to the validated
+  ID. It owns no destructive policy. See [workspace containers](workspace-containers.md).
 - Root `registry/` is an independently buildable Distribution application.
   It has no dependency on Go management. An embedded resource package delivers
   that same build context to the native executable; the registry adapter consumes
@@ -35,7 +42,7 @@ Core must not depend on infrastructure; components must not depend on commands.
 Go enforces internal visibility and package cycles. `architecture/` checks the
 remaining transitive dependency directions and collapsed component cycles using
 the actual loaded package graph.
-The profiles and registry components have no sibling edges. When adding components, keep
+The profiles, registry and lifecycle components have no sibling edges. When adding components, keep
 their collapsed graph acyclic as well as their individual package graph.
 Production imports are checked for the supported Linux/amd64 default build context;
 new build tags/platforms require corresponding verification.

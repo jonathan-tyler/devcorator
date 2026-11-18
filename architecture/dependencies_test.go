@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,10 +86,12 @@ func violations(graph map[string][]string) []string {
 			isDriver := strings.HasPrefix(target, module+"cmd/")
 			coreToInfrastructure := strings.Contains(source, "/internal/core") && strings.Contains(target, "/internal/infrastructure")
 			registryProfile := (owner == "registry" && dependencyOwner == "profiles") || (owner == "profiles" && dependencyOwner == "registry")
+			reverseLifecycle := (owner == "profiles" || owner == "registry") && dependencyOwner == "lifecycle"
+			siblingInternals := owner != dependencyOwner && dependencyOwner != "" && strings.Contains(target, "/internal/") && slices.Contains(graph[source], target)
 			sharedKernel := dependencyOwner == "shared" || dependencyOwner == "kernel"
 			presentationSDK := strings.HasPrefix(target, "github.com/manifoldco/promptui") || strings.HasPrefix(target, "github.com/chzyer/readline") || strings.HasPrefix(target, "github.com/creack/pty")
 
-			if isDriver || coreToInfrastructure || registryProfile || sharedKernel || presentationSDK {
+			if isDriver || coreToInfrastructure || registryProfile || reverseLifecycle || siblingInternals || sharedKernel || presentationSDK {
 				result = append(result, source+" must not depend on "+target)
 			}
 
@@ -174,6 +177,10 @@ func TestDependencyPolicy(t *testing.T) {
 		{"profiles cannot use registry", map[string][]string{component: {module + "components/registry"}}, false},
 		{"no shared kernel", map[string][]string{component: {module + "components/shared"}}, false},
 		{"picker SDK stays in commands", map[string][]string{component: {"github.com/manifoldco/promptui"}}, false},
+		{"lifecycle composition", map[string][]string{driver: {module + "components/lifecycle"}, module + "components/lifecycle": {module + "components/lifecycle/internal/core", module + "components/lifecycle/internal/infrastructure"}, module + "components/lifecycle/internal/infrastructure": {module + "components/lifecycle/internal/core"}}, true},
+		{"profiles cannot import lifecycle", map[string][]string{component: {module + "components/lifecycle"}}, false},
+		{"lifecycle cannot use sibling internals", map[string][]string{module + "components/lifecycle": {core}}, false},
+		{"lifecycle cannot use picker SDK", map[string][]string{module + "components/lifecycle": {"github.com/manifoldco/promptui"}}, false},
 		{"no global workflow helper", map[string][]string{component: {module + "workflow"}, module + "workflow": {}}, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {

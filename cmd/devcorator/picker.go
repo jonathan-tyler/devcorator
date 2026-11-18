@@ -31,7 +31,7 @@ func terminalText(text string) string {
 
 func pick(label string, choices []pickerChoice) (string, error) {
 	if !readline.IsTerminal(int(os.Stdin.Fd())) || !readline.IsTerminal(int(os.Stderr.Fd())) {
-		return "", fmt.Errorf("multiple project configurations require a terminal; specify --config and, if needed, --workspace-folder")
+		return "", fmt.Errorf("multiple choices require a terminal; specify an explicit selector")
 	}
 
 	items := make([]string, len(choices))

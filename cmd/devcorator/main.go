@@ -32,6 +32,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		switch args[0] {
 		case "registry":
 			return runRegistry(args[1:], stdout, stderr)
+		case "list", "stop", "down", "exec":
+			return runLifecycle(args, stdout, stderr)
 		}
 	}
 
@@ -44,7 +46,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator <devcontainer command> [native options]\n       devcorator <up|build|read-configuration> [--profile DIR] [native options]\n       devcorator registry <build|start|stop|status> [options]\n\nForwards the installed supported Dev Container CLI command surface without a shell.\nDefaults: Podman and podman-compose; explicit native executable paths override settings.\nRegistry management uses rootless Podman independently of the Dev Container CLI.\nHelp requires no tools or configuration. External execution tools are not bundled.\n\nOptions:\n  -h, --help  Show wrapper help.\n")
+	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator <devcontainer command> [native options]\n       devcorator <up|build|read-configuration> [--profile DIR] [native options]\n       devcorator list [--workspace-folder DIR] [--all] [--json]\n       devcorator <stop|down|exec> [--workspace-folder DIR] [--config FILE] [--container-id ID] [options]\n       devcorator registry <build|start|stop|status> [options]\n\nForwards the installed supported Dev Container CLI command surface without a shell.\nWorkspace lifecycle selects inspected instances; exec forwards using the selected exact ID.\nDefaults: Podman and podman-compose; explicit native executable paths override settings.\nRegistry and direct workspace management use rootless Podman independently of the Dev Container CLI.\nHelp requires no tools or configuration. External execution tools are not bundled.\n\nOptions:\n  -h, --help  Show wrapper help.\n")
 
 	if err != nil {
 		fmt.Fprintf(stderr, "devcorator: write help: %v\n", err)

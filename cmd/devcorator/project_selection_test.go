@@ -105,7 +105,7 @@ func TestProjectSelectionRejectsBeforeNativeEffects(t *testing.T) {
 			expected := "no eligible project configuration"
 
 			if count == 2 {
-				expected = "multiple project configurations require a terminal"
+				expected = "multiple choices require a terminal"
 			}
 
 			if err == nil || !strings.Contains(stderr.String(), expected) || stdout.Len() != 0 {
@@ -167,6 +167,10 @@ func TestExplicitConfigBypassesPickerAndWorkspaceOverridesLayout(t *testing.T) {
 }
 
 func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, error) {
+	return terminalSelectionFor(t, command, keys, "Select project configuration")
+}
+
+func terminalSelectionFor(t *testing.T, command *exec.Cmd, keys, prompt string) (string, error) {
 	t.Helper()
 	master, slave, err := pty.Open()
 
@@ -194,7 +198,7 @@ func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, er
 			count, err := master.Read(buffer)
 			output.Write(buffer[:count])
 
-			if strings.Contains(output.String(), "Select project configuration") {
+			if strings.Contains(output.String(), prompt) {
 				_, _ = io.WriteString(master, keys)
 				transcript <- output.String()
 				_, _ = io.Copy(io.Discard, master)
