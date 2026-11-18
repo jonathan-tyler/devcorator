@@ -219,10 +219,12 @@ checks create temporary source inputs only; they neither build an image nor run
 Feature installation or lifecycle hooks. They preserve the Containerfile's COPY
 instruction but do not observe an engine consuming its input bytes.
 
-Real CLI/Podman builds for both layouts still need separate verification of actual
-parent payload and profile marker bytes, installed user/cwd/hooks, final project
-build, unchanged sources and exact-ID lifecycle disposition. Controlled source
-success does not establish that system proof.
+For actual CLI/Podman builds of both layouts, run the independently selectable
+`MonorepoParentBuilds` slice in [native CLI verification](native-cli-verification.md).
+It reads parent payload, child/final build content and profile marker bytes from
+distinct native/wrapped targets, observes user/cwd/hooks and checks unchanged
+sources and exact-ID lifecycle disposition. Controlled source success alone does
+not establish that system proof.
 
 ### Broader checks
 
