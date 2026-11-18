@@ -240,7 +240,9 @@ func controlledCommand(t *testing.T, binary string, args ...string) (*exec.Cmd, 
 	observation := filepath.Join(t.TempDir(), "observation.json")
 	command := exec.Command(binary, args...)
 	command.Dir = workspace
-	command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "DEVCORATOR_PROCESS_ENDPOINT=1", "OBSERVATION=" + observation}
+	// Controlled endpoints have no background work at exit. Keep race detection enabled
+	// without paying its default one-second exit delay on every native/engine probe.
+	command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "DEVCORATOR_PROCESS_ENDPOINT=1", "OBSERVATION=" + observation, "GORACE=atexit_sleep_ms=0"}
 	return command, observation
 }
 
