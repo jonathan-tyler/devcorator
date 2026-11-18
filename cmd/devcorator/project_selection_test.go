@@ -193,16 +193,15 @@ func terminalSelectionFor(t *testing.T, command *exec.Cmd, keys, prompt string) 
 	go func() {
 		var output strings.Builder
 		buffer := make([]byte, 4096)
+		sent := false
 
 		for {
 			count, err := master.Read(buffer)
 			output.Write(buffer[:count])
 
-			if strings.Contains(output.String(), prompt) {
+			if !sent && strings.Contains(output.String(), prompt) {
 				_, _ = io.WriteString(master, keys)
-				transcript <- output.String()
-				_, _ = io.Copy(io.Discard, master)
-				return
+				sent = true
 			}
 
 			if err != nil {
