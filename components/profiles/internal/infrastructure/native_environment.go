@@ -78,14 +78,18 @@ func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selectio
 		*folder = canonical
 	}
 
-	if request.Config != "" {
-		absolute, err := filepath.Abs(request.Config)
+	for _, config := range []*string{&request.Config, &request.OverrideConfig} {
+		if *config == "" {
+			continue
+		}
+
+		absolute, err := filepath.Abs(*config)
 
 		if err != nil {
 			return core.Selection{}, err
 		}
 
-		request.Config = absolute
+		*config = absolute
 	}
 
 	profile := map[string]json.RawMessage{"features": json.RawMessage(`{}`)}

@@ -15,15 +15,28 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 		workspace = invocation.workspace
 	}
 
-	if invocation.config != "" {
-		project, err := profiles.ResolveProject(invocation.config, workspace)
+	if invocation.config != "" || invocation.override != "" {
+		path := invocation.config
+
+		if path == "" {
+			path = invocation.override
+		}
+
+		project, err := profiles.ResolveProject(path, workspace)
 
 		if err != nil {
 			return err
 		}
 
-		invocation.config, invocation.workspace = project.Config, project.Workspace
-		fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
+		invocation.workspace = project.Workspace
+
+		if invocation.config != "" {
+			invocation.config = project.Config
+		} else {
+			invocation.override = project.Config
+		}
+
+		fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", project.Config, project.Workspace)
 		return nil
 	}
 

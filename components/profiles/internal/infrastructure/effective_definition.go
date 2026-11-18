@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,30 +29,45 @@ func projectConfig(workspace string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("project requires .devcontainer/devcontainer.json or .devcontainer.json")
+	return "", fmt.Errorf("project requires .devcontainer/devcontainer.json or .devcontainer.json: %w", os.ErrNotExist)
+}
+
+func sourceConfig(request core.ApplyRequest) (string, error) {
+	if request.Config != "" {
+		return request.Config, nil
+	}
+
+	path, err := projectConfig(request.WorkspaceFolder)
+
+	if errors.Is(err, os.ErrNotExist) && request.OverrideConfig != "" {
+		return filepath.Join(request.WorkspaceFolder, ".devcontainer", "devcontainer.json"), nil
+	}
+
+	return path, err
 }
 
 func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection core.Selection) (core.Effective, error) {
 	request := selection.Request
-	original := request.Config
-	var err error
-
-	if original == "" {
-		original, err = projectConfig(request.WorkspaceFolder)
-	}
+	original, err := sourceConfig(request)
 
 	if err != nil {
 		return core.Effective{}, err
 	}
 
-	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, request.AdditionalInputs, native.Diagnostics)
+	contents := original
+
+	if request.OverrideConfig != "" {
+		contents = request.OverrideConfig
+	}
+
+	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, contents, request.AdditionalInputs, native.Diagnostics)
 	defer release()
 
 	if err != nil {
 		return core.Effective{}, err
 	}
 
-	object, err := readObject(original)
+	object, err := readObject(contents)
 
 	if err != nil {
 		return core.Effective{}, err

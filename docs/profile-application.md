@@ -95,6 +95,8 @@ Explicit `--config` (or native `--override-config`) bypasses discovery and the p
 Its supported layout derives P; a nonstandard config requires `--workspace-folder`.
 When both are supplied, `--config` determines source identity and project selection;
 `--override-config` supplies the contents to stage, not a third identity axis.
+Relative project Feature/build inputs and lockfiles remain rooted at the source
+config, even when the override file is in another directory.
 An explicit workspace, including the native positional build workspace, overrides
 derived P. Relative inputs resolve from caller cwd, before staging. Selection is
 reported with the config and workspace paths on stderr, never native JSON stdout.

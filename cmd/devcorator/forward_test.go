@@ -28,6 +28,7 @@ type processObservation struct {
 	Engine   string
 	Terminal []bool
 	Input    string
+	Lock     string
 }
 
 func TestMain(m *testing.M) {
@@ -59,6 +60,8 @@ func TestMain(m *testing.M) {
 				path := os.Args[index+2]
 				data, _ := os.ReadFile(path)
 				_ = json.Unmarshal(data, &observation.Config)
+				lock, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "devcontainer-lock.json"))
+				observation.Lock = string(lock)
 
 				if features, ok := observation.Config["features"].(map[string]any); ok {
 					for reference := range features {

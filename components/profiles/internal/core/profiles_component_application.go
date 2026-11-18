@@ -13,6 +13,7 @@ type ApplyRequest struct {
 	DockerPath        string
 	DockerComposePath string
 	Config            string
+	OverrideConfig    string
 	Arguments         []string
 	AdditionalInputs  []string
 }

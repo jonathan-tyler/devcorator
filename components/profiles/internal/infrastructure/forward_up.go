@@ -200,19 +200,7 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 	}
 
 	request.WorkspaceFolder = workspace
-	config := nativeOption(request.Arguments, "--config")
-
-	if config == "" {
-		config, _ = projectConfig(workspace)
-
-		if request.Config != "" && nativeOption(request.Arguments, "--override-config") == "" {
-			config = request.Config
-		}
-
-		if config == "" && nativeOption(request.Arguments, "--override-config") != "" {
-			config = filepath.Join(workspace, ".devcontainer", "devcontainer.json")
-		}
-	}
+	config, _ := sourceConfig(request)
 
 	if config != "" {
 		config, _ = filepath.Abs(config)

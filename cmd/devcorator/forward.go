@@ -156,10 +156,6 @@ func parseInvocation(args []string) (invocation, error) {
 		}
 	}
 
-	if result.override != "" && result.config == "" {
-		result.config = result.override
-	}
-
 	return result, nil
 }
 
@@ -222,16 +218,11 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 	additional := ""
 	releaseFeatures := func() {}
-	inputConfig := invocation.config
-
-	if invocation.override != "" {
-		inputConfig = invocation.override
-	}
 
 	if args[0] != "up" && (invocation.profile != "" || len(invocation.additional) > 0) {
 		var effective profiles.ProfilesDefinition
 		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: inputConfig,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
 			AdditionalInputs: invocation.additional,
 		}, featureDiagnostics{stderr})
 
@@ -251,7 +242,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 	if args[0] == "up" {
 		request := profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: inputConfig,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
 			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}
