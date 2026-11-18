@@ -265,3 +265,6 @@ payload ownership and install-time ordering. Embedded terminal selection and no-
 rejections use the same executable and admitted CLI. Source snapshots and an unrelated
 synthetic sentinel guard preservation; exact owned targets are removed on cleanup.
 Development-lab shutdown remains the host caller's separate responsibility.
+The fixture's explicitly selected Podman provider adds unique names and CPU, memory,
+process and no-new-privileges limits to its disposable targets. These are test safety
+controls, not profile fields or an image-metadata `runArgs` contract.

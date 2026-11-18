@@ -23,6 +23,7 @@ type modeProof struct {
 	profile       string
 	image         string
 	portableImage string
+	engine        string
 }
 
 // TestProfileModesRuntime traverses the built wrapper, native CLI and actual engine.
@@ -90,10 +91,14 @@ func TestProfileModesRuntime(t *testing.T) {
 
 	l.Copy(filepath.Join(fixture, "modes/profile"), l.Path("profiles/selected"))
 	l.Copy(filepath.Join(fixture, "modes/assert.sh"), l.Path("caller/assert.sh"))
+	l.Copy(filepath.Join(fixture, "modes/target-podman.sh"), l.Path("target-podman"))
+	labtest.Must(t, os.Chmod(l.Path("target-podman"), 0700))
 	l.Setenv("MODE_PROFILE_IMAGE", profileImage)
 	l.Setenv("MODE_SUBJECT_NAME", l.Owner+"-initial")
 
-	p := &modeProof{Lab: l, binary: binary, profile: l.Path("profiles/selected"), image: projectImage, portableImage: profileImage}
+	p := &modeProof{Lab: l, binary: binary, profile: l.Path("profiles/selected"), image: projectImage,
+		portableImage: profileImage, engine: l.Path("target-podman")}
+
 	imageConfig := p.project("image", fixture, false)
 	buildConfig := p.project("build", fixture, true)
 
@@ -166,7 +171,7 @@ func (p *modeProof) protect(name string, paths ...string) {
 }
 
 func (p *modeProof) exercise(name, origin, workspace string, options []string) {
-	args := append([]string{"--profile", p.profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}, options...)
+	args := append([]string{"--profile", p.profile, "--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false"}, options...)
 
 	if name != "portable" {
 		args = append(args, "--additional-features", `{"./extra":{"message":"additional-loses"}}`)
@@ -190,6 +195,20 @@ func (p *modeProof) exercise(name, origin, workspace string, options []string) {
 	p.Equal(len(containers), 1)
 	p.Equal(containers[0].ID, result.ContainerID)
 	p.Equal(containers[0].Config.User, "nonroot")
+
+	limits := labtest.Decode[[]struct {
+		Name       string
+		HostConfig struct {
+			Memory, CpuQuota, PidsLimit int64
+			SecurityOpt                 []string
+		}
+	}](p.T, []byte(p.Read(name+"-independent-inspect.json")))
+
+	p.Equal(limits[0].Name, p.Owner+"-"+name)
+	p.Equal(limits[0].HostConfig.Memory, int64(512*1024*1024))
+	p.Equal(limits[0].HostConfig.CpuQuota, int64(100000))
+	p.Equal(limits[0].HostConfig.PidsLimit, int64(128))
+	p.Contains(strings.Join(limits[0].HostConfig.SecurityOpt, " "), "no-new-privileges")
 
 	mounted := false
 
