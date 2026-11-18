@@ -12,7 +12,8 @@ for setting in GOMODCACHE GOCACHE; do
     GOCACHE) expected=/home/nonroot/.cache/go-build ;;
   esac
 
-  if [[ $(go env "$setting") != "$expected" ]] ||
+  # Reject fallback settings before Go can initialize private toolchain cache state.
+  if [[ ${!setting:-} != "$expected" || $(go env "$setting") != "$expected" ]] ||
      ! grep -q " $expected " /proc/self/mountinfo ||
      [[ ! -f "$expected/.devcorator-cache-ready" ]] ||
      ! probe=$(mktemp "$expected/.access.XXXXXX"); then
