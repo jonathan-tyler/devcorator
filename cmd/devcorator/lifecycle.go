@@ -244,7 +244,16 @@ func runLifecycle(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	targets, err := component.Candidates(ctx, invocation.selectors, action)
+	var targets []lifecycle.LifecycleTarget
+
+	switch action {
+	case "stop":
+		targets, err = component.StopCandidates(ctx, invocation.selectors)
+	case "down":
+		targets, err = component.DownCandidates(ctx, invocation.selectors)
+	case "exec":
+		targets, err = component.ExecCandidates(ctx, invocation.selectors)
+	}
 
 	if err != nil {
 		return reportProcessError(err, stderr)
@@ -272,14 +281,24 @@ func runLifecycle(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	unchanged, err := component.Act(ctx, invocation.selectors, action, selected)
+	unchanged := false
+	selectedID := selected.ID
+
+	switch action {
+	case "stop":
+		unchanged, err = component.Stop(ctx, invocation.selectors, selected)
+	case "down":
+		err = component.Down(ctx, invocation.selectors, selected)
+	case "exec":
+		selectedID, err = component.ValidateExec(ctx, invocation.selectors, selected)
+	}
 
 	if err != nil {
 		return reportProcessError(err, stderr)
 	}
 
 	if action == "exec" {
-		forwarded := []string{"exec", "--docker-path", invocation.engine, "--docker-compose-path", invocation.compose, "--container-id", selected.ID}
+		forwarded := []string{"exec", "--docker-path", invocation.engine, "--docker-compose-path", invocation.compose, "--container-id", selectedID}
 		forwarded = append(forwarded, invocation.native...)
 		return delegate(forwarded, stdout, stderr)
 	}

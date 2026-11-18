@@ -57,7 +57,7 @@ func TestPublicLifecycleIdentitySelectionAndRevalidation(t *testing.T) {
 	}
 
 	selectors := lifecycle.LifecycleSelectors{ContainerID: "exact-id", WorkspaceFolder: "/workspace", ConfigFile: "/workspace/config.json"}
-	candidates, err := component.Candidates(ctx, selectors, "stop")
+	candidates, err := component.StopCandidates(ctx, selectors)
 
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("selection: %v %v", candidates, err)
@@ -66,7 +66,7 @@ func TestPublicLifecycleIdentitySelectionAndRevalidation(t *testing.T) {
 	changed := candidates[0]
 	changed.WorkspaceFolder = "/changed"
 
-	if _, err := component.Act(ctx, selectors, "stop", changed); err == nil {
+	if _, err := component.Stop(ctx, selectors, changed); err == nil {
 		t.Fatal("changed selection was accepted")
 	}
 
@@ -74,7 +74,7 @@ func TestPublicLifecycleIdentitySelectionAndRevalidation(t *testing.T) {
 		t.Fatal("rejected target caused effects")
 	}
 
-	unchanged, err := component.Act(ctx, selectors, "stop", candidates[0])
+	unchanged, err := component.Stop(ctx, selectors, candidates[0])
 
 	if err != nil || unchanged {
 		t.Fatalf("stop: unchanged=%v %v", unchanged, err)

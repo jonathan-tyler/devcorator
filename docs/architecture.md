@@ -28,8 +28,9 @@ See [profile application](profile-application.md) for supported inputs and runti
   Podman, temporary build-context materialization and loopback HTTP probes.
 - `components/lifecycle` owns inspected primary workspace/config identity,
   eligible instance sets, exact-ID revalidation and safe stop/removal. Its public
-  root exposes inventory, candidates and a revalidated action; runtime process
-  access stays in local infrastructure. The CLI maps settings and selectors,
+  root exposes inventory, operation-specific candidates, stop/down and exact-ID
+  exec validation; runtime process access stays in local infrastructure.
+  The CLI maps settings and selectors,
   renders table/JSON and picker choices, and forwards native exec to the validated
   ID. It owns no destructive policy. See [workspace containers](workspace-containers.md).
 - Root `registry/` is an independently buildable Distribution application.

@@ -3,6 +3,7 @@ package lifecycle
 
 import (
 	"context"
+
 	"github.com/jonathan-tyler/devcorator/components/lifecycle/internal/core"
 )
 
@@ -17,10 +18,26 @@ func (component LifecycleComponent) List(ctx context.Context, workspace string, 
 	return component.application.List(ctx, workspace, all)
 }
 
-func (component LifecycleComponent) Candidates(ctx context.Context, selectors LifecycleSelectors, action string) ([]LifecycleTarget, error) {
-	return component.application.Candidates(ctx, selectors, action)
+func (component LifecycleComponent) StopCandidates(ctx context.Context, selectors LifecycleSelectors) ([]LifecycleTarget, error) {
+	return component.application.StopCandidates(ctx, selectors)
 }
 
-func (component LifecycleComponent) Act(ctx context.Context, selectors LifecycleSelectors, action string, selected LifecycleTarget) (bool, error) {
-	return component.application.Act(ctx, selectors, action, selected)
+func (component LifecycleComponent) DownCandidates(ctx context.Context, selectors LifecycleSelectors) ([]LifecycleTarget, error) {
+	return component.application.DownCandidates(ctx, selectors)
+}
+
+func (component LifecycleComponent) ExecCandidates(ctx context.Context, selectors LifecycleSelectors) ([]LifecycleTarget, error) {
+	return component.application.ExecCandidates(ctx, selectors)
+}
+
+func (component LifecycleComponent) Stop(ctx context.Context, selectors LifecycleSelectors, selected LifecycleTarget) (bool, error) {
+	return component.application.Stop(ctx, selectors, selected)
+}
+
+func (component LifecycleComponent) Down(ctx context.Context, selectors LifecycleSelectors, selected LifecycleTarget) error {
+	return component.application.Down(ctx, selectors, selected)
+}
+
+func (component LifecycleComponent) ValidateExec(ctx context.Context, selectors LifecycleSelectors, selected LifecycleTarget) (string, error) {
+	return component.application.ValidateExec(ctx, selectors, selected)
 }

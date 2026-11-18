@@ -115,11 +115,19 @@ func (app LifecycleComponentApplication) List(ctx context.Context, workspace str
 	return app.inventory(ctx, Selectors{WorkspaceFolder: workspace}, "", all)
 }
 
-func (app LifecycleComponentApplication) Candidates(ctx context.Context, selectors Selectors, action string) ([]Target, error) {
-	if action != "stop" && action != "down" && action != "exec" {
-		return nil, fmt.Errorf("unsupported lifecycle action %q", action)
-	}
+func (app LifecycleComponentApplication) StopCandidates(ctx context.Context, selectors Selectors) ([]Target, error) {
+	return app.candidates(ctx, selectors, "stop")
+}
 
+func (app LifecycleComponentApplication) DownCandidates(ctx context.Context, selectors Selectors) ([]Target, error) {
+	return app.candidates(ctx, selectors, "down")
+}
+
+func (app LifecycleComponentApplication) ExecCandidates(ctx context.Context, selectors Selectors) ([]Target, error) {
+	return app.candidates(ctx, selectors, "exec")
+}
+
+func (app LifecycleComponentApplication) candidates(ctx context.Context, selectors Selectors, action string) ([]Target, error) {
 	targets, err := app.inventory(ctx, selectors, action, true)
 
 	if err != nil {
@@ -182,57 +190,72 @@ func (app LifecycleComponentApplication) inventory(ctx context.Context, selector
 	return targets, nil
 }
 
-// Act revalidates the selected instance immediately before any effect. Exec returns
-// the exact validated target for the driving process adapter, without a label lookup.
-func (app LifecycleComponentApplication) Act(ctx context.Context, selectors Selectors, action string, selected Target) (bool, error) {
+func (app LifecycleComponentApplication) revalidate(ctx context.Context, selectors Selectors, action string, selected Target) (Target, error) {
 	record, err := app.Runtime.Inspect(ctx, selected.ID)
 
 	if err != nil {
-		return false, fmt.Errorf("selected container disappeared or is unreadable: %w", err)
+		return Target{}, fmt.Errorf("selected container disappeared or is unreadable: %w", err)
 	}
 
 	current, err := identify(record)
 
 	if err != nil || !reflect.DeepEqual(current, selected) || !matches(current, selectors) || !eligible(current, action, selectors.ContainerID != "") {
-		return false, fmt.Errorf("selected container %s changed or no longer matches; refusing action without fallback", selected.ID)
+		return Target{}, fmt.Errorf("selected container %s changed or no longer matches; refusing action without fallback", selected.ID)
 	}
 
-	switch action {
-	case "exec":
-		return false, nil
-	case "stop":
-		if stopped(current.State) {
-			return true, nil
-		}
+	return current, nil
+}
 
-		return false, app.Runtime.Stop(ctx, current.ID)
-	case "down":
-		if current.State == "running" {
-			if err := app.Runtime.Stop(ctx, current.ID); err != nil {
-				return false, err
-			}
+// ValidateExec returns only the revalidated exact ID for the driving process adapter.
+func (app LifecycleComponentApplication) ValidateExec(ctx context.Context, selectors Selectors, selected Target) (string, error) {
+	current, err := app.revalidate(ctx, selectors, "exec", selected)
+	return current.ID, err
+}
 
-			record, err := app.Runtime.Inspect(ctx, current.ID)
+func (app LifecycleComponentApplication) Stop(ctx context.Context, selectors Selectors, selected Target) (bool, error) {
+	current, err := app.revalidate(ctx, selectors, "stop", selected)
 
-			if err != nil {
-				return false, fmt.Errorf("reinspect stopped container before removal: %w", err)
-			}
-
-			afterStop, err := identify(record)
-
-			if err != nil || !stopped(afterStop.State) {
-				return false, fmt.Errorf("container %s is not verifiably stopped; refusing removal", current.ID)
-			}
-
-			afterStop.State = current.State
-
-			if !reflect.DeepEqual(afterStop, current) {
-				return false, fmt.Errorf("container %s identity changed after stop; refusing removal", current.ID)
-			}
-		}
-
-		return false, app.Runtime.Remove(ctx, current.ID)
+	if err != nil {
+		return false, err
 	}
 
-	return false, fmt.Errorf("unsupported lifecycle action %q", action)
+	if stopped(current.State) {
+		return true, nil
+	}
+
+	return false, app.Runtime.Stop(ctx, current.ID)
+}
+
+func (app LifecycleComponentApplication) Down(ctx context.Context, selectors Selectors, selected Target) error {
+	current, err := app.revalidate(ctx, selectors, "down", selected)
+
+	if err != nil {
+		return err
+	}
+
+	if current.State == "running" {
+		if err := app.Runtime.Stop(ctx, current.ID); err != nil {
+			return err
+		}
+
+		record, err := app.Runtime.Inspect(ctx, current.ID)
+
+		if err != nil {
+			return fmt.Errorf("reinspect stopped container before removal: %w", err)
+		}
+
+		afterStop, err := identify(record)
+
+		if err != nil || !stopped(afterStop.State) {
+			return fmt.Errorf("container %s is not verifiably stopped; refusing removal", current.ID)
+		}
+
+		afterStop.State = current.State
+
+		if !reflect.DeepEqual(afterStop, current) {
+			return fmt.Errorf("container %s identity changed after stop; refusing removal", current.ID)
+		}
+	}
+
+	return app.Runtime.Remove(ctx, current.ID)
 }
