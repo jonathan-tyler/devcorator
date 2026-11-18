@@ -32,7 +32,8 @@ devcontainer exec "${provider[@]}" --container-id "$lab" bash
 ```
 
 The host-only setup helper exports the caller's UID/GID and socket selection and
-checks the rootless connection. To select a different **local, user-owned** Unix
+checks the rootless connection and provisions recognized Go cache volumes. To select a different
+**local, user-owned** Unix
 socket, export `DEV_PODMAN_SOCKET` before sourcing it. Save the `containerId` from
 `up` for entry and shutdown. The host provider replays native startup events from
 the launch timestamp so a fast start is not missed. Exact-ID entry avoids selecting
@@ -70,7 +71,7 @@ Product commands never perform this lookup.
 
 ## Socket and workspace constraints
 
-By default, only the checkout and user socket are mounted. The checkout must use the **same
+By default, the checkout, user socket and two Go cache volumes are mounted. The checkout must use the **same
 canonical absolute path** on the physical host and inside the development container: the host
 engine resolves sibling bind sources. Do not move it during a session or substitute
 a `/workspaces` alias. Remote hosts, Docker, Compose, and other platforms are not
@@ -86,6 +87,43 @@ Use only trusted code and extensions. Nonroot/no-new-privileges do not contain t
 authority. The development container's per-container SELinux label exception does not change host
 policy or relabel the socket. Never use privileged/rootful containers, TCP listeners,
 or permission broadening as a workaround.
+
+## Persistent Go caches
+
+Source the host setup helper before launching. It creates or recognizes two host-local
+named Podman volumes shared read-write by trusted consumers of the same rootless
+engine/account:
+
+- `devcorator-go-modules` mounts at `/home/nonroot/go/pkg/mod`, explicitly selected by
+  `GOMODCACHE`.
+- `devcorator-go-build-v1` mounts at `/home/nonroot/.cache/go-build`, explicitly selected
+  by `GOCACHE` for build and test artifacts.
+
+The helper records the host UID/GID, keep-id mapping and cache kind in volume labels.
+It locks each volume's root for first-use initialization, initializes only an empty
+recognized root with mode `0700`, and checks later access without repairing permissions.
+Unrecognized volumes, conflicting mappings and invalid initialization fail closed;
+inspect them rather than adopting or deleting existing contents. Readiness requires the
+actual mounted paths to be writable. Skipping setup must not be treated as local-cache reuse.
+
+These caches are not trust boundaries. Consumers must have compatible UID/GID and user
+namespaces. Different Go versions or targets alone do not need separate volumes; Go keys
+its cached artifacts. Incompatible external cgo/system libraries need a distinct build-cache
+namespace or explicit safe isolation **before use**. This setup does not determine that
+compatibility automatically.
+
+Only cache subdirectories are shared: home, the rest of GOPATH (including `bin`), GOBIN,
+module metadata, source and credentials remain private to each consumer/workspace.
+Image-installed tools such as `/usr/local/bin/gopls` are not masked. Normal cooperating
+Go dependency/build/test operations may overlap. Do not recursively chown, chmod or
+relabel caches, use ownership-changing mount options, or make them world-writable.
+The existing per-container SELinux label policy is retained; no private relabel is needed.
+
+Retain both volumes when stopping/removing a development container or cleaning its
+workspace. Whole-cache removal, `go clean -cache` and `go clean -modcache` require all
+consumers to be stopped first. Coordinate any maintenance across the engine/account;
+never prune unrelated volumes. Runtime mounts do not enter Containerfile builds, and
+neither production build/runtime behavior nor image-build caches use these volumes.
 
 ## Sharing one existing coordination file
 
@@ -178,6 +216,17 @@ CLI to build/start/execute a uniquely owned sibling. It correlates the host engi
 ID and canonical mount with fresh workspace content and tests missing socket failure.
 The host also tests inaccessible-socket rejection and verifies final shutdown.
 Do not run container-scoped probes or Go tests on the host.
+
+For focused shared-cache verification, run
+`bash .devcontainer/tests/host/verify-go-caches.sh` on the host. It launches two
+canonical development consumers with distinct synthetic workspaces, observes both
+Go tests active before releasing them, checks missing/read-only cache rejection,
+and recreates one consumer to verify retained module and build artifacts. It also
+checks private installed-bin/home state, populated setup reuse and sentinel safety.
+The verifier stops and retains its final development subjects; it removes only its
+owned replacement predecessor, access probes and disposable sentinel. Raw records
+remain under `tests/output/`. Serialize the entire campaign with other expensive
+verification using the same existing coordination file when one is in use.
 
 Run expensive builds serially after checking current host capacity (`free -h`,
 `df -h`, `podman stats --no-stream`). Build/runtime limits are authoritative in

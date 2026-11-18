@@ -83,6 +83,25 @@ func TestInstalledCLIMatchesAdmission(t *testing.T) {
 	}
 }
 
+func TestGoCacheSettingsAndFallbackRejection(t *testing.T) {
+	for setting, expected := range map[string]string{
+		"GOMODCACHE": "/home/nonroot/go/pkg/mod",
+		"GOCACHE":    "/home/nonroot/.cache/go-build",
+	} {
+		if actual := command(t, "go", "env", setting); actual != expected {
+			t.Fatalf("%s = %q, want %q", setting, actual, expected)
+		}
+
+		cmd := exec.Command("dev-environment-check")
+		cmd.Env = append(os.Environ(), setting+"="+t.TempDir())
+		out, err := cmd.CombinedOutput()
+
+		if err == nil || !strings.Contains(string(out), "Go cache unavailable: "+setting) {
+			t.Fatalf("private fallback accepted: err=%v output=%s", err, out)
+		}
+	}
+}
+
 func TestMissingSocketIsActionable(t *testing.T) {
 	cmd := exec.Command("dev-environment-check")
 	cmd.Env = append(os.Environ(), "CONTAINER_HOST=unix:///run/podman/absent.sock")

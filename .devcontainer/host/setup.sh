@@ -28,3 +28,6 @@ if [[ $(podman --remote --url "$CONTAINER_HOST" info --format '{{.Host.Security.
 fi
 
 command -v devcontainer >/dev/null || { printf 'Install the host Dev Container CLI first.\n' >&2; return 1; }
+
+# Keep provisioning at the existing setup seam, before the CLI can auto-create volumes.
+bash "$(dirname "${BASH_SOURCE[0]}")/go-caches.sh" || return "$?"
