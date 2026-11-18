@@ -84,7 +84,8 @@ func (l *Lab) observeUp(binary, phase, project, profile string) (NativeResult, e
 		return NativeResult{}, err
 	}
 
-	arguments := []string{"up", "--workspace-folder", project, "--profile", profile}
+	// Project and portable are now both launch choices; this consumer explicitly owns a project.
+	arguments := []string{"up", "--workspace-folder", project, "--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--profile", profile}
 	file, err := os.OpenFile(l.Path("native-arguments.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 
 	Must(l.T, err)

@@ -1,0 +1,8 @@
+# Reuse the maintained tiny nonroot fixture, not the development toolchain image.
+ARG BASE
+FROM ${BASE}
+USER 0
+ARG IDENTITY
+RUN printf '%s\n' "${IDENTITY}" > /usr/local/share/image-origin
+LABEL devcontainer.metadata='[{"containerUser":"nonroot","remoteUser":"nonroot","updateRemoteUserUID":false,"userEnvProbe":"none","runArgs":["--name=${localEnv:MODE_SUBJECT_NAME}","--cpus=1","--memory=512m","--pids-limit=128","--security-opt=no-new-privileges"]}]'
+USER nonroot

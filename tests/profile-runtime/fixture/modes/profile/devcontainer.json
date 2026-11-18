@@ -1,0 +1,8 @@
+{
+  "name": "Same profile name",
+  "image": "${localEnv:MODE_PROFILE_IMAGE}",
+  "features": {
+    "./features/dotfiles": {},
+    "./features/tools": {}
+  }
+}

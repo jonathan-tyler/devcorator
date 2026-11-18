@@ -236,13 +236,32 @@ unless `PROFILE_BINARY` selects an already lab-built executable. Its
 from the development-lab definition. Registry and auth configuration are isolated,
 not the developer's credentials.
 
-The entry script compiles and launches `TestLocalProfileRuntime` and
-`TestInterruptedTargetCleanup` from `tests/profile-runtime/`. The first owns real
+The entry script compiles and launches the runtime groups in `tests/profile-runtime/`.
+`TestLocalProfileRuntime` owns real
 local/OCI installation, absent-engine diagnostics, fresh/restart identity and
-source preservation. The second interrupts a child Go scenario after it records
+source preservation. `TestInterruptedTargetCleanup` interrupts a child Go scenario after it records
 an exact running target ID, then independently verifies owned-target removal and
 sentinel preservation. Both use `PROFILE_PROOF_DIR` and an externally supplied unique
 `TEST_RUN_PREFIX`; the interruption group writes adjacent `-interruption` output.
 Select either coherent group
 with the entry script's `-test.run` argument. Go handles catchable interruption and
 bounded cleanup; an uncatchable interruption still requires reconciling recorded IDs.
+
+For a registry-independent profile/project check, select `TestProfileModesRuntime`:
+
+```sh
+PROFILE_PROOF_DIR="$PWD/tests/output/unique-profile-check" \
+TEST_RUN_PREFIX=unique-profile-check \
+  bash tests/profile-runtime/exercise.sh -test.run '^TestProfileModesRuntime$'
+```
+
+Run this inside the canonical lab after acquiring any externally required engine
+coordination lock. Choose a new output path and resource prefix for each invocation.
+The group builds tiny contrasting profile and project images, a project Containerfile
+with a relative copied resource, and a self-contained local tools/dotfiles profile.
+It traverses actual `read-configuration`, `build` and fresh/reused `up` in both modes,
+then independently inspects image/build content, workspace mounts, nonroot home
+payload ownership and install-time ordering. Embedded terminal selection and no-effect
+rejections use the same executable and admitted CLI. Source snapshots and an unrelated
+synthetic sentinel guard preservation; exact owned targets are removed on cleanup.
+Development-lab shutdown remains the host caller's separate responsibility.
