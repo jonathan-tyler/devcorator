@@ -29,9 +29,13 @@ prepare_cache() (
   identity="v1:$DEV_UID:$DEV_GID:keep-id:$kind"
 
   # Explicit namespace-root ownership maps to the host caller under rootless keep-id.
-  # Creation is atomic; --ignore never changes an existing volume's metadata.
-  "${engine[@]}" volume create --ignore --uid 0 --gid 0 --opt nocopy \
-    --label devcorator.cache="$identity" "$name" >/dev/null
+  # --ignore never changes metadata, but Podman can still lose a concurrent create race.
+  # A failed create is recoverable only if inspection below recognizes the winner.
+  if ! creation=$("${engine[@]}" volume create --ignore --uid 0 --gid 0 --opt nocopy \
+    --label devcorator.cache="$identity" "$name" 2>&1); then
+    printf 'Go cache creation did not succeed for %s; validating existing volume before reuse: %s\n' "$name" "$creation" >&2
+  fi
+
   metadata=$("${engine[@]}" volume inspect "$name")
 
   if ! jq -e --arg identity "$identity" \
