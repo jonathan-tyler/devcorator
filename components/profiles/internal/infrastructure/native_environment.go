@@ -46,6 +46,10 @@ func (native NativeEnvironment) Version(ctx context.Context) (string, error) {
 }
 
 func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selection, error) {
+	if request.Mode == core.PortableMode && request.Config != "" {
+		return core.Selection{}, fmt.Errorf("portable mode contradicts an explicit project config")
+	}
+
 	folders := []*string{&request.WorkspaceFolder}
 
 	if request.ProfileFolder != "" {
@@ -187,6 +191,10 @@ func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRe
 func labels(request core.ApplyRequest) []string {
 	result := []string{"devcontainer.local_folder=" + request.WorkspaceFolder, "devcorator.profile=" + request.ProfileFolder}
 
+	if request.Mode == core.PortableMode {
+		result = append(result, "devcorator.mode=portable")
+	}
+
 	if request.Config != "" {
 		result = append(result, "devcorator.source-config="+request.Config)
 	}
@@ -228,6 +236,10 @@ func (native NativeEnvironment) Find(ctx context.Context, request core.ApplyRequ
 
 		if err := json.Unmarshal(output, &values); err != nil {
 			return core.Existing{}, fmt.Errorf("inspect environment labels: %w", err)
+		}
+
+		if values["devcorator.mode"] != string(request.Mode) {
+			continue
 		}
 
 		if request.Config != "" {

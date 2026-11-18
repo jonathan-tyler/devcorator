@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -14,7 +13,7 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 
 	for _, explicit := range []bool{false, true} {
 		t.Run(map[bool]string{false: "configured", true: "explicit"}[explicit], func(t *testing.T) {
-			args := []string{"build", "--image-name", "example.test/result:1"}
+			args := []string{"build", "--portable", "--image-name", "example.test/result:1"}
 
 			if explicit {
 				args = append(args, "--docker-path", "./caller tools/engine", "--docker-compose-path=./caller tools/compose")
@@ -42,19 +41,24 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			projectFile(t, home, "private profiles/selected/devcontainer.json", `{"image":"example.test/base:1","features":{}}`)
+
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("settings: %v %s", err, output)
 			}
 
-			want := []string{"build", "--docker-path", filepath.Join(settingsDirectory, "configured tools", "engine"), "--docker-compose-path", "compose-on-path", "--image-name", "example.test/result:1"}
+			engine := filepath.Join(settingsDirectory, "configured tools", "engine")
+			compose := "compose-on-path"
 
 			if explicit {
-				want = []string{"build", "--image-name", "example.test/result:1", "--docker-path",
-					filepath.Join(command.Dir, "caller tools/engine"), "--docker-compose-path=" + filepath.Join(command.Dir, "caller tools/compose")}
+				engine = filepath.Join(command.Dir, "caller tools/engine")
+				compose = filepath.Join(command.Dir, "caller tools/compose")
 			}
 
-			if observed := observe(t, path); !reflect.DeepEqual(observed.Args, want) || observed.Cwd != command.Dir {
-				t.Fatalf("incorrect settings precedence/path bases: %+v want %q", observed, want)
+			observed := observe(t, path)
+
+			if strings.Join(observed.Args[:5], "|") != strings.Join([]string{"build", "--docker-path", engine, "--docker-compose-path", compose}, "|") || observed.Cwd != command.Dir || !strings.Contains(strings.Join(observed.Args, "|"), "--image-name|example.test/result:1") {
+				t.Fatalf("incorrect settings precedence/path bases: %+v", observed)
 			}
 
 			if data, err := os.ReadFile(config); err != nil || string(data) != settings {

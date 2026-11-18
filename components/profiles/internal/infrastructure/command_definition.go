@@ -16,7 +16,7 @@ func (native NativeEnvironment) PrepareCommand(ctx context.Context, request core
 		return core.Effective{}, "", release, err
 	}
 
-	if err := core.ValidateProfile(selection.Profile); err != nil {
+	if _, err := core.ProfileForMode(selection.Profile, selection.Request.Mode); err != nil {
 		return core.Effective{}, "", release, err
 	}
 

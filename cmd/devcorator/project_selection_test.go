@@ -50,11 +50,12 @@ func TestProjectLayoutsPreserveSourceAndWorkspace(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			var stdout, stderr bytes.Buffer
-			command.Stdout, command.Stderr = &stdout, &stderr
+			var stdout bytes.Buffer
+			command.Stdout = &stdout
+			transcript, err := terminalSelection(t, command, "\r")
 
-			if err := command.Run(); err != nil {
-				t.Fatalf("selection: %v %s", err, &stderr)
+			if err != nil {
+				t.Fatalf("selection: %v %s", err, transcript)
 			}
 
 			observed := observe(t, observation)
@@ -74,8 +75,8 @@ func TestProjectLayoutsPreserveSourceAndWorkspace(t *testing.T) {
 				t.Fatalf("lifecycle/project semantics lost: %v", observed.Config)
 			}
 
-			if !strings.Contains(strings.Join(observed.Args, "|"), "--log-level=trace") || !strings.Contains(stderr.String(), "ignored project candidate") || strings.Contains(stdout.String(), "Warning") {
-				t.Fatalf("forwarding/streams: %v stdout=%s stderr=%s", observed.Args, &stdout, &stderr)
+			if !strings.Contains(strings.Join(observed.Args, "|"), "--log-level=trace") || !strings.Contains(transcript, "ignored project candidate") || strings.Contains(stdout.String(), "Warning") {
+				t.Fatalf("forwarding/streams: %v stdout=%s terminal=%s", observed.Args, &stdout, transcript)
 			}
 
 			if data, err := os.ReadFile(config); err != nil || string(data) != definition {
@@ -102,10 +103,10 @@ func TestProjectSelectionRejectsBeforeNativeEffects(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
 			err := command.Run()
-			expected := "no eligible project configuration"
+			expected := "requires a usable profile image"
 
 			if count == 2 {
-				expected = "multiple project configurations require a terminal"
+				expected = "multiple launch choices"
 			}
 
 			if err == nil || !strings.Contains(stderr.String(), expected) || stdout.Len() != 0 {
@@ -168,6 +169,16 @@ func TestExplicitConfigBypassesPickerAndWorkspaceOverridesLayout(t *testing.T) {
 
 func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, error) {
 	t.Helper()
+	return terminalChoices(t, command, []terminalInput{{"Select project configuration", keys}})
+}
+
+type terminalInput struct {
+	label string
+	keys  string
+}
+
+func terminalChoices(t *testing.T, command *exec.Cmd, inputs []terminalInput) (string, error) {
+	t.Helper()
 	master, slave, err := pty.Open()
 
 	if err != nil {
@@ -189,16 +200,17 @@ func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, er
 	go func() {
 		var output strings.Builder
 		buffer := make([]byte, 4096)
+		next := 0
+		scanFrom := 0
 
 		for {
 			count, err := master.Read(buffer)
 			output.Write(buffer[:count])
 
-			if strings.Contains(output.String(), "Select project configuration") {
-				_, _ = io.WriteString(master, keys)
-				transcript <- output.String()
-				_, _ = io.Copy(io.Discard, master)
-				return
+			if next < len(inputs) && strings.Contains(output.String()[scanFrom:], inputs[next].label) {
+				_, _ = io.WriteString(master, inputs[next].keys)
+				next++
+				scanFrom = output.Len()
 			}
 
 			if err != nil {
@@ -225,7 +237,7 @@ func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, er
 
 func TestSelectedProjectRefusesUnidentifiedExistingEnvironment(t *testing.T) {
 	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "up", "--profile", "./profile")
+	command, observation := controlledCommand(t, binary, "up", "--profile", "./profile", "--config", "./.devcontainer.json")
 	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"selected"}`)
 	projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
 	bin := strings.TrimPrefix(command.Env[0], "PATH=")

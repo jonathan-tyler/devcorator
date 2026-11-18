@@ -24,6 +24,8 @@ type processObservation struct {
 	Config   map[string]any
 	Metadata map[string]map[string]any
 	Engine   string
+	Payloads map[string]string
+	Lock     string
 }
 
 func TestMain(m *testing.M) {
@@ -34,13 +36,15 @@ func TestMain(m *testing.M) {
 		}
 
 		cwd, _ := os.Getwd()
-		observation := processObservation{Args: os.Args[1:], Cwd: cwd, Metadata: map[string]map[string]any{}, Engine: os.Getenv("DEVCORATOR_DOCKER_PATH")}
+		observation := processObservation{Args: os.Args[1:], Cwd: cwd, Metadata: map[string]map[string]any{}, Payloads: map[string]string{}, Engine: os.Getenv("DEVCORATOR_DOCKER_PATH")}
 
 		for index, argument := range os.Args[1:] {
 			if argument == "--config" && index+2 < len(os.Args) {
 				path := os.Args[index+2]
 				data, _ := os.ReadFile(path)
 				_ = json.Unmarshal(data, &observation.Config)
+				lock, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "devcontainer-lock.json"))
+				observation.Lock = string(lock)
 
 				if features, ok := observation.Config["features"].(map[string]any); ok {
 					for reference := range features {
@@ -49,6 +53,11 @@ func TestMain(m *testing.M) {
 							var object map[string]any
 							_ = json.Unmarshal(metadata, &object)
 							observation.Metadata[reference] = object
+							payload, err := os.ReadFile(filepath.Join(filepath.Dir(path), reference, "home", "marker"))
+
+							if err == nil {
+								observation.Payloads[reference] = string(payload)
+							}
 						}
 					}
 				}
@@ -83,7 +92,7 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
 			profile := t.TempDir()
-			command, path := controlledCommand(t, binary, operation, "--profile", profile, "--additional-features", `{"example.test/features/extra:1":{}}`)
+			command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", `{"example.test/features/extra:1":{}}`)
 			bin := strings.TrimPrefix(command.Env[0], "PATH=")
 			podman, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
 
@@ -109,15 +118,16 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 				command.Args = append(command.Args, "--docker-path", "./caller tools/engine", "--docker-compose-path", "./absent compose provider")
 			}
 
-			project := `{"build":{"dockerfile":"Containerfile","context":"."},"initializeCommand":["printf","hello"],"features":{}}`
+			project := `{"build":{"dockerfile":"Containerfile","context":"."},"initializeCommand":["printf","hello"],"features":{"./project-support":{}},"overrideFeatureInstallOrder":["./project-support","example.test/features/extra:1"]}`
 			config := filepath.Join(command.Dir, ".devcontainer.json")
-			fragment := `{"features":{"./ordered":{},"./support":{}}}`
+			fragment := `{"image":"ignored-profile-image","features":{"./ordered":{},"./support":{}}}`
 			sources := map[string]string{
 				config: project,
-				filepath.Join(command.Dir, ".devcontainer-lock.json"):          `{"features":{}}`,
-				filepath.Join(profile, "devcontainer.json"):                    fragment,
-				filepath.Join(profile, "ordered", "devcontainer-feature.json"): `{"id":"ordered","installsAfter":["./support"]}`,
-				filepath.Join(profile, "support", "devcontainer-feature.json"): `{"id":"support"}`,
+				filepath.Join(command.Dir, "project-support", "devcontainer-feature.json"): `{"id":"project-support"}`,
+				filepath.Join(command.Dir, ".devcontainer-lock.json"):                      `{"features":{}}`,
+				filepath.Join(profile, "devcontainer.json"):                                fragment,
+				filepath.Join(profile, "ordered", "devcontainer-feature.json"):             `{"id":"ordered","installsAfter":["./support"]}`,
+				filepath.Join(profile, "support", "devcontainer-feature.json"):             `{"id":"support"}`,
 			}
 
 			for source, data := range sources {
@@ -140,6 +150,10 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 
 			observed := observe(t, path)
 
+			if observed.Config["image"] != nil || observed.Lock != `{"features":{}}` {
+				t.Fatalf("profile image replaced build or project lock was lost: %v %q", observed.Config, observed.Lock)
+			}
+
 			if operation == "up" && observed.Engine != filepath.Join(command.Dir, "caller tools/engine") {
 				t.Fatalf("explicit caller-relative engine was not selected: %q", observed.Engine)
 			}
@@ -157,6 +171,10 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 			var ordered, support string
 
 			for reference, metadata := range observed.Metadata {
+				if metadata["id"] == "project-support" && !reflect.DeepEqual(observed.Config["overrideFeatureInstallOrder"], []any{reference, "example.test/features/extra:1"}) {
+					t.Fatalf("native project ordering lost: %v", observed.Config)
+				}
+
 				if metadata["id"] == "ordered" {
 					ordered = reference
 				} else if metadata["id"] == "support" {
@@ -212,7 +230,7 @@ func controlledCommand(t *testing.T, binary string, args ...string) (*exec.Cmd, 
 	observation := filepath.Join(t.TempDir(), "observation.json")
 	command := exec.Command(binary, args...)
 	command.Dir = workspace
-	command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "DEVCORATOR_PROCESS_ENDPOINT=1", "OBSERVATION=" + observation}
+	command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "DEVCORATOR_PROCESS_ENDPOINT=1", "OBSERVATION=" + observation, "TMPDIR=" + t.TempDir()}
 	return command, observation
 }
 
@@ -236,7 +254,7 @@ func observe(t *testing.T, path string) processObservation {
 func TestCompleteForwardingSurface(t *testing.T) {
 	binary := forwardingBinary(t)
 
-	for _, family := range []string{"up", "build", "exec", "read-configuration", "set-up", "run-user-commands", "outdated", "upgrade", "features", "templates", "future-native-command"} {
+	for _, family := range []string{"exec", "set-up", "run-user-commands", "outdated", "upgrade", "features", "templates", "future-native-command"} {
 		t.Run(family, func(t *testing.T) {
 			args := []string{family, "--native-option=space and 'quotes'", "--", "child", "--profile", "opaque", "--auth-secret", "--help", ""}
 			command, path := controlledCommand(t, binary, args...)
@@ -358,7 +376,7 @@ func TestFeatureNormalizationAndProjectPrecedence(t *testing.T) {
 					input = `{"example.test/features/shared:1":{"mode":"conflict"}}`
 				}
 
-				command, path := controlledCommand(t, binary, operation, "--profile", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
+				command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
 				config := filepath.Join(command.Dir, ".devcontainer.json")
 				project := `{"image":"example.test/image:1","features":{"example.test/features/shared:1":{"mode":"project"}}}`
 

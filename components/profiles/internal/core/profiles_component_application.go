@@ -15,6 +15,7 @@ type ApplyRequest struct {
 	Config            string
 	Arguments         []string
 	AdditionalInputs  []string
+	Mode              LaunchMode
 }
 
 type Environment struct {
@@ -65,7 +66,7 @@ func (application ProfilesComponentApplication) Apply(ctx context.Context, reque
 		return Environment{}, err
 	}
 
-	if err := validateProfile(selection.Profile); err != nil {
+	if _, err := ProfileForMode(selection.Profile, selection.Request.Mode); err != nil {
 		return Environment{}, err
 	}
 
@@ -156,8 +157,18 @@ func validateProfile(profile map[string]json.RawMessage) error {
 					return fmt.Errorf("profile Feature %q must have native boolean, string or object options", reference)
 				}
 			}
+		case "image":
+			var image string
+
+			if json.Unmarshal(value, &image) != nil || string(value) == "null" {
+				return fmt.Errorf("profile image must be a string")
+			}
+		case "customizations":
+			if err := validateProfileCustomizations(value); err != nil {
+				return err
+			}
 		default:
-			return fmt.Errorf("unsupported profile field %q; only name and features are allowed", field)
+			return fmt.Errorf("unsupported profile field %q; only name, features, image and customizations.devcorator.portableOnly are allowed", field)
 		}
 	}
 

@@ -4,7 +4,8 @@ Use the native executable on nonroot Linux/WSL amd64 with the installed Dev Cont
 CLI and rootless Podman:
 
 ```sh
-devcorator up --workspace-folder /absolute/project --profile /absolute/profile
+devcorator up --config /absolute/project/.devcontainer/devcontainer.json \
+  --profile /absolute/profile
 ```
 
 Every forwarded operation admits only the exact Dev Container CLI version embedded in
@@ -16,10 +17,12 @@ facility-independent. [Registry management](local-registry.md) does not use CLI 
 See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
 
 The profile directory contains one JSONC `devcontainer.json` with required native
-`features` and optional `name`. Other top-level properties are rejected. Feature
+`features`, optional `name` and `image`, and optional boolean
+`customizations.devcorator.portableOnly`. Unsupported fields, including build,
+workspace, user and lifecycle settings, are rejected rather than merged. Feature
 options remain native booleans, strings or option objects. Local references start
 with `./` or `../` and resolve from the profile directory; OCI references are
-resolved by the Dev Container CLI. There is no profile lookup, combination,
+resolved by the Dev Container CLI. There is no named-profile lookup, combination,
 publication, generic configuration merge, shell command or credential synchronization.
 
 ## Commands and settings
@@ -32,8 +35,9 @@ Arguments after an `exec` child command are opaque to the wrapper. Top-level and
 command help provide wrapper usage without reading settings or requiring tools;
 use `devcontainer <command> --help` for detailed native options.
 
-Explicit `--profile DIR` is translated only for `up`, `build` and
-`read-configuration`. Those commands also combine repeated `--additional-features`
+Profile selection and `--portable` apply only to `up`, `build` and
+`read-configuration`. Explicit `--profile DIR` is caller-relative and bypasses only
+profile picking, not mode/config selection or eligibility. These commands combine repeated `--additional-features`
 JSON objects with the profile into one upstream object. Equal duplicate options
 succeed; conflicting additional options reject, without merging option objects.
 When the project selects the same reference with different options, project options
@@ -55,8 +59,12 @@ The optional JSONC settings file at `$XDG_CONFIG_HOME/devcorator/config.jsonc`
 }
 ```
 
-The first three defaults are shown above. `profilesDirectory` is validated and
-stored as a collection path only: it does not enable discovery or selection.
+The first three defaults are shown above. Each immediate child directory of
+`profilesDirectory` owns its `devcontainer.json`; collection discovery does not recurse.
+Invalid or mode-ineligible entries produce stderr diagnostics. Zero eligible
+profiles fails with setup guidance, never an overlay-free launch. One eligible profile
+selects automatically; multiple require the built-in terminal picker or `--profile DIR`.
+The picker displays name and path separately from its opaque selection identity.
 Configured relative filesystem paths are relative to the settings directory;
 executable basenames use `PATH`. Explicit native `--docker-path` and
 `--docker-compose-path` override settings and remain caller-relative, including
@@ -70,7 +78,8 @@ tested Docker/Compose support matrix. Registry management remains independent.
 
 ## Source and environment identity
 
-With an explicit profile, `up`, `build` and `read-configuration` discover project
+For `up`, `build` and `read-configuration`, establish project versus portable mode
+before filtering or picking profiles. Without an explicit mode/config, discover project
 definitions recursively beneath cwd or `--workspace-folder`. Supported layouts are
 `<P>/.devcontainer.json`, `<P>/.devcontainer/devcontainer.json` and
 `<P>/.devcontainer/<name>/devcontainer.json`, including nested projects. The project
@@ -80,11 +89,13 @@ symlinks are not followed. Invalid or non-single-container candidates are report
 on stderr without hiding eligible alternatives. Discovery does not run hooks,
 launch containers, stage overlays or write settings.
 
-Zero candidates fails; one selects without a terminal. Multiple candidates use the
-built-in terminal picker on stdin/stderr, leaving stdout for native JSON. The picker
+The configuration choices always include `.` for portable launch of caller cwd,
+even when project definitions exist. With no valid project, portable is the sole
+launch choice and selects automatically. Otherwise use the built-in terminal
+picker on stdin/stderr, leaving stdout for native JSON. The picker
 shows config and workspace paths as well as names, so duplicate names and spaces
 do not lose identity. Ctrl-C or EOF cancels before launch and persists no last choice.
-Without a terminal, disambiguate explicitly:
+Without a terminal, disambiguate both launch and profile choices explicitly:
 
 ```sh
 devcorator build --profile ./profile \
@@ -93,12 +104,16 @@ devcorator build --profile ./profile \
 
 Explicit `--config` (or native `--override-config`) bypasses discovery and the picker.
 Its supported layout derives P; a nonstandard config requires `--workspace-folder`.
+Explicit `--portable` also bypasses config picking; combining it with either config
+flag is contradictory. Portable launch uses caller cwd, never the profile directory,
+as its local workspace. It requires a usable profile `image`; there is no default image
+or implicit profile build. A profile marked `portableOnly: true` cannot be applied
+to a project, even explicitly; false or absent permits either mode.
 An explicit workspace, including the native positional build workspace, overrides
 derived P. Relative inputs resolve from caller cwd, before staging. Selection is
 reported with the config and workspace paths on stderr, never native JSON stdout.
-Selection is limited to explicit-profile operations: unrelated forwarding, configuration-only
-auth, exec, authoring, help and registry do not acquire profile/project pickers.
-Profile collections and portable mode are not implemented.
+Lifecycle/exec, authoring, help and registry do not acquire profile/project pickers.
+Cancelling either picker causes no launch, fallback, settings write or remembered choice.
 
 Overlay operations preserve project definitions and lockfiles.
 Build definitions retain their original Dockerfile/context paths; Compose files
@@ -109,7 +124,8 @@ and a broader platform/engine matrix are not established by that campaign.
 
 The CLI's local Feature containment rule requires a disposable effective workspace.
 Only the selected local Feature trees and project lockfile are copied there. The
-effective configuration retains the project's image, workspace mount, user, hooks
+effective project configuration retains the project's image or final build result,
+ignoring the profile image, and preserves workspace mount, user, hooks
 and workspace substitutions. Initialization commands retain their original
 workspace cwd and string/argv/parallel-object semantics in the CLI invocation
 context: the physical host when invoked there, or the development container when
@@ -120,13 +136,18 @@ no promised ordering relative to each other.
 Local source trees must contain regular files and directories, not symlinks or
 special files. Project options take precedence over additional selections. The
 application does not merge profile names into the project's definition.
+Self-contained profiles may explicitly reference `./features/tools` and
+`./features/dotfiles`, with copied rendered payloads under `features/dotfiles/home/`.
+Directory names do not replace native `tools-agent`/`dotfiles-agent` IDs or their
+native ordering. There is no directory discovery, renderer, home synchronizer or
+warm-up Feature; OCI references need no local placeholders.
 Native resolution writes only the disposable
 lockfile, not the source lockfile. Image-based Feature builds use a component-local
 Podman provider with a 512 MiB memory cap and one build job.
 
 The native command's stdout/JSON is preserved. The component's Go `Apply` API
 separately returns container, effective-state and reuse identities. Workspace/profile
-canonical paths and the selected source config path label the environment. An existing
+canonical paths, selected source config path and portable-mode identity label the environment. An existing
 environment without source-config identity is refused rather than implicitly adopted
 or replaced by an explicit-profile selection. Engine labels identify retained
 effective state for runtime tooling. Subsequent overlay `up` calls reuse that container
@@ -159,7 +180,7 @@ is checked. Names use letters, digits,
 underscore, dot or hyphen, beginning with a letter or digit. Help never reads
 settings, and the CLI never writes them. Unknown keys are left available for future
 extensions at this same path. Auth is never injected into build, authoring or unrelated
-forwarded operations. See the runtime defaults above; profile discovery is not implemented.
+forwarded operations. Profile/mode selection does not create a secret store or provision secrets.
 
 The resolved name identifies an existing Podman secret; it never supplies credential
 bytes or reads host auth. The supported account
@@ -190,7 +211,11 @@ and cancellation, controlled native processes, settings, admission, profile comp
 source preservation and the component graph. They do not establish successful real
 CLI/Podman execution of the extended surface or real Feature deduplication, option/version
 variants, hard/soft dependency cycles, installation or container lifecycle. Those
-system seams need separate real-engine verification before release-readiness claims;
+system seams need separate real-engine verification before release-readiness claims.
+Portable image/user/cwd and local payload bytes/ownership, and project image/build
+identity with native hooks, require actual nonroot runtime checks; controlled
+selection/translation tests are not installation proof. Historical system runners
+may need explicit `--config` selection now that `.` is always a launch choice;
 use the focused [native CLI campaign](native-cli-verification.md) for synthetic
 direct-versus-wrapped forwarding, settings, additional Features and graph checks.
 

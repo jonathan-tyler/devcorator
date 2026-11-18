@@ -44,7 +44,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator <devcontainer command> [native options]\n       devcorator <up|build|read-configuration> [--profile DIR] [native options]\n       devcorator registry <build|start|stop|status> [options]\n\nForwards the installed supported Dev Container CLI command surface without a shell.\nDefaults: Podman and podman-compose; explicit native executable paths override settings.\nRegistry management uses rootless Podman independently of the Dev Container CLI.\nHelp requires no tools or configuration. External execution tools are not bundled.\n\nOptions:\n  -h, --help  Show wrapper help.\n")
+	_, err := io.WriteString(stdout, "Devcorator — Development environment decoration.\n\nUsage: devcorator <devcontainer command> [native options]\n       devcorator <up|build|read-configuration> [--portable | --config FILE] [--profile DIR] [native options]\n       devcorator registry <build|start|stop|status> [options]\n\nLaunch commands select project or portable mode, then an eligible profile.\nUse explicit mode/config and profile arguments for scripts; portable mode uses caller cwd and a profile image.\nForwards the installed supported Dev Container CLI command surface without a shell.\nDefaults: Podman and podman-compose; explicit native executable paths override settings.\nRegistry management uses rootless Podman independently of the Dev Container CLI.\nHelp requires no tools or configuration. External execution tools are not bundled.\n\nOptions:\n  -h, --help  Show wrapper help.\n")
 
 	if err != nil {
 		fmt.Fprintf(stderr, "devcorator: write help: %v\n", err)

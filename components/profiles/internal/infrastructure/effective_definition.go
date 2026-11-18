@@ -35,23 +35,35 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	request := selection.Request
 	original := request.Config
 	var err error
+	var object map[string]json.RawMessage
 
-	if original == "" {
-		original, err = projectConfig(request.WorkspaceFolder)
+	if request.Mode == core.PortableMode {
+		profile, validationErr := core.ProfileForMode(selection.Profile, request.Mode)
+
+		if validationErr != nil {
+			return core.Effective{}, validationErr
+		}
+
+		image, _ := json.Marshal(profile.Image)
+		object = map[string]json.RawMessage{"image": image}
+		// Additional local Features are workspace-relative without a project config.
+		original = filepath.Join(request.WorkspaceFolder, ".devcontainer.json")
+	} else {
+		if original == "" {
+			original, err = projectConfig(request.WorkspaceFolder)
+		}
+
+		if err == nil {
+			object, err = readObject(original)
+		}
+
+		if err != nil {
+			return core.Effective{}, err
+		}
 	}
 
-	if err != nil {
-		return core.Effective{}, err
-	}
-
-	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, request.AdditionalInputs, native.Diagnostics)
+	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, original, object, request.AdditionalInputs, native.Diagnostics)
 	defer release()
-
-	if err != nil {
-		return core.Effective{}, err
-	}
-
-	object, err := readObject(original)
 
 	if err != nil {
 		return core.Effective{}, err
@@ -182,6 +194,22 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 				return core.Effective{}, fmt.Errorf("stage local Feature ordering: %w", err)
 			}
 		}
+
+		if order, present := config["overrideFeatureInstallOrder"]; index == 0 && present {
+			references, err := stringArray(order)
+
+			if err != nil {
+				return core.Effective{}, fmt.Errorf("project overrideFeatureInstallOrder: %w", err)
+			}
+
+			for index, reference := range references {
+				if staged, present := localFeatures[reference]; present {
+					references[index] = staged
+				}
+			}
+
+			config["overrideFeatureInstallOrder"] = references
+		}
 	}
 
 	config["features"] = features
@@ -242,7 +270,12 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 		lockname = ".devcontainer-lock.json"
 	}
 
-	lock, err := os.ReadFile(filepath.Join(filepath.Dir(original), lockname))
+	var lock []byte
+	err = os.ErrNotExist
+
+	if request.Mode != core.PortableMode {
+		lock, err = os.ReadFile(filepath.Join(filepath.Dir(original), lockname))
+	}
 
 	if err == nil {
 		if err := os.WriteFile(filepath.Join(directory, "devcontainer-lock.json"), lock, 0600); err != nil {

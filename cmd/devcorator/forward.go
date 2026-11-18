@@ -27,6 +27,7 @@ type invocation struct {
 	help              bool
 	buildPath         int
 	workspaceExplicit bool
+	mode              profiles.LaunchMode
 }
 
 func supportsFeatures(command string) bool {
@@ -56,6 +57,15 @@ func parseInvocation(args []string) (invocation, error) {
 		}
 
 		key, value, inline := strings.Cut(argument, "=")
+
+		if supportsFeatures(command) && key == "--portable" {
+			if inline {
+				return result, fmt.Errorf("--portable does not take a value")
+			}
+
+			result.mode = profiles.PortableMode
+			continue
+		}
 
 		if key == "--help" || key == "-h" {
 			result.help = !inline || value == "true"
@@ -160,6 +170,10 @@ func parseInvocation(args []string) (invocation, error) {
 		result.config = result.override
 	}
 
+	if result.mode == profiles.PortableMode && result.config != "" {
+		return result, fmt.Errorf("--portable contradicts --config or --override-config")
+	}
+
 	return result, nil
 }
 
@@ -214,8 +228,12 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if supportsFeatures(args[0]) && invocation.profile != "" {
+	if supportsFeatures(args[0]) {
 		if err := selectProject(&invocation, stderr); err != nil {
+			return reportProcessError(err, stderr)
+		}
+
+		if err := selectProfile(&invocation, settings.ProfilesDirectory, stderr); err != nil {
 			return reportProcessError(err, stderr)
 		}
 	}
@@ -228,6 +246,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
 			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
 			AdditionalInputs: invocation.additional,
+			Mode:             invocation.mode,
 		}, featureDiagnostics{stderr})
 
 		if err != nil {
@@ -249,6 +268,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
 			AdditionalInputs: invocation.additional, Arguments: overlayArguments(invocation.args[1:]),
+			Mode: invocation.mode,
 		}
 
 		err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
