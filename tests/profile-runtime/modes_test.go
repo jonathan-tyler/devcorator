@@ -131,6 +131,7 @@ func (p *modeProof) project(name, fixture string, build bool) string {
 		"initializeCommand": []string{"sh", "-c", "test -f .devcontainer/resource; printf 'initialize|%s\\n' \"$PWD\" > initialize-event"},
 		"postCreateCommand": []string{"sh", "-c", "test -f .devcontainer/resource; printf '%s|%s|%s\\n' \"$(id -un)\" \"$HOME\" \"$PWD\" > create-event"},
 		"waitFor":           "postCreateCommand",
+		"features":          map[string]any{"./extra": map[string]string{"message": "project-wins"}},
 	}
 
 	if build {
@@ -142,6 +143,7 @@ func (p *modeProof) project(name, fixture string, build bool) string {
 	}
 
 	p.JSON(config, definition)
+	p.Copy(filepath.Join(fixture, "modes/extra"), p.Path("caller/"+name+"/.devcontainer/extra"))
 	p.JSON("caller/"+name+"/.devcontainer/devcontainer-lock.json", map[string]any{"features": map[string]any{}})
 	p.Write("caller/"+name+"/.devcontainer/resource", []byte("original relative hook resource\n"), 0600)
 	p.Copy(filepath.Join(fixture, "modes/assert.sh"), filepath.Join(project, "assert.sh"))
@@ -162,6 +164,11 @@ func (p *modeProof) protect(name string, paths ...string) {
 
 func (p *modeProof) exercise(name, origin, workspace string, options []string) {
 	args := append([]string{"--profile", p.profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}, options...)
+
+	if name != "portable" {
+		args = append(args, "--additional-features", `{"./extra":{"message":"additional-loses"}}`)
+	}
+
 	configuration := labtest.Decode[struct{ Configuration map[string]any }](p.T,
 		[]byte(p.Run(name+"-configuration", p.binary, append([]string{"read-configuration"}, args...)...)))
 
@@ -223,7 +230,7 @@ func (p *modeProof) selection(t *testing.T) {
 	child.JSON("settings/devcorator/config.jsonc", map[string]any{"profilesDirectory": "../../profiles"})
 	child.protect("settings", child.Path("settings"))
 	child.Run("collection-project", child.binary, "read-configuration", "--config", filepath.Join(child.Repo, "image/.devcontainer/devcontainer.json"))
-	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.mode-proof="+p.Owner)
+	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcontainer.local_folder="+p.Repo)
 	child.Reject("ambiguous-mode", "multiple launch choices", child.binary, "up", "--profile", child.profile)
 	child.Reject("contradictory-mode", "contradicts", child.binary, "up", "--portable", "--config", filepath.Join(child.Repo, "image/.devcontainer/devcontainer.json"))
 
@@ -249,7 +256,7 @@ func (p *modeProof) selection(t *testing.T) {
 	child.terminal("cancel-mode", []string{"up"}, []string{"Select project configuration"}, []string{"\x03"}, false, "")
 	child.terminal("cancel-profile", []string{"up", "--portable"}, []string{"Select profile"}, []string{"\x03"}, false, "")
 	child.Reject("ambiguous-profile", "multiple eligible profiles", child.binary, "up", "--portable")
-	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.mode-proof="+p.Owner), before)
+	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcontainer.local_folder="+p.Repo), before)
 }
 
 func (p *modeProof) terminal(name string, arguments, prompts, keys []string, success bool, workspace string) {
