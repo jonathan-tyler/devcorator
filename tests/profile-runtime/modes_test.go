@@ -42,6 +42,7 @@ func TestProfileModesRuntime(t *testing.T) {
 	l.Setenv("DOCKER_CONFIG", l.Path("docker"))
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
+
 	binary := l.Binary(os.Getenv("PROFILE_BINARY"))
 	base := "localhost/" + l.Owner + "-base:latest"
 	projectImage := "localhost/" + l.Owner + "-project:latest"
@@ -91,6 +92,7 @@ func TestProfileModesRuntime(t *testing.T) {
 	l.Copy(filepath.Join(fixture, "modes/assert.sh"), l.Path("caller/assert.sh"))
 	l.Setenv("MODE_PROFILE_IMAGE", profileImage)
 	l.Setenv("MODE_SUBJECT_NAME", l.Owner+"-initial")
+
 	p := &modeProof{Lab: l, binary: binary, profile: l.Path("profiles/selected"), image: projectImage, portableImage: profileImage}
 	imageConfig := p.project("image", fixture, false)
 	buildConfig := p.project("build", fixture, true)
@@ -129,8 +131,8 @@ func (p *modeProof) project(name, fixture string, build bool) string {
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
 		"workspaceFolder":   "/project/" + name,
 		"workspaceMount":    "source=" + project + ",target=/project/" + name + ",type=bind",
-		"initializeCommand": []string{"sh", "-c", "test -f .devcontainer/resource; printf 'initialize|%s\\n' \"$PWD\" > initialize-event"},
-		"postCreateCommand": []string{"sh", "-c", "test -f .devcontainer/resource; printf '%s|%s|%s\\n' \"$(id -un)\" \"$HOME\" \"$PWD\" > create-event"},
+		"initializeCommand": []string{"sh", "-c", "test -f .devcontainer/resource && printf 'initialize|%s\\n' \"$PWD\" > initialize-event"},
+		"postCreateCommand": []string{"sh", "-c", "test -f .devcontainer/resource && printf '%s|%s|%s\\n' \"$(id -un)\" \"$HOME\" \"$PWD\" > create-event"},
 		"waitFor":           "postCreateCommand",
 		"features":          map[string]any{"./extra": map[string]string{"message": "project-wins"}},
 	}
@@ -175,17 +177,20 @@ func (p *modeProof) exercise(name, origin, workspace string, options []string) {
 
 	p.Equal(configuration.Configuration["workspaceFolder"], workspace)
 	p.Run(name+"-build", p.binary, append([]string{"build"}, args...)...)
+
 	up := append([]string{"up"}, args...)
 	up = append(up, "--id-label", "devcontainer.local_folder="+p.localWorkspace(name), "--id-label", "devcorator.mode-proof="+p.Owner, "--buildkit=never")
 	result := labtest.Decode[struct{ Outcome, ContainerID string }](p.T, []byte(p.Run(name+"-up", p.binary, up...)))
 
 	p.Equal(result.Outcome, "success")
 	p.Equal(len(result.ContainerID), 64)
+
 	containers := labtest.Decode[[]labtest.Container](p.T, []byte(p.Run(name+"-independent-inspect", "podman", "inspect", result.ContainerID)))
 
 	p.Equal(len(containers), 1)
 	p.Equal(containers[0].ID, result.ContainerID)
 	p.Equal(containers[0].Config.User, "nonroot")
+
 	mounted := false
 
 	for _, mount := range containers[0].Mounts {
@@ -196,6 +201,7 @@ func (p *modeProof) exercise(name, origin, workspace string, options []string) {
 
 	p.Equal(mounted, true)
 	p.Run(name+"-actual-image", "podman", "image", "inspect", containers[0].Image)
+
 	installed := p.Run(name+"-installed", "podman", "exec", "--workdir", workspace, result.ContainerID, "sh", "assert.sh", origin)
 
 	p.Contains(installed, "nonroot|/home/nonroot|"+workspace+"|"+origin)
@@ -231,6 +237,7 @@ func (p *modeProof) selection(t *testing.T) {
 	child.JSON("settings/devcorator/config.jsonc", map[string]any{"profilesDirectory": "../../profiles"})
 	child.protect("settings", child.Path("settings"))
 	child.Run("collection-project", child.binary, "read-configuration", "--config", filepath.Join(child.Repo, "image/.devcontainer/devcontainer.json"))
+
 	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcontainer.local_folder="+p.Repo)
 	child.Reject("ambiguous-mode", "multiple launch choices", child.binary, "up", "--profile", child.profile)
 	child.Reject("contradictory-mode", "contradicts", child.binary, "up", "--portable", "--config", filepath.Join(child.Repo, "image/.devcontainer/devcontainer.json"))
@@ -354,10 +361,13 @@ func (p *modeProof) terminal(name string, arguments, prompts, keys []string, suc
 	command.Dir, command.Env = p.Repo, append(p.Env, "TERM=xterm-256color")
 	command.Stdin, command.Stderr = slave, slave
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+
 	var stdout bytes.Buffer
+
 	command.Stdout = &stdout
 
 	labtest.Must(p.T, command.Start())
+
 	transcript := make(chan string, 1)
 
 	go func() {
