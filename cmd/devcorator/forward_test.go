@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creack/pty"
 	"github.com/jonathan-tyler/devcorator/components/profiles"
 )
 
@@ -24,10 +26,16 @@ type processObservation struct {
 	Config   map[string]any
 	Metadata map[string]map[string]any
 	Engine   string
+	Terminal []bool
+	Input    string
 }
 
 func TestMain(m *testing.M) {
 	if os.Getenv("DEVCORATOR_PROCESS_ENDPOINT") == "1" {
+		if filepath.Base(os.Args[0]) == "engine" {
+			os.Exit(controlledEngine())
+		}
+
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
 			fmt.Println(profiles.SupportedDevContainerCLI())
 			os.Exit(0)
@@ -36,8 +44,18 @@ func TestMain(m *testing.M) {
 		cwd, _ := os.Getwd()
 		observation := processObservation{Args: os.Args[1:], Cwd: cwd, Metadata: map[string]map[string]any{}, Engine: os.Getenv("DEVCORATOR_DOCKER_PATH")}
 
+		for _, stream := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
+			_, _, err := pty.Getsize(stream)
+			observation.Terminal = append(observation.Terminal, err == nil)
+		}
+
+		if os.Getenv("ENDPOINT_READ_INPUT") == "1" {
+			input, _ := io.ReadAll(os.Stdin)
+			observation.Input = string(input)
+		}
+
 		for index, argument := range os.Args[1:] {
-			if argument == "--config" && index+2 < len(os.Args) {
+			if (argument == "--config" || argument == "--override-config") && index+2 < len(os.Args) {
 				path := os.Args[index+2]
 				data, _ := os.ReadFile(path)
 				_ = json.Unmarshal(data, &observation.Config)
@@ -68,7 +86,17 @@ func TestMain(m *testing.M) {
 			select {}
 		}
 
-		fmt.Fprint(os.Stdout, "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n")
+		if phase := os.Getenv("ENGINE_PHASE"); phase != "" {
+			_ = os.WriteFile(phase, []byte("after"), 0600)
+		}
+
+		output := os.Getenv("ENDPOINT_STDOUT")
+
+		if output == "" {
+			output = "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n"
+		}
+
+		fmt.Fprint(os.Stdout, output)
 		fmt.Fprint(os.Stderr, "native diagnostics\n")
 		code, _ := strconv.Atoi(os.Getenv("ENDPOINT_EXIT"))
 		os.Exit(code)
@@ -144,7 +172,7 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 				t.Fatalf("explicit caller-relative engine was not selected: %q", observed.Engine)
 			}
 
-			if operation == "up" && !strings.Contains(strings.Join(observed.Args, "|"), "devcorator.source-config="+config) {
+			if operation == "up" && !strings.Contains(strings.Join(observed.Args, "|"), "devcontainer.config_file="+config) {
 				t.Fatalf("selected config missing from environment identity: %q", observed.Args)
 			}
 
@@ -297,7 +325,28 @@ func TestExecChildArgumentsAreOpaque(t *testing.T) {
 
 func TestForwardedSignals(t *testing.T) {
 	binary := forwardingBinary(t)
-	command, _ := controlledCommand(t, binary, "features", "info", "example.test/features/proof:1")
+
+	for _, operation := range []string{"features", "exec", "up", "profile up"} {
+		t.Run(operation, func(t *testing.T) {
+			command, _ := controlledCommand(t, binary, operation)
+
+			if operation == "profile up" {
+				var state string
+				command, _, state = controlledUp(t, binary, "--profile", "./profile")
+				data, _ := json.Marshal(engineScenario{})
+
+				if err := os.WriteFile(state, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			assertForwardedSignal(t, command)
+		})
+	}
+}
+
+func assertForwardedSignal(t *testing.T, command *exec.Cmd) {
+	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ready")
 	command.Env = append(command.Env, "ENDPOINT_SIGNAL=1", "READY="+ready)
 

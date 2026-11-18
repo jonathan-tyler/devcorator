@@ -23,10 +23,15 @@ func PrepareCommand(ctx context.Context, request ProfilesApplyRequest, diagnosti
 	return (infrastructure.NativeEnvironment{Diagnostics: diagnostics}).PrepareCommand(ctx, request)
 }
 
-// ApplyNative streams the upstream result while retaining profile admission and reuse policy.
-func ApplyNative(ctx context.Context, request ProfilesApplyRequest, output, diagnostics io.Writer) error {
+type NativeUpResult = core.NativeUpResult
+
+// ApplyNative streams native up unchanged and correlates its returned identity with engine observations.
+func ApplyNative(ctx context.Context, request ProfilesApplyRequest, output, diagnostics io.Writer) (NativeUpResult, error) {
 	native := infrastructure.NativeEnvironment{Diagnostics: diagnostics, Output: output, Engine: request.DockerPath}
-	application := core.ProfilesComponentApplication{Sources: native, Runtime: native, CLI: native}
-	_, err := application.Apply(ctx, request)
-	return err
+
+	if err := core.AdmitCLI(ctx, native); err != nil {
+		return NativeUpResult{}, err
+	}
+
+	return native.ForwardUp(ctx, request)
 }

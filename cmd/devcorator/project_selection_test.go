@@ -189,16 +189,15 @@ func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, er
 	go func() {
 		var output strings.Builder
 		buffer := make([]byte, 4096)
+		sent := false
 
 		for {
 			count, err := master.Read(buffer)
 			output.Write(buffer[:count])
 
-			if strings.Contains(output.String(), "Select project configuration") {
+			if !sent && strings.Contains(output.String(), "Select project configuration") {
 				_, _ = io.WriteString(master, keys)
-				transcript <- output.String()
-				_, _ = io.Copy(io.Discard, master)
-				return
+				sent = true
 			}
 
 			if err != nil {
@@ -220,34 +219,6 @@ func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, er
 		_ = slave.Close()
 		t.Fatal("terminal selection did not terminate")
 		return "", nil
-	}
-}
-
-func TestSelectedProjectRefusesUnidentifiedExistingEnvironment(t *testing.T) {
-	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "up", "--profile", "./profile")
-	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"selected"}`)
-	projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
-	bin := strings.TrimPrefix(command.Env[0], "PATH=")
-	engine, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(bin, "podman"), engine, 0700); err != nil {
-		t.Fatal(err)
-	}
-
-	command.Env = append(command.Env, "PROFILE_TEST_EXISTING="+t.TempDir())
-	output, err := command.CombinedOutput()
-
-	if err == nil || !strings.Contains(string(output), "lacks source-config identity") {
-		t.Fatalf("unsafe old-environment adoption: %v %s", err, output)
-	}
-
-	if _, err := os.Stat(observation); !os.IsNotExist(err) {
-		t.Fatal("unidentified environment caused launch or replacement")
 	}
 }
 

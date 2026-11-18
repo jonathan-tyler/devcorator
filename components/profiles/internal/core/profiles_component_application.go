@@ -25,6 +25,12 @@ type Environment struct {
 	Reused             bool   `json:"reused"`
 }
 
+// NativeUpResult is advisory only; the delegated process owns stdout and success status.
+type NativeUpResult struct {
+	ContainerID string
+	Reuse       string
+}
+
 type Selection struct {
 	Request ApplyRequest
 	Profile map[string]json.RawMessage

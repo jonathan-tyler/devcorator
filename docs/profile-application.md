@@ -93,6 +93,8 @@ devcorator build --profile ./profile \
 
 Explicit `--config` (or native `--override-config`) bypasses discovery and the picker.
 Its supported layout derives P; a nonstandard config requires `--workspace-folder`.
+When both are supplied, `--config` determines source identity and project selection;
+`--override-config` supplies the contents to stage, not a third identity axis.
 An explicit workspace, including the native positional build workspace, overrides
 derived P. Relative inputs resolve from caller cwd, before staging. Selection is
 reported with the config and workspace paths on stderr, never native JSON stdout.
@@ -124,17 +126,65 @@ Native resolution writes only the disposable
 lockfile, not the source lockfile. Image-based Feature builds use a component-local
 Podman provider with a 512 MiB memory cap and one build job.
 
-The native command's stdout/JSON is preserved. The component's Go `Apply` API
-separately returns container, effective-state and reuse identities. Workspace/profile
-canonical paths and the selected source config path label the environment. An existing
-environment without source-config identity is refused rather than implicitly adopted
-or replaced by an explicit-profile selection. Engine labels identify retained
-effective state for runtime tooling. Subsequent overlay `up` calls reuse that container
-and its original effective state, not current local Feature changes. A different
-secret binding or ambiguous container selection is rejected; there is no implicit
-replacement or update. Keep effective state while the container exists. Failed
-CLI creation/lifecycle returns nonzero and retains effective state for diagnosis;
-a partially created container is not reported as a customized success.
+The native command's stdout bytes/JSON and delegated failure or signal status are
+preserved; no wrapper `reused` field is added. The component's Go `Apply` API
+separately returns container, effective-state and reuse identities.
+
+For native `up`, default lookup uses the original host workspace and selected source
+config path: `devcontainer.local_folder` and `devcontainer.config_file`. Workspace-only
+legacy matching is retained. Explicit native `--id-label` values replace inferred
+lookup labels; include every label needed for your intended identity. Profiles,
+profile contents, temporary effective paths, image/display names, incidental mounts
+and the in-container workspace path do not add lookup axes. A container made directly
+by the native CLI does not need wrapper provenance or effective-state labels to match.
+Contradictory known source identity or auth bindings are still rejected; missing
+wrapper metadata alone is not a conflict. Explicit labels do not acquire an inferred
+source-config constraint.
+
+A stopped match starts; a running match is reused without automatically rebuilding
+its image or installing the selected profile's Features anew. Changes at the same
+config/profile path are not an update operation. On established reuse, stderr names
+the actual returned container and warns that installed customization may differ,
+without claiming its origin or profile equality. Fresh creation stages the selected
+Features and has no reuse warning. Incomplete, drifting or uncorrelated engine
+observations produce an uncertainty advisory instead of an installation claim.
+Observations are not atomic against external engine changes.
+
+Duplicate exact label sets keep native first-non-removing selection and status;
+there is no `up` target picker, duplicate-match rejection or profile-mismatch gate.
+Do not rely on a stable ordering among duplicates. Only explicitly requested native
+`--remove-existing-container` replacement removes a match; a completed replacement
+is not reuse of the removed ID. Keep effective state while a created container exists.
+Failed creation/lifecycle retains effective state for diagnosis and does not report
+a partially configured container as a customized success.
+
+These identity rules follow the admitted CLI baseline's
+[label lookup](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/utils.ts#L717-L760),
+[container selection/start/create](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/singleContainer.ts)
+and [command contracts](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/devContainersSpecCLI.ts).
+See the [configuration reference](https://containers.dev/implementors/json_reference/)
+for workspace, Feature and lifecycle properties. Recheck version-specific behavior
+when changing the admitted version.
+
+### Command effects and shared workspace safety
+
+- `build` applies selected Features to image construction. Its intermediates are
+  not the development container; it does not inspect or update one for an advisory.
+- `read-configuration` resolves config/profile input and returns native structured
+  output, not an attestation of installed Features. It creates no development instance.
+- `exec` intentionally runs in an existing container, preserving child arguments,
+  streams, status and terminal access. It has no profile prompt, installation or
+  routine reuse warning.
+- `set-up` and `run-user-commands` retain native setup/lifecycle mutation. They are
+  not read-only inspection commands or a new Feature installation interface.
+- Feature/Template tooling, help, version and registry operations retain their own
+  effects without an unsolicited profile picker or reuse probe. Native authoring
+  may deliberately modify its selected inputs; profile staging does not rewrite them.
+
+The development container and sibling environments can share a writable checkout.
+Lifecycle hooks, `exec` and native authoring may change that shared workspace; a
+separate container is not a separate copy or a boundary for untrusted work. Preserve
+uncommitted changes and coordinate concurrent writers before executing those operations.
 
 To exercise an explicit attach lifecycle with the recorded CLI, use its
 `run-user-commands` operation against the returned effective workspace/config and
@@ -187,7 +237,13 @@ go test -count=1 ./cmd/devcorator ./components/... ./architecture
 
 These exercise read-only filesystem discovery, integrated pseudo-terminal selection
 and cancellation, controlled native processes, settings, admission, profile composition,
-source preservation and the component graph. They do not establish successful real
+source preservation and the component graph. Controlled pre/post engine observations
+also exercise native labels, explicit/legacy lookup, duplicate returned-ID correlation,
+fresh/reused/uncertain diagnostics, replacement and command-specific no-probe behavior.
+These are source/process contracts, not real-engine reuse or installed-payload proof.
+Fresh, running/stopped reuse, replacement, duplicate/label behavior, installed markers
+and build/config/exec/setup/lifecycle effects still need real wrapper/direct-native
+engine verification. They do not establish successful real
 CLI/Podman execution of the extended surface or real Feature deduplication, option/version
 variants, hard/soft dependency cycles, installation or container lifecycle. Those
 system seams need separate real-engine verification before release-readiness claims;

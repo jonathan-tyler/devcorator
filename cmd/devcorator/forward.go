@@ -156,7 +156,7 @@ func parseInvocation(args []string) (invocation, error) {
 		}
 	}
 
-	if result.override != "" {
+	if result.override != "" && result.config == "" {
 		result.config = result.override
 	}
 
@@ -222,11 +222,16 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 	additional := ""
 	releaseFeatures := func() {}
+	inputConfig := invocation.config
+
+	if invocation.override != "" {
+		inputConfig = invocation.override
+	}
 
 	if args[0] != "up" && (invocation.profile != "" || len(invocation.additional) > 0) {
 		var effective profiles.ProfilesDefinition
 		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: inputConfig,
 			AdditionalInputs: invocation.additional,
 		}, featureDiagnostics{stderr})
 
@@ -244,19 +249,28 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 	defer releaseFeatures()
 
-	if args[0] == "up" && (invocation.profile != "" || len(invocation.additional) > 0 || settings.AuthSecret != "") {
+	if args[0] == "up" {
 		request := profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: inputConfig,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
-			AdditionalInputs: invocation.additional, Arguments: overlayArguments(invocation.args[1:]),
+			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}
 
-		err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
+		result, err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
 		var delegated profiles.DelegatedFailure
 
 		if err != nil && !errors.As(err, &delegated) {
 			fmt.Fprintf(stderr, "devcorator: %v\n", err)
 			return 1
+		}
+
+		if err == nil {
+			switch result.Reuse {
+			case "reused":
+				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected profile's Features are not installed anew and installed customization may differ.\n", result.ContainerID)
+			case "unknown":
+				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected profile's Features were installed anew.")
+			}
 		}
 
 		return reportProcessError(err, stderr)

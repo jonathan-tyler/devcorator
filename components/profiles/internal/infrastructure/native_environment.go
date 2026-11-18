@@ -300,6 +300,10 @@ func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyReq
 	}
 
 	args = append(args, request.Arguments...)
+	return native.start(ctx, request, effective, args)
+}
+
+func (native NativeEnvironment) start(ctx context.Context, request core.ApplyRequest, effective core.Effective, args []string) (string, error) {
 	runner := native
 
 	if request.AuthSecret != "" {
