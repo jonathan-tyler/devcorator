@@ -2,5 +2,6 @@ ARG BASE
 FROM ${BASE}
 USER 0
 COPY build-resource /usr/local/share/project-build-resource
-RUN printf 'final-project-stage\n' > /usr/local/share/image-origin
+RUN chmod 644 /usr/local/share/project-build-resource && \
+    printf 'final-project-stage\n' > /usr/local/share/image-origin
 USER nonroot

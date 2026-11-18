@@ -118,6 +118,7 @@ func TestProfileModesRuntime(t *testing.T) {
 	}
 
 	t.Run("Selection", p.selection)
+	t.Run("Collection", p.collection)
 }
 
 func (p *modeProof) project(name, fixture string, build bool) string {
@@ -259,6 +260,84 @@ func (p *modeProof) selection(t *testing.T) {
 	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcontainer.local_folder="+p.Repo), before)
 }
 
+func (p *modeProof) collection(t *testing.T) {
+	for _, scenario := range []string{"default", "relative", "absolute", "home", "explicit", "false", "true", "zero", "multiple", "all-portable"} {
+		t.Run(scenario, func(t *testing.T) {
+			child := *p
+			child.Lab = p.With(t)
+			base := "collections/" + scenario
+			settings := child.Path(base + "/settings/devcorator")
+			collection := filepath.Join(settings, "profiles")
+			configuration := map[string]any{}
+			profile := map[string]any{"image": p.portableImage, "features": map[string]any{}}
+			args := []string{"read-configuration", "--portable"}
+			diagnostic := ""
+
+			child.Setenv("XDG_CONFIG_HOME", child.Path(base+"/settings"))
+
+			switch scenario {
+			case "relative":
+				configuration["profilesDirectory"] = "../../alternate profiles"
+				collection = child.Path(base + "/alternate profiles")
+			case "absolute":
+				collection = child.Path(base + "/absolute profiles")
+				configuration["profilesDirectory"] = collection
+			case "home":
+				child.Setenv("XDG_CONFIG_HOME", "")
+				child.Setenv("HOME", child.Path(base+"/home"))
+				settings = child.Path(base + "/home/.config/devcorator")
+				collection = filepath.Join(settings, "profiles")
+			case "false", "true", "all-portable":
+				profile["customizations"] = map[string]any{"devcorator": map[string]bool{"portableOnly": scenario != "false"}}
+			case "zero":
+				diagnostic = "no eligible profiles"
+			case "multiple":
+				diagnostic = "multiple eligible profiles"
+			}
+
+			if scenario == "all-portable" {
+				args = []string{"read-configuration", "--config", filepath.Join(p.Repo, "image/.devcontainer/devcontainer.json")}
+				diagnostic = "no eligible profiles"
+			}
+
+			data := labtest.Lab{T: t, Dir: settings}
+
+			data.JSON("config.jsonc", configuration)
+			labtest.Must(t, os.MkdirAll(collection, 0700))
+			data.Dir = collection
+
+			if scenario != "zero" {
+				data.JSON("one/devcontainer.json", profile)
+			}
+
+			if scenario == "multiple" || scenario == "all-portable" {
+				data.JSON("two/devcontainer.json", profile)
+			}
+
+			if scenario == "explicit" {
+				relative, err := filepath.Rel(p.Repo, p.profile)
+
+				labtest.Must(t, err)
+				args = append(args, "--profile", relative)
+			}
+
+			before := child.Snapshot(settings, collection)
+
+			if diagnostic != "" {
+				child.Reject("collection-"+scenario, diagnostic, p.binary, args...)
+			} else {
+				result := labtest.Decode[struct{ Configuration map[string]any }](t,
+					[]byte(child.Run("collection-"+scenario, p.binary, args...)))
+
+				child.Equal(result.Configuration["image"], p.portableImage)
+				child.Equal(result.Configuration["workspaceFolder"], "/workspaces/caller")
+			}
+
+			child.Equal(child.Snapshot(settings, collection), before)
+		})
+	}
+}
+
 func (p *modeProof) terminal(name string, arguments, prompts, keys []string, success bool, workspace string) {
 	p.T.Helper()
 	ctx, cancel := context.WithTimeout(labtest.Context(), 30*time.Second)
@@ -317,6 +396,13 @@ func (p *modeProof) terminal(name string, arguments, prompts, keys []string, suc
 		result := labtest.Decode[struct{ Configuration map[string]any }](p.T, stdout.Bytes())
 
 		p.Equal(result.Configuration["workspaceFolder"], workspace)
+
+		if name == "portable-two-pickers" {
+			p.Equal(len(result.Configuration["features"].(map[string]any)), 0)
+			p.Contains(text, p.profile)
+			p.Contains(text, p.Path("profiles/zz second"))
+			p.Equal(strings.Index(text, prompts[0]) < strings.Index(text, prompts[1]), true)
+		}
 	} else {
 		p.Equal(stdout.Len(), 0)
 	}
