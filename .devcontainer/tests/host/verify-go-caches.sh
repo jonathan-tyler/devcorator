@@ -117,6 +117,7 @@ for slot in a b; do
   index=0
   [[ "$slot" == a ]] || index=1
   devcontainer exec --workspace-folder "$run/$slot" --container-id "${labs[$index]}" \
+    --config "$repo/.devcontainer/devcontainer.json" --override-config "$run/$slot-config.json" \
     --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false \
     env CACHE_TEST_MODULE="$module" bash consumer.sh > "$run/$slot-operations.log" 2>&1 &
   pids+=("$!")
@@ -124,6 +125,11 @@ done
 
 for _ in {1..120}; do
   [[ ! -f "$run/a/test-active" || ! -f "$run/b/test-active" ]] || break
+
+  for pid in "${pids[@]}"; do
+    kill -0 "$pid" || { printf 'A consumer exited before overlap; inspect operation logs.\n' >&2; exit 1; }
+  done
+
   sleep 1
 done
 
