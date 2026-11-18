@@ -112,8 +112,9 @@ its cached artifacts. Incompatible external cgo/system libraries need a distinct
 namespace or explicit safe isolation **before use**. This setup does not determine that
 compatibility automatically.
 
-Only cache subdirectories are shared: home, the rest of GOPATH (including `bin`), GOBIN,
-module metadata, source and credentials remain private to each consumer/workspace.
+Only cache subdirectories are shared: downloaded module source and cache metadata in
+GOMODCACHE are shared. Home, the rest of GOPATH (including `bin`), GOBIN, workspace
+source, workspace `go.mod`/`go.sum` and credentials remain private to each consumer/workspace.
 Image-installed tools such as `/usr/local/bin/gopls` are not masked. Normal cooperating
 Go dependency/build/test operations may overlap. Do not recursively chown, chmod or
 relabel caches, use ownership-changing mount options, or make them world-writable.
@@ -227,6 +228,14 @@ The verifier stops and retains its final development subjects; it removes only i
 owned replacement predecessor, access probes and disposable sentinel. Raw records
 remain under `tests/output/`. Serialize the entire campaign with other expensive
 verification using the same existing coordination file when one is in use.
+
+To verify first-use provisioning without resetting persistent caches, select the image
+ID of a previously built canonical development container with `TEST_CACHE_IMAGE` and
+run `bash .devcontainer/tests/host/verify-go-cache-setup.sh`. It uses explicit disposable
+volume names through the same host provisioning helper, tests unrecognized-volume
+refusal without mutation, overlaps two fresh setup calls, and proves nonroot Go access
+before removing only its own temporary probe and volumes. The canonical setup always
+uses the two persistent default names.
 
 Run expensive builds serially after checking current host capacity (`free -h`,
 `df -h`, `podman stats --no-stream`). Build/runtime limits are authoritative in

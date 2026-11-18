@@ -7,6 +7,21 @@ set -euo pipefail
 : "${CONTAINER_HOST:?Source host/setup.sh first}"
 engine=(podman --remote --url "$CONTAINER_HOST")
 
+if [[ $# != 0 && $# != 2 ]]; then
+  printf 'Usage: go-caches.sh [module-volume build-volume]\n' >&2
+  exit 1
+fi
+
+# Explicit names also let compatible callers provision an isolated cache namespace.
+modules=${1:-devcorator-go-modules}
+build=${2:-devcorator-go-build-v1}
+
+if [[ "$modules" == "$build" || ! "$modules" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ||
+      ! "$build" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+  printf 'Choose two distinct local named volumes, not paths.\n' >&2
+  exit 1
+fi
+
 prepare_cache() (
   set -euo pipefail
   name=$1
@@ -64,5 +79,5 @@ prepare_cache() (
   printf 'Go cache ready: %s mapping=%s:%s mode=700\n' "$name" "$DEV_UID" "$DEV_GID"
 )
 
-prepare_cache devcorator-go-modules modules
-prepare_cache devcorator-go-build-v1 build
+prepare_cache "$modules" modules
+prepare_cache "$build" build
