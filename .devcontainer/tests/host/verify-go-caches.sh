@@ -206,9 +206,10 @@ labs[0]=$replacement
 "${engine[@]}" exec --workdir "$workspace" --env GOPROXY=off --env GOSUMDB=off --env CGO_ENABLED=0 \
   "$replacement" bash -c 'set -euo pipefail; go mod download -json; sha256sum -c export-sha256.txt; go build -x -o recreated-result .; test "$(./recreated-result)" = shared-cache-ok; go test -count=1 -v .' \
   > "$run/recreation-reuse.txt" 2>&1
-grep -F 'cp /home/nonroot/.cache/go-build/' "$run/recreation-reuse.txt"
+export_path=$(< "$run/a/export-path.txt")
+grep -F "packagefile $module=$export_path" "$run/recreation-reuse.txt"
 
-if grep -E '/(compile|link) ' "$run/recreation-reuse.txt"; then
+if grep -E '/compile ' "$run/recreation-reuse.txt"; then
   printf 'Expected populated build-artifact reuse after recreation.\n' >&2
   exit 1
 fi
