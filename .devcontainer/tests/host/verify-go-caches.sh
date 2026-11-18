@@ -160,8 +160,8 @@ for mode in missing readonly; do
   mounts=()
 
   if [[ "$mode" == readonly ]]; then
-    mounts=(--mount 'type=volume,source=devcorator-go-modules,target=/home/nonroot/go/pkg/mod,readonly,volume-nocopy'
-      --mount 'type=volume,source=devcorator-go-build-v1,target=/home/nonroot/.cache/go-build,readonly,volume-nocopy')
+    mounts=(--mount 'type=volume,source=devcorator-go-modules,target=/home/nonroot/go/pkg/mod,readonly'
+      --mount 'type=volume,source=devcorator-go-build-v1,target=/home/nonroot/.cache/go-build,readonly')
   fi
 
   probe=$("${engine[@]}" create --name "$owner-$mode" --userns=keep-id \
