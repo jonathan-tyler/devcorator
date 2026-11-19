@@ -3,6 +3,7 @@ package workspacelifecycle_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,9 +21,13 @@ type target struct {
 
 type inspected struct {
 	ID, Name string
-	State    struct{ Status string }
-	Config   struct{ Labels map[string]string }
-	Mounts   []struct{ Source, Destination string }
+	State    struct {
+		Status, StartedAt, FinishedAt string
+		Running                       bool
+		ExitCode                      int
+	}
+	Config struct{ Labels map[string]string }
+	Mounts []struct{ Source, Destination string }
 }
 
 type scene struct {
@@ -32,6 +37,8 @@ type scene struct {
 	ids                            []string
 	sequence                       int
 	resources                      map[string]string
+	runningBefore, stoppedBefore   inspected
+	volumeCreated, networkCreated  bool
 }
 
 func TestWorkspaceLifecycle(t *testing.T) {
@@ -57,6 +64,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		{"Actions", actions},
 		{"Exec", execute},
 		{"Terminal", terminal},
+		{"Providers", providers},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			child := *l.With(t)
@@ -139,7 +147,7 @@ func (s *scene) remember(id string) string {
 	return id
 }
 
-func (s *scene) raw(name, workspace, config string, labels map[string]string) string {
+func (s *scene) raw(name, workspace, config string, labels map[string]string, extra ...string) string {
 	args := []string{"run", "-d", "--name", s.Owner + "-" + name,
 		"--memory=128m", "--cpus=0.25", "--pids-limit=64", "--security-opt=no-new-privileges",
 		"--network", s.network, "--volume", s.volume + ":/data",
@@ -157,6 +165,7 @@ func (s *scene) raw(name, workspace, config string, labels map[string]string) st
 		args = append(args, "--label", key+"="+value)
 	}
 
+	args = append(args, extra...)
 	args = append(args, s.image, "sleep", "infinity")
 	id := s.remember(strings.TrimSpace(s.engine("create-"+name, args...)))
 	s.engine("mark-"+name, "exec", id, "sh", "-c", "printf '%s' \"$1\" > /tmp/exact-id", "sh", id)
@@ -174,13 +183,17 @@ func (s *scene) prepare() {
 	s.Setenv("REGISTRY_AUTH_FILE", s.Path("auth.json"))
 	s.Write("auth.json", []byte("{}\n"), 0600)
 	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "profilesDirectory": s.Path("absent-profiles")})
-	s.engine("volume-create", "volume", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.volume)
-	s.engine("network-create", "network", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.network)
 	s.T.Cleanup(s.dispose)
+	s.engine("volume-create", "volume", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.volume)
+	s.volumeCreated = true
+	s.engine("network-create", "network", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.network)
+	s.networkCreated = true
 	s.running = s.raw("unrelated-running", "", "", nil)
 	s.stopped = s.raw("unrelated-stopped", "", "", nil)
 	s.engine("stop-sentinel", "stop", "--time=1", s.stopped)
 	s.engine("data-write", "exec", s.running, "sh", "-c", "printf 'retained volume bytes\\n' > /data/sentinel")
+	s.runningBefore = s.inspect(s.running)
+	s.stoppedBefore = s.inspect(s.stopped)
 	s.resources = s.resourceIdentities()
 	s.JSON("resources.before.json", s.resources)
 	s.preserved("initial")
@@ -203,9 +216,12 @@ func (s *scene) states() map[string]string {
 }
 
 func (s *scene) preserved(label string) {
-	s.Equal(s.inspect(s.running).State.Status, "running")
-	s.Equal(s.inspect(s.stopped).State.Status, "exited")
+	s.Equal(s.inspect(s.running), s.runningBefore)
+	s.Equal(s.inspect(s.stopped), s.stoppedBefore)
 	s.Equal(s.engine(label+"-data", "exec", s.running, "cat", "/data/sentinel"), "retained volume bytes\n")
+	marker := s.name(label + "-stopped-data")
+	s.engine(label+"-stopped-copy", "cp", s.stopped+":/tmp/exact-id", s.Path(marker))
+	s.Equal(string(s.Read(marker)), s.stopped)
 	current := s.resourceIdentities()
 	s.JSON(label+"-resources.json", current)
 	s.Equal(current, s.resources)
@@ -220,7 +236,22 @@ func (s *scene) resourceIdentities() map[string]string {
 }
 
 func (s *scene) dispose() {
-	// Disposition is separate from the product assertions; never discover targets by name.
+	// A failed native startup may have created an owned ID before returning its result.
+	discovered := strings.Fields(s.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.lifecycle-proof="+s.Owner))
+
+	for _, id := range discovered {
+		known := false
+
+		for _, recorded := range s.ids {
+			known = known || recorded == id
+		}
+
+		if !known {
+			s.ids = append(s.ids, id)
+		}
+	}
+
+	// Disposition is separate from product assertions; inspect ownership before every removal.
 	for _, id := range s.ids {
 		present := s.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id)
 
@@ -240,8 +271,13 @@ func (s *scene) dispose() {
 		s.T.Logf("disposed owned target %s", id)
 	}
 
-	s.Cleanup("podman", "volume", "rm", s.volume)
-	s.Cleanup("podman", "network", "rm", s.network)
+	if s.volumeCreated {
+		s.Cleanup("podman", "volume", "rm", s.volume)
+	}
+
+	if s.networkCreated {
+		s.Cleanup("podman", "network", "rm", s.network)
+	}
 	s.JSON("disposition.json", map[string]any{"ownedContainerIDs": s.ids, "removedVolume": s.volume, "removedNetwork": s.network})
 }
 
@@ -260,6 +296,17 @@ func (s *scene) project(name string) (string, string) {
 
 	s.JSON(name+"/.devcontainer/devcontainer-lock.json", map[string]any{"features": map[string]any{}})
 	s.Write(name+"/source-sentinel", []byte("retain workspace source\n"), 0600)
+	protected := []string{filepath.Join(workspace, ".devcontainer"), filepath.Join(workspace, "source-sentinel")}
+	before := s.Snapshot(protected...)
+
+	s.JSON(strings.ReplaceAll(name, " ", "-")+"-source.before.json", before)
+	s.T.Cleanup(func() {
+		after := s.Snapshot(protected...)
+
+		s.JSON(strings.ReplaceAll(name, " ", "-")+"-source.after.json", after)
+		s.Equal(after, before)
+	})
+
 	return workspace, config
 }
 
@@ -318,7 +365,8 @@ func inventory(s *scene) {
 	missing := s.raw("missing-config", a, "", nil)
 	stopped := s.raw("stopped", a, config, nil)
 	s.engine("fixture-stop", "stop", "--time=1", stopped)
-	s.raw("no-primary", "", config, map[string]string{"devcorator.effective-config": other})
+	s.raw("no-primary", "", config, map[string]string{"devcorator.effective-config": other},
+		"--mount", "type=bind,source="+a+",target=/workspaces/incidental", "--workdir", "/workspaces/incidental")
 	s.listed("nested-empty", a+"/nested", true)
 	s.raw("effective-only", a+"/nested", config, map[string]string{"devcorator.effective-config": config})
 
@@ -394,7 +442,7 @@ func actions(s *scene) {
 func execute(s *scene) {
 	a, config := s.project("workspace a")
 	first := s.start("native", "devcontainer", a, config)
-	command := []string{"exec", "--", "sh", "-c", "cat /tmp/exact-id; printf '\\n%s\\n' \"$@\"", "sh", "--config", "child value", ""}
+	command := []string{"exec", "--", "sh", "-c", "cat /tmp/exact-id; printf '\\n'; printf '%s\\n' \"$@\"", "sh", "--config", "child value", ""}
 	s.Equal(s.ok("direct", a, command...), first+"\n--config\nchild value\n\n")
 	second := s.raw("duplicate", a, config, s.inspect(first).Config.Labels)
 	s.reject("ambiguous-exec", a, "exec", "true")
@@ -406,9 +454,47 @@ func execute(s *scene) {
 	}
 
 	s.Contains(diagnostics, "child-err")
+	s.streams(a, second)
+	s.tty(a, second)
 	s.engine("stop-exec-subject", "stop", "--time=1", second)
 	s.reject("stopped-exec", a, "exec", "--container-id", second, "true")
 	s.reject("missing-exec", a, "exec", "--container-id", strings.Repeat("0", 64), "true")
 	s.reject("missing-command", a, "exec", "--container-id", first)
 	s.preserved("exec")
+}
+
+func providers(s *scene) {
+	a, config := s.project("workspace a")
+	id := s.raw("selected", a, config, nil)
+	remote, err := exec.LookPath("podman-remote")
+
+	labtest.Must(s.T, err)
+	labtest.Must(s.T, os.Symlink(remote, filepath.Join(a, "engine")))
+	l := *s.Lab
+	l.Repo = a
+	l.Setenv("PATH", "")
+	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": remote, "dockerComposePath": "/usr/bin/false"})
+	out, _, err := l.Command(labtest.Context(), "configured-without-cli", s.binary, "list", "--json")
+
+	labtest.Must(s.T, err)
+	records := labtest.Decode[[]target](s.T, []byte(out))
+	s.Equal(len(records), 1)
+	s.Equal(records[0].ID, id)
+	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "/absent/configured-engine"})
+
+	for _, action := range []string{"stop", "down"} {
+		_, _, err := l.Command(labtest.Context(), action+"-explicit-provider", s.binary, action, "--docker-path", "./engine", "--container-id", id)
+		labtest.Must(s.T, err)
+		s.preserved(action + "-without-cli")
+	}
+
+	s.Equal(s.states()[id], "absent")
+	out, diagnostics, err := l.Command(labtest.Context(), "exec-needs-cli", s.binary, "exec", "--docker-path", "./engine", "--container-id", s.running, "true")
+
+	if err == nil || out != "" {
+		s.T.Fatal("exec unexpectedly bypassed native admission")
+	}
+
+	s.Contains(diagnostics, "devcontainer")
+	s.preserved("exec-admission")
 }

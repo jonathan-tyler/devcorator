@@ -100,7 +100,7 @@ bash tests/workspace-lifecycle/exercise.sh
 
 Use a new output path and unique owner for every invocation. Add
 `-test.run='TestWorkspaceLifecycle/Inventory'` (or `Selectors`, `Actions`, `Exec`,
-`Terminal`) to run a focused group independently. The caller must serialize
+`Terminal`, `Providers`) to run a focused group independently. The caller must serialize
 engine-heavy work, establish development-lab ownership before entry, and stop
 its exclusively started lab by saved exact ID from the host afterward; see
 [development environment](development-environment.md).

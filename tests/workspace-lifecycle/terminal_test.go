@@ -1,7 +1,9 @@
 package workspacelifecycle_test
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os/exec"
@@ -69,19 +71,96 @@ func terminal(s *scene) {
 	sort.Strings(ids)
 	var replacement string
 
-	_, transcript, err := s.pick("stale-down", workspace, "\x1b[B\r", func() {
+	out, transcript, err := s.pick("stale-down", workspace, "\x1b[B\r", func() {
 		s.engine("owner-remove-selected", "rm", "-f", ids[1])
 		replacement = s.raw("replacement", workspace, config, nil)
 	}, "down")
 
-	if err == nil {
+	if err == nil || out != "" {
 		s.T.Fatal("disappeared selection unexpectedly succeeded")
 	}
 
-	s.Contains(transcript, "disappeared")
+	s.Contains(transcript, "no such container")
+	s.Contains(transcript, ids[1])
 	s.Equal(s.inspect(ids[0]).State.Status, "running")
 	s.Equal(s.inspect(replacement).State.Status, "running")
 	s.preserved("stale")
+}
+
+func (s *scene) streams(cwd, id string) {
+	command := exec.CommandContext(labtest.Context(), s.binary, "exec", "--container-id", id, "sh", "-c", "cat; printf 'stderr-marker' >&2; exit 29")
+	command.Dir = cwd
+	command.Env = s.Env
+	command.Stdin = strings.NewReader("literal stdin\n")
+	var out, diagnostics bytes.Buffer
+
+	command.Stdout, command.Stderr = &out, &diagnostics
+	err := command.Run()
+	code, ok := err.(*exec.ExitError)
+
+	if !ok || code.ExitCode() != 29 {
+		s.T.Fatalf("delegated exit status: %v", err)
+	}
+
+	s.Equal(out.String(), "literal stdin\n")
+	s.Contains(diagnostics.String(), "stderr-marker")
+	s.Write("streams.stdout", out.Bytes(), 0600)
+	s.Write("streams.stderr", diagnostics.Bytes(), 0600)
+	s.Equal(s.signaled(cwd, id, s.binary), s.signaled(cwd, id, "devcontainer"))
+}
+
+func (s *scene) signaled(cwd, id, program string) string {
+	ctx, cancel := context.WithTimeout(labtest.Context(), 30*time.Second)
+
+	defer cancel()
+	command := exec.CommandContext(ctx, program, "exec", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--container-id", id,
+		"sh", "-c", "printf 'signal-ready\\n'; sleep 30")
+
+	command.Dir = cwd
+	command.Env = s.Env
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	output, err := command.StdoutPipe()
+	labtest.Must(s.T, err)
+	labtest.Must(s.T, command.Start())
+
+	defer func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }()
+	ready, err := bufio.NewReader(output).ReadString('\n')
+	labtest.Must(s.T, err)
+	s.Equal(ready, "signal-ready\n")
+	labtest.Must(s.T, command.Process.Signal(syscall.SIGTERM))
+	err = command.Wait()
+
+	if err == nil || ctx.Err() != nil {
+		s.T.Fatalf("delegated SIGTERM did not terminate %s: %v context=%v", program, err, ctx.Err())
+	}
+
+	result := command.ProcessState.String()
+	s.Write(s.name("signal")+".txt", []byte(fmt.Sprintf("program=%q id=%s signal=SIGTERM outcome=%s\n", program, id, result)), 0600)
+	return result
+}
+
+func (s *scene) tty(cwd, id string) {
+	command := exec.CommandContext(labtest.Context(), s.binary, "exec", "--container-id", id, "sh", "-c", "test -t 0 && test -t 1 && test -t 2 && printf 'all-three-terminal\\n'")
+	command.Dir = cwd
+	command.Env = append(s.Env, "TERM=xterm-256color")
+	master, err := pty.Start(command)
+	labtest.Must(s.T, err)
+	s.T.Cleanup(func() { _ = master.Close(); _ = command.Process.Kill() })
+	done := make(chan string, 1)
+
+	go func() {
+		data, _ := io.ReadAll(master)
+		done <- string(data)
+	}()
+
+	select {
+	case output := <-done:
+		labtest.Must(s.T, command.Wait())
+		s.Contains(output, "all-three-terminal")
+		s.Write("tty.terminal", []byte(output), 0600)
+	case <-time.After(30 * time.Second):
+		s.T.Fatal("native terminal command timed out")
+	}
 }
 
 // The UI owns stdin/stderr on a controlling terminal, while product stdout stays separate.
