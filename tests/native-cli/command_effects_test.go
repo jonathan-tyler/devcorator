@@ -83,41 +83,41 @@ func (parent *campaign) commandEffects(t *testing.T) {
 	}
 
 	c.Run("effects-no-hooks-before", "podman", "exec", id, "sh", "-c", "test ! -e /tmp/explicit-create && test ! -e /tmp/explicit-start")
-	var effects [][]string
+	for _, operation := range []string{"set-up", "run-user-commands"} {
+		var effects [][]string
 
-	for _, program := range []string{"devcontainer", c.binary} {
-		mode := filepath.Base(program)
-		subject := strings.TrimSpace(c.Run("effects-"+mode+"-setup-subject", "podman", "run", "-d",
-			"--label", "devcorator.test-consumer="+c.Owner, "--user", "nonroot", "--memory=128m", "--pids-limit=64",
-			"--mount", "type=bind,source="+workspace+",target="+workspace, before.Image, "sleep", "infinity"))
+		for _, program := range []string{"devcontainer", c.binary} {
+			name := "effects-" + filepath.Base(program) + "-" + operation
+			subject := strings.TrimSpace(c.Run(name+"-subject", "podman", "run", "-d",
+				"--label", "devcorator.test-consumer="+c.Owner, "--user", "nonroot", "--memory=128m", "--pids-limit=64",
+				"--mount", "type=bind,source="+workspace+",target="+workspace, before.Image, "sleep", "infinity"))
 
-		c.inspectSubject("effects-"+mode+"-setup-before", subject)
-		setup := []string{"set-up", "--container-id", subject, "--config", config, "--docker-path", "podman"}
-		_, stderr, runErr := c.Command(labtest.Context(), "effects-"+mode+"-setup", program, setup...)
+			c.inspectSubject(name+"-before", subject)
+			c.Run(name+"-no-writes-before", "podman", "exec", subject, "sh", "-c",
+				"test ! -e /tmp/explicit-create && test ! -e /tmp/explicit-start")
+			invocation := []string{operation, "--container-id", subject, "--config", config, "--docker-path", "podman"}
 
-		labtest.Must(t, runErr)
-		c.noRoutineReuse(stderr)
-		created := c.Run("effects-"+mode+"-setup-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create")
-		started := c.Run("effects-"+mode+"-setup-start-write", "podman", "exec", subject, "cat", "/tmp/explicit-start")
+			if operation == "run-user-commands" {
+				invocation = append(invocation, "--workspace-folder", workspace, "--docker-compose-path", "/usr/bin/false")
+			}
 
-		c.Contains(created, "created\n")
-		c.Contains(started, "started\n")
-		lifecycle := append([]string{"run-user-commands"}, args...)
-		lifecycle = append(lifecycle, "--container-id", subject)
-		_, stderr, runErr = c.Command(labtest.Context(), "effects-"+mode+"-lifecycle", program, lifecycle...)
+			_, stderr, runErr := c.Command(labtest.Context(), name, program, invocation...)
 
-		labtest.Must(t, runErr)
-		c.noRoutineReuse(stderr)
-		createdAfter := c.Run("effects-"+mode+"-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create")
-		startedAfter := c.Run("effects-"+mode+"-start-write", "podman", "exec", subject, "cat", "/tmp/explicit-start")
+			labtest.Must(t, runErr)
+			c.noRoutineReuse(stderr)
+			created := c.Run(name+"-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create")
+			started := c.Run(name+"-start-write", "podman", "exec", subject, "cat", "/tmp/explicit-start")
 
-		c.Equal(createdAfter, created)
-		c.Equal(strings.HasPrefix(startedAfter, started), true)
-		c.Equal(len(startedAfter) > len(started), true)
-		effects = append(effects, []string{created, started, createdAfter, startedAfter})
+			c.Contains(created, "created\n")
+			c.Contains(started, "started\n")
+			c.Equal(c.inspectSubject(name+"-after", subject).Image, before.Image)
+			c.Equal(c.Run(name+"-installed", "podman", "exec", subject, "cat", "/usr/local/share/native-feature-markers"), installed)
+			effects = append(effects, []string{created, started})
+		}
+
+		c.Equal(effects[0], effects[1])
 	}
 
-	c.Equal(effects[0], effects[1])
 	c.Equal(c.inspectSubject("effects-final", id).Image, before.Image)
 	c.Equal(c.Run("effects-final-installed", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), installed)
 }
