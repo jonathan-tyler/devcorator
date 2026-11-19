@@ -160,21 +160,27 @@ func (r *route) preflight(phase, subject, expected string) error {
 }
 
 func (r *route) up(phase, program string, reuse bool) string {
-	l := r.l
 	subject := phase
-
-	if reuse {
-		subject = "unprepared-native"
-	}
-
-	candidates := l.Run(phase+"-initial", "podman", append([]string{"ps", "-aq", "--no-trunc"}, r.selection(subject)...)...)
 	expected := ""
 
 	if reuse {
+		subject = "unprepared-native"
 		expected = r.ids[0]
 	}
 
-	labtest.Must(l.T, r.preflight(phase, subject, expected))
+	id, err := r.launch(phase, subject, program, expected)
+
+	labtest.Must(r.l.T, err)
+	return id
+}
+
+func (r *route) launch(phase, subject, program, expected string) (string, error) {
+	l := r.l
+	candidates := l.Run(phase+"-initial", "podman", append([]string{"ps", "-aq", "--no-trunc"}, r.selection(subject)...)...)
+
+	if err := r.preflight(phase, subject, expected); err != nil {
+		return "", err
+	}
 
 	definition, err := os.ReadFile(r.config)
 
@@ -208,7 +214,10 @@ func (r *route) up(phase, program string, reuse bool) string {
 	}
 
 	l.JSON("development-subjects.json", r.ids)
-	labtest.Must(l.T, upErr)
+
+	if upErr != nil {
+		return "", upErr
+	}
 
 	result := labtest.Decode[struct{ Outcome, ContainerID string }](l.T, []byte(out))
 
@@ -216,7 +225,7 @@ func (r *route) up(phase, program string, reuse bool) string {
 	l.Equal(len(result.ContainerID), 64)
 	l.Equal(observed, []string{result.ContainerID})
 
-	if program == r.binary && !reuse {
+	if program == r.binary && expected == "" {
 		container := l.Target(phase+"-canonical", result.ContainerID, l.Repo)
 		effectivePath := container.Config.Labels["devcorator.effective-config"]
 
@@ -240,7 +249,7 @@ func (r *route) up(phase, program string, reuse bool) string {
 		l.Contains(strings.Join(effective.RunArgs, " "), "--name="+l.Owner+"-"+subject)
 	}
 
-	return result.ContainerID
+	return result.ContainerID, nil
 }
 
 func (r *route) probe(phase, id string, command ...string) string {
@@ -346,23 +355,33 @@ func (r *route) failureCases(id string) {
 	})
 
 	before := l.Run("ambiguous-before", "podman", "inspect", id, duplicate)
-	err := r.preflight("ambiguous-launch", "updated", id)
+	_, err := r.launch("ambiguous-launch", "updated", r.binary, id)
 
 	if err == nil {
 		l.T.Fatal("ambiguous candidates did not prevent launch")
 	}
 
 	l.Write("ambiguous-launch-rejection.txt", []byte(err.Error()+"\n"), 0600)
+	_, commandErr := os.Stat(l.Path("ambiguous-launch.command.txt"))
+
+	l.Equal(os.IsNotExist(commandErr), true)
 	r.rejectEntry("ambiguous", id, "second", "ambiguous")
 	l.Equal(l.Run("ambiguous-after", "podman", "inspect", id, duplicate), before)
 	l.Run("duplicate-remove", "podman", "rm", duplicate)
 	retained = false
 
-	err = r.preflight("missing-launch", "missing", id)
+	before = l.Run("missing-before", "podman", "inspect", id)
+	_, err = r.launch("missing-launch", "missing", r.binary, id)
 
 	if err == nil {
 		l.T.Fatal("missing expected candidate did not prevent launch")
 	}
+
+	l.Write("missing-launch-rejection.txt", []byte(err.Error()+"\n"), 0600)
+	_, commandErr = os.Stat(l.Path("missing-launch.command.txt"))
+
+	l.Equal(os.IsNotExist(commandErr), true)
+	l.Equal(l.Run("missing-after", "podman", "inspect", id), before)
 
 	// A separately owned runtime decoy has labels but none of the canonical mounts.
 	args[2] = l.Owner + "-inconsistent"
