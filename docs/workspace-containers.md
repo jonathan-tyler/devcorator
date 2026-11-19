@@ -87,8 +87,32 @@ Docker, Compose or platform support.
 Run `go test -count=1 ./...` inside the canonical development environment for
 controlled runtime-adapter, native-process, picker/PTY, settings and architecture
 checks. These tests observe requested operations and synthetic state transitions.
-They do not establish real-engine label production, real stop/removal/exec, or
-actual volume/image/network and unrelated-subject preservation. Those require
-separate engine-backed verification with owned disposable subjects and data
-sentinels. See [development environment](development-environment.md) for entry
-and scoped shutdown.
+They do not establish real-engine label production or resource preservation.
+
+Run the opt-in live suite inside the canonical development environment with its
+existing rootless Podman connection:
+
+```bash
+export LIFECYCLE_OWNER="workspace-lifecycle-$(date -u +%Y%m%d%H%M%S)-$$"
+export LIFECYCLE_OUTPUT="$PWD/tests/output/$LIFECYCLE_OWNER"
+bash tests/workspace-lifecycle/exercise.sh
+```
+
+Use a new output path and unique owner for every invocation. Add
+`-test.run='TestWorkspaceLifecycle/Inventory'` (or `Selectors`, `Actions`, `Exec`,
+`Terminal`) to run a focused group independently. The caller must serialize
+engine-heavy work, establish development-lab ownership before entry, and stop
+its exclusively started lab by saved exact ID from the host afterward; see
+[development environment](development-environment.md).
+
+The suite builds the small existing core-runtime fixture, creates native and
+wrapped subjects, and separately inspects exact IDs, labels and state. It covers
+workspace scope, unknown config, duplicate labels, selector intersections,
+terminal selection/cancellation, disappeared selection, exec and single-target
+stop/down. Scenario-local data-volume bytes, resource identities and unrelated
+running/stopped sentinels are checked before fixture disposition. Product actions
+never perform fixture cleanup. Cleanup removes only recorded, ownership-checked
+disposable IDs and their scenario-local volume/network; the fixture tag is
+untagged without pruning shared image/cache storage. Generated command records,
+separate streams, terminal transcripts and snapshots remain beneath the supplied
+output path. Targets receive no engine socket or private configuration.
