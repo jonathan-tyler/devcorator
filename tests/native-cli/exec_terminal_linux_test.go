@@ -29,6 +29,10 @@ func (c *campaign) execTerminal(name, program string, args []string) string {
 	labtest.Must(c.T, err)
 	defer terminal.Close()
 
+	stopRead := context.AfterFunc(ctx, func() { _ = terminal.Close() })
+
+	defer stopRead()
+
 	transcript, readErr := io.ReadAll(terminal)
 	err = command.Wait()
 	c.JSON(name+"-command.json", map[string]any{"command": program, "args": args,

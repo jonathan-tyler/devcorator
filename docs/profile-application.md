@@ -156,7 +156,10 @@ Duplicate exact label sets keep native first-non-removing selection and status;
 there is no `up` target picker, duplicate-match rejection or profile-mismatch gate.
 Do not rely on a stable ordering among duplicates. Only explicitly requested native
 `--remove-existing-container` replacement removes a match; a completed replacement
-is not reuse of the removed ID. Keep effective state while a created container exists.
+is not reuse of the removed ID. With duplicate matches, native lookup after creation
+can return a surviving older match rather than the newly created instance. Correlate
+the returned ID with an independent inspection; a successful command alone does not
+establish which image or customization you are using. Keep effective state while a created container exists.
 Failed creation/lifecycle retains effective state for diagnosis and does not report
 a partially configured container as a customized success.
 
@@ -243,14 +246,15 @@ source preservation and the component graph. Controlled pre/post engine observat
 also exercise native labels, explicit/legacy lookup, duplicate returned-ID correlation,
 fresh/reused/uncertain diagnostics, replacement and command-specific no-probe behavior.
 These are source/process contracts, not real-engine reuse or installed-payload proof.
-Fresh, running/stopped reuse, replacement, duplicate/label behavior, installed markers
-and build/config/exec/setup/lifecycle effects still need real wrapper/direct-native
-engine verification. They do not establish successful real
-CLI/Podman execution of the extended surface or real Feature deduplication, option/version
-variants, hard/soft dependency cycles, installation or container lifecycle. Those
-system seams need separate real-engine verification before release-readiness claims;
-use the focused [native CLI campaign](native-cli-verification.md) for synthetic
-direct-versus-wrapped forwarding, settings, additional Features and graph checks.
+Use the focused [native CLI campaign](native-cli-verification.md) for real
+wrapper/direct-native engine verification with synthetic inputs. Its selectable
+`Reuse` group checks fresh and running/stopped histories, default/explicit/legacy
+labels, workspace/config association, separate override roots, duplicate selection
+and unique-match replacement. `CommandEffects` contrasts built/configured input
+with existing instance IDs/images/installed bytes, and exercises exec streams/status/
+TTY plus explicit setup/lifecycle writes. The remaining groups cover forwarding,
+settings, additional Features and native graph behavior. These maintained checks
+do not establish a broader engine/platform matrix or usefulness of a private profile.
 
 `bash tests/host/verify.sh` builds the native process with development-container Go, runs independent
 component/settings/process validation and architecture checks, then exercises synthetic installation,

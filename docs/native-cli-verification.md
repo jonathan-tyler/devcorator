@@ -58,6 +58,15 @@ The campaign checks:
   marker lines. Restart reuse preserves the exact target and installed markers.
 - Unchanged project/profile/settings/lockfile hashes, a running unrelated-subject
   data sentinel, exact target IDs/states and preservation of pre-existing images.
+- Native-created and wrapped-created subjects, running/stopped reuse with same and
+  different selected profiles, retained installed bytes and stderr-only correlated
+  reuse warnings. Default, explicit replacement-label and legacy lookup, distinct
+  workspace/config associations, override-only source roots and duplicate native
+  selection have independent label/ID observations. Unique-match explicit recreation
+  installs the new marker while preserving same-workspace/different-config subjects.
+- Build/config input versus existing instance image/installed bytes, direct and
+  wrapped exec argument/stream/status/TTY behavior, and harmless setup/lifecycle
+  writes on separate owned subjects. These operations are not all read-only.
 - Root, conventional and named project definitions, including a nested project
   whose build reads parent-relative input bytes. Native and wrapped inspection,
   build and startup use explicit synthetic marker selections. Independent reads
@@ -76,6 +85,11 @@ the preservation sentinel. `ProjectConfigurations` compares native and wrapped
 image/build operations; `ProjectDiscovery` observes filesystem and terminal
 selection without building or starting a project. Keep the full campaign when
 changing forwarding, settings or additional-Feature composition as well.
+
+For the reuse and command-effect slice, append
+`-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel
+still run. Individual coherent subgroups can be selected with Go's slash-separated
+test filters; each establishes its own subjects rather than borrowing another test's.
 
 Controlled executable tests remain responsible for exhaustive command inventory,
 signal propagation, malformed/missing/mismatched CLI admission, invalid settings

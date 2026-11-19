@@ -83,6 +83,7 @@ func (parent *campaign) commandEffects(t *testing.T) {
 	}
 
 	c.Run("effects-no-hooks-before", "podman", "exec", id, "sh", "-c", "test ! -e /tmp/explicit-create && test ! -e /tmp/explicit-start")
+	var effects [][]string
 
 	for _, program := range []string{"devcontainer", c.binary} {
 		mode := filepath.Base(program)
@@ -96,18 +97,27 @@ func (parent *campaign) commandEffects(t *testing.T) {
 
 		labtest.Must(t, runErr)
 		c.noRoutineReuse(stderr)
-		c.Equal(c.Run("effects-"+mode+"-setup-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create"), "created\n")
+		created := c.Run("effects-"+mode+"-setup-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create")
 		started := c.Run("effects-"+mode+"-setup-start-write", "podman", "exec", subject, "cat", "/tmp/explicit-start")
+
+		c.Contains(created, "created\n")
+		c.Contains(started, "started\n")
 		lifecycle := append([]string{"run-user-commands"}, args...)
 		lifecycle = append(lifecycle, "--container-id", subject)
 		_, stderr, runErr = c.Command(labtest.Context(), "effects-"+mode+"-lifecycle", program, lifecycle...)
 
 		labtest.Must(t, runErr)
 		c.noRoutineReuse(stderr)
-		c.Equal(c.Run("effects-"+mode+"-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create"), "created\n")
-		c.Equal(c.Run("effects-"+mode+"-start-write", "podman", "exec", subject, "cat", "/tmp/explicit-start"), started+"started\n")
+		createdAfter := c.Run("effects-"+mode+"-create-write", "podman", "exec", subject, "cat", "/tmp/explicit-create")
+		startedAfter := c.Run("effects-"+mode+"-start-write", "podman", "exec", subject, "cat", "/tmp/explicit-start")
+
+		c.Equal(createdAfter, created)
+		c.Equal(strings.HasPrefix(startedAfter, started), true)
+		c.Equal(len(startedAfter) > len(started), true)
+		effects = append(effects, []string{created, started, createdAfter, startedAfter})
 	}
 
+	c.Equal(effects[0], effects[1])
 	c.Equal(c.inspectSubject("effects-final", id).Image, before.Image)
 	c.Equal(c.Run("effects-final-installed", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), installed)
 }

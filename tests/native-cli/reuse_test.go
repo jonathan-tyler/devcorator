@@ -2,6 +2,8 @@ package nativecli_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,6 +89,66 @@ func (parent *campaign) reuse(t *testing.T) {
 	t.Run("Association", parent.reuseAssociation)
 	t.Run("ExplicitAndLegacyLabels", parent.reuseLabels)
 	t.Run("DuplicateAndReplacement", parent.reuseReplacement)
+	t.Run("OverrideRoots", parent.reuseOverrideRoots)
+}
+
+func (parent *campaign) reuseOverrideRoots(t *testing.T) {
+	for _, source := range []string{"explicit", "native-default"} {
+		t.Run(source, func(t *testing.T) {
+			c := parent.with(t)
+			name := "override-" + source
+			workspace, config := c.reuseProject(name)
+			definition := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
+			collection := name + " project/.devcontainer/local"
+
+			c.feature(collection, "common", "1.0.0", nil)
+			c.Write(name+" project/.devcontainer/payload", []byte("source-root-build-bytes\n"), 0644)
+			c.Write(name+" project/.devcontainer/Containerfile", []byte(fmt.Sprintf(
+				"FROM %s\nUSER 0\nCOPY payload /usr/local/share/override-payload\nUSER nonroot\n", c.image)), 0644)
+			delete(definition, "image")
+			definition["build"] = map[string]any{"dockerfile": "Containerfile", "context": "."}
+			definition["features"] = map[string]any{"./local/common": map[string]any{"value": "source-root"}}
+			c.JSON(name+" contents/override.json", definition)
+			override := c.Path(name + " contents/override.json")
+			profile := c.profile(name, map[string]any{c.ref("extra"): map[string]any{}})
+			sourceArg := config
+
+			if source == "native-default" {
+				labtest.Must(t, os.Remove(config))
+				sourceArg = ""
+			}
+
+			c.protect(name+"-sources", workspace, c.Path(name+" contents"), profile)
+			args := []string{"--workspace-folder", workspace, "--override-config", override,
+				"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--profile", profile}
+
+			if sourceArg != "" {
+				args = append(args, "--config", sourceArg)
+			}
+
+			c.Run(name+"-read", c.binary, append([]string{"read-configuration"}, args...)...)
+			c.Run(name+"-build", c.binary, append([]string{"build", "--buildkit=never"}, args...)...)
+			id := c.observedUp(name+"-fresh", c.binary, workspace, sourceArg, false,
+				"--profile", profile, "--override-config", override)
+			before := c.inspectSubject(name+"-before", id)
+
+			c.Equal(before.Config.Labels["devcontainer.config_file"], config)
+			c.Equal(c.Run(name+"-payload", "podman", "exec", id, "cat", "/usr/local/share/override-payload"), "source-root-build-bytes\n")
+			installed := c.Run(name+"-markers", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers")
+
+			c.Contains(installed, "common:source-root\n")
+			c.Contains(installed, "extra:default\n")
+			c.Equal(c.observedUp(name+"-native-reuse", "devcontainer", workspace, sourceArg, true, "--override-config", override), id)
+			c.JSON(name+" other contents/override.json", definition)
+			otherOverride := c.Path(name + " other contents/override.json")
+
+			c.protect(name+"-other-override", c.Path(name+" other contents"))
+			c.Equal(c.observedUp(name+"-wrapped-reuse", c.binary, workspace, sourceArg, true,
+				"--profile", profile, "--override-config", otherOverride), id)
+			c.Equal(c.Run(name+"-retained-markers", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), installed)
+			c.Equal(c.inspectSubject(name+"-after", id).Image, before.Image)
+		})
+	}
 }
 
 func (parent *campaign) reuseHistories(t *testing.T) {
