@@ -1,0 +1,251 @@
+package nativecli_test
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jonathan-tyler/devcorator/tests/internal/labtest"
+)
+
+// Ownership is an extra runtime label, not an explicit native lookup constraint.
+func (c *campaign) reuseProject(name string) (string, string) {
+	workspace := c.project(name, map[string]any{})
+	config := filepath.Join(workspace, ".devcontainer/devcontainer.json")
+	definition := labtest.Decode[map[string]any](c.T, c.Read(name+" project/.devcontainer/devcontainer.json"))
+
+	definition["runArgs"] = []string{"--label=devcorator.test-consumer=" + c.Owner,
+		"--cpus=1", "--memory=512m", "--pids-limit=128", "--security-opt=label=disable"}
+	c.JSON(name+" project/.devcontainer/devcontainer.json", definition)
+	return workspace, config
+}
+
+func (c *campaign) markerProfile(name, value string) (string, string) {
+	features := map[string]any{c.ref("common"): map[string]any{"value": value}}
+	additional, err := json.Marshal(features)
+
+	labtest.Must(c.T, err)
+	return c.profile(name, features), string(additional)
+}
+
+func (c *campaign) observedUp(name, program, workspace, config string, reused bool, options ...string) string {
+	args := []string{"up", "--workspace-folder", workspace, "--docker-path", "podman",
+		"--docker-compose-path", "/usr/bin/false", "--buildkit=never", "--mount-workspace-git-root=false"}
+
+	if config != "" {
+		args = append(args, "--config", config)
+	}
+
+	if program == "devcontainer" {
+		args = append(args, "--no-lockfile")
+	}
+
+	args = append(args, options...)
+	out, diagnostics, err := c.Command(labtest.Context(), name, program, args...)
+
+	labtest.Must(c.T, err)
+	result := labtest.Decode[struct{ Outcome, ContainerID string }](c.T, []byte(out))
+
+	c.Equal(result.Outcome, "success")
+	c.Equal(len(result.ContainerID), 64)
+	c.Equal(strings.Contains(out, "Warning:"), false)
+	c.Equal(strings.Contains(out, `"reused"`), false)
+	c.inspectSubject(name, result.ContainerID)
+	c.Equal(strings.TrimSpace(c.Run(name+"-state", "podman", "inspect", "--format", "{{.Id}} {{.State.Status}}", result.ContainerID)), result.ContainerID+" running")
+
+	if program == c.binary {
+		c.Equal(strings.Contains(diagnostics, "Warning: using existing container"), reused)
+		c.Equal(strings.Contains(diagnostics, "could not establish"), false)
+
+		if reused {
+			c.Contains(diagnostics, result.ContainerID)
+			c.Contains(diagnostics, "not installed anew")
+			c.Contains(diagnostics, "installed customization may differ")
+		}
+	}
+
+	return result.ContainerID
+}
+
+func (c *campaign) inspectSubject(name, id string) labtest.Container {
+	containers := labtest.Decode[[]labtest.Container](c.T, []byte(c.Run(name+"-inspect", "podman", "inspect", id)))
+
+	c.Equal(len(containers), 1)
+	c.Equal(containers[0].ID, id)
+	c.Equal(containers[0].Config.Labels["devcorator.test-consumer"], c.Owner)
+
+	for _, mount := range containers[0].Mounts {
+		c.Equal(strings.HasSuffix(mount.Destination, ".sock"), false)
+	}
+
+	return containers[0]
+}
+
+func (parent *campaign) reuse(t *testing.T) {
+	t.Run("Histories", parent.reuseHistories)
+	t.Run("Association", parent.reuseAssociation)
+	t.Run("ExplicitAndLegacyLabels", parent.reuseLabels)
+	t.Run("DuplicateAndReplacement", parent.reuseReplacement)
+}
+
+func (parent *campaign) reuseHistories(t *testing.T) {
+	c := parent.with(t)
+	profileA, additionalA := c.markerProfile("reuse-a", "existing")
+	profileB, _ := c.markerProfile("reuse-b", "requested")
+
+	c.protect("reuse-profiles", profileA, profileB)
+
+	for _, origin := range []string{"native-plain", "native-profile", "wrapped-profile"} {
+		t.Run(origin, func(t *testing.T) {
+			c := c.with(t)
+			workspace, config := c.reuseProject("reuse-" + origin)
+			program := "devcontainer"
+			var options []string
+
+			if origin == "native-profile" {
+				options = []string{"--additional-features", additionalA}
+			} else if origin == "wrapped-profile" {
+				program, options = c.binary, []string{"--profile", profileA}
+			}
+
+			c.protect("reuse-"+origin, workspace)
+			id := c.observedUp(origin+"-fresh", program, workspace, config, false, options...)
+			before := c.inspectSubject(origin+"-before", id)
+			want := "common:existing\n"
+
+			if origin == "native-plain" {
+				c.Run(origin+"-plain-marker", "podman", "exec", "--user", "0", id, "sh", "-c",
+					"printf 'native-no-feature\\n' > /usr/local/share/native-feature-markers")
+				want = "native-no-feature\n"
+			}
+
+			c.Equal(c.Run(origin+"-initial-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), want)
+			c.Equal(c.observedUp(origin+"-ordinary-wrapped", c.binary, workspace, config, true), id)
+
+			for _, state := range []string{"running", "stopped"} {
+				for _, profile := range []string{profileA, profileB} {
+					name := origin + "-" + state + "-" + filepath.Base(filepath.Dir(profile)) + "-" + filepath.Base(profile)
+
+					if state == "stopped" {
+						c.Run(name+"-stop", "podman", "stop", id)
+						c.Equal(strings.TrimSpace(c.Run(name+"-stopped", "podman", "inspect", "--format", "{{.State.Status}}", id)), "exited")
+					}
+
+					c.Equal(c.observedUp(name, c.binary, workspace, config, true, "--profile", profile), id)
+					c.Equal(c.Run(name+"-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), want)
+					c.Equal(c.inspectSubject(name+"-after", id).Image, before.Image)
+				}
+			}
+
+			c.Equal(c.observedUp(origin+"-back-to-native", "devcontainer", workspace, config, true), id)
+			c.Equal(before.Config.Labels["devcontainer.local_folder"], workspace)
+			c.Equal(before.Config.Labels["devcontainer.config_file"], config)
+			c.Equal(before.Config.Labels["devcorator.profile"], "")
+		})
+	}
+}
+
+func (parent *campaign) reuseAssociation(t *testing.T) {
+	c := parent.with(t)
+	workspace, config := c.reuseProject("association")
+	otherWorkspace, _ := c.reuseProject("association-other")
+	profile, _ := c.markerProfile("association", "first")
+	id := c.observedUp("association-first", c.binary, workspace, config, false, "--profile", profile)
+	definition := labtest.Decode[map[string]any](t, c.Read("association project/.devcontainer/devcontainer.json"))
+
+	definition["name"] = "Changed display name"
+	c.JSON("association project/.devcontainer/alternate.json", definition)
+	otherConfig := filepath.Join(workspace, ".devcontainer/alternate.json")
+	otherID := c.observedUp("association-other-config", c.binary, workspace, otherConfig, false, "--profile", profile)
+
+	c.Equal(otherID == id, false)
+	thirdID := c.observedUp("association-other-workspace", c.binary, otherWorkspace, config, false, "--profile", profile)
+
+	c.Equal(thirdID == id || thirdID == otherID, false)
+	c.Equal(c.inspectSubject("association-third", thirdID).Config.Labels["devcontainer.local_folder"], otherWorkspace)
+	c.Equal(c.inspectSubject("association-third-source", thirdID).Config.Labels["devcontainer.config_file"], config)
+	definition["workspaceFolder"] = "/incidental-display-path"
+	definition["image"] = "unused.invalid/not-a-new-identity:latest"
+	c.JSON("association project/.devcontainer/devcontainer.json", definition)
+	c.markerProfile("association", "changed-at-same-path")
+	c.protect("association-changed", workspace, otherWorkspace, profile)
+	c.Equal(c.observedUp("association-changed-contents", c.binary, workspace, config, true, "--profile", profile), id)
+	c.Equal(c.Run("association-retained-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), "common:first\n")
+	c.Equal(c.observedUp("association-direct-after-change", "devcontainer", workspace, config, true), id)
+}
+
+func (parent *campaign) reuseLabels(t *testing.T) {
+	c := parent.with(t)
+	profile, additional := c.markerProfile("labels", "native")
+	workspace, config := c.reuseProject("explicit-labels")
+	otherWorkspace, otherConfig := c.reuseProject("explicit-other")
+	labels := []string{"--id-label", "synthetic.subject=" + c.Owner + "-explicit", "--id-label", "synthetic.kind=explicit"}
+
+	c.protect("explicit-label-sources", workspace, otherWorkspace, profile)
+	options := append(append([]string{}, labels...), "--additional-features", additional)
+	id := c.observedUp("explicit-native", "devcontainer", workspace, config, false, options...)
+	before := c.inspectSubject("explicit-before", id)
+
+	c.Equal(before.Config.Labels["devcontainer.local_folder"], "")
+	c.Equal(before.Config.Labels["devcontainer.config_file"], "")
+	c.Equal(before.Config.Labels["synthetic.subject"], c.Owner+"-explicit")
+	options = append(append([]string{}, labels...), "--profile", profile)
+	c.Equal(c.observedUp("explicit-wrapped-other-source", c.binary, otherWorkspace, otherConfig, true, options...), id)
+	c.Equal(c.Run("explicit-retained-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), "common:native\n")
+	legacyWorkspace, legacyConfig := c.reuseProject("legacy-labels")
+
+	c.protect("legacy-label-sources", legacyWorkspace)
+	legacy := c.observedUp("legacy-native", "devcontainer", legacyWorkspace, legacyConfig, false,
+		"--id-label", "devcontainer.local_folder="+legacyWorkspace, "--additional-features", additional)
+
+	c.Equal(c.inspectSubject("legacy-before", legacy).Config.Labels["devcontainer.config_file"], "")
+	c.Run("legacy-stop", "podman", "stop", legacy)
+	c.Equal(c.observedUp("legacy-wrapped", c.binary, legacyWorkspace, legacyConfig, true, "--profile", profile), legacy)
+	c.Equal(c.inspectSubject("legacy-after", legacy).Config.Labels["devcontainer.config_file"], "")
+}
+
+func (parent *campaign) reuseReplacement(t *testing.T) {
+	c := parent.with(t)
+	workspace, config := c.reuseProject("duplicates")
+	profileA, _ := c.markerProfile("duplicates-a", "old")
+	profileB, _ := c.markerProfile("duplicates-b", "new")
+	definition := labtest.Decode[map[string]any](t, c.Read("duplicates project/.devcontainer/devcontainer.json"))
+
+	c.JSON("duplicates project/.devcontainer/other.json", definition)
+	c.protect("duplicates-sources", workspace, profileA, profileB)
+	sameWorkspace := c.observedUp("duplicates-other-config", c.binary, workspace,
+		filepath.Join(workspace, ".devcontainer/other.json"), false, "--profile", profileA)
+
+	first := c.observedUp("duplicates-first", c.binary, workspace, config, false, "--profile", profileA)
+	image := c.inspectSubject("duplicates-first-image", first).Image
+	second := strings.TrimSpace(c.Run("duplicates-second-create", "podman", "run", "-d",
+		"--label", "devcontainer.local_folder="+workspace, "--label", "devcontainer.config_file="+config,
+		"--label", "devcorator.test-consumer="+c.Owner, "--user", "nonroot", "--memory=128m", "--pids-limit=64",
+		"--mount", "type=bind,source="+workspace+",target="+workspace, image, "sleep", "infinity"))
+
+	c.Equal(second == first, false)
+	c.inspectSubject("duplicates-second", second)
+	native := c.observedUp("duplicates-native-selection", "devcontainer", workspace, config, true)
+	wrapped := c.observedUp("duplicates-wrapped-selection", c.binary, workspace, config, true, "--profile", profileB)
+
+	c.Equal(wrapped, native)
+	c.Equal(wrapped == first || wrapped == second, true)
+	c.Equal(c.Run("duplicates-retained-bytes", "podman", "exec", wrapped, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
+	other := first
+
+	if wrapped == first {
+		other = second
+	}
+
+	replacement := c.observedUp("duplicates-explicit-replacement", c.binary, workspace, config, false,
+		"--profile", profileB, "--remove-existing-container")
+
+	c.Equal(replacement == first || replacement == second, false)
+	c.Equal(c.Run("replacement-installed-bytes", "podman", "exec", replacement, "cat", "/usr/local/share/native-feature-markers"), "common:new\n")
+	c.Equal(strings.TrimSpace(c.Run("replacement-removed-id", "podman", "ps", "-aq", "--no-trunc", "--filter", "id="+wrapped)), "")
+	c.inspectSubject("replacement-other-preserved", other)
+	c.Equal(c.Run("replacement-other-bytes", "podman", "exec", other, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
+	c.inspectSubject("replacement-same-workspace-preserved", sameWorkspace)
+	c.Equal(c.Run("replacement-same-workspace-bytes", "podman", "exec", sameWorkspace, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
+}
