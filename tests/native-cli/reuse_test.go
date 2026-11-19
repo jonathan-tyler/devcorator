@@ -232,20 +232,31 @@ func (parent *campaign) reuseReplacement(t *testing.T) {
 	c.Equal(wrapped, native)
 	c.Equal(wrapped == first || wrapped == second, true)
 	c.Equal(c.Run("duplicates-retained-bytes", "podman", "exec", wrapped, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
-	other := first
+	replaceWorkspace, replaceConfig := c.reuseProject("replacement")
+	replaceDefinition := labtest.Decode[map[string]any](t, c.Read("replacement project/.devcontainer/devcontainer.json"))
 
-	if wrapped == first {
-		other = second
-	}
+	c.JSON("replacement project/.devcontainer/other.json", replaceDefinition)
+	c.protect("replacement-sources", replaceWorkspace)
+	retained := c.observedUp("replacement-different-config", c.binary, replaceWorkspace,
+		filepath.Join(replaceWorkspace, ".devcontainer/other.json"), false, "--profile", profileA)
+	old := c.observedUp("replacement-original", c.binary, replaceWorkspace, replaceConfig, false, "--profile", profileA)
 
-	replacement := c.observedUp("duplicates-explicit-replacement", c.binary, workspace, config, false,
+	replacement := c.observedUp("replacement-explicit", c.binary, replaceWorkspace, replaceConfig, false,
 		"--profile", profileB, "--remove-existing-container")
 
-	c.Equal(replacement == first || replacement == second, false)
+	c.Equal(replacement == old, false)
 	c.Equal(c.Run("replacement-installed-bytes", "podman", "exec", replacement, "cat", "/usr/local/share/native-feature-markers"), "common:new\n")
-	c.Equal(strings.TrimSpace(c.Run("replacement-removed-id", "podman", "ps", "-aq", "--no-trunc", "--filter", "id="+wrapped)), "")
-	c.inspectSubject("replacement-other-preserved", other)
-	c.Equal(c.Run("replacement-other-bytes", "podman", "exec", other, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
+	c.Equal(strings.TrimSpace(c.Run("replacement-removed-id", "podman", "ps", "-aq", "--no-trunc", "--filter", "id="+old)), "")
+	c.inspectSubject("replacement-different-config-preserved", retained)
+	c.Equal(c.Run("replacement-different-config-bytes", "podman", "exec", retained, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
+
+	for index, other := range []string{first, second} {
+		name := "replacement-duplicate-" + string(rune('a'+index))
+
+		c.inspectSubject(name+"-preserved", other)
+		c.Equal(c.Run(name+"-bytes", "podman", "exec", other, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
+	}
+
 	c.inspectSubject("replacement-same-workspace-preserved", sameWorkspace)
 	c.Equal(c.Run("replacement-same-workspace-bytes", "podman", "exec", sameWorkspace, "cat", "/usr/local/share/native-feature-markers"), "common:old\n")
 }

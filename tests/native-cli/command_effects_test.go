@@ -72,13 +72,16 @@ func (parent *campaign) commandEffects(t *testing.T) {
 		c.noRoutineReuse(stderr)
 	}
 
-	ttyArgs := append([]string{"exec"}, args...)
-	ttyArgs = append(ttyArgs, "--container-id", id, "--", "sh", "-c", "test -t 0 && test -t 2 && printf 'terminal-intact\\n' >&2")
-	_, terminal, err := c.projectTerminal("effects-exec-tty", ttyArgs, "")
+	for _, program := range []string{"devcontainer", c.binary} {
+		ttyArgs := append([]string{"exec"}, args...)
+		ttyArgs = append(ttyArgs, "--container-id", id, "--", "sh", "-c",
+			"test -t 0 && test -t 1 && test -t 2 && printf 'terminal-intact\\n' >&2")
+		terminal := c.execTerminal("effects-"+filepath.Base(program)+"-exec-tty", program, ttyArgs)
 
-	labtest.Must(t, err)
-	c.Contains(terminal, "terminal-intact")
-	c.noRoutineReuse(terminal)
+		c.Contains(terminal, "terminal-intact")
+		c.noRoutineReuse(terminal)
+	}
+
 	c.Run("effects-no-hooks-before", "podman", "exec", id, "sh", "-c", "test ! -e /tmp/explicit-create && test ! -e /tmp/explicit-start")
 
 	for _, program := range []string{"devcontainer", c.binary} {
