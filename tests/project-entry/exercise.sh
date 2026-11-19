@@ -5,6 +5,7 @@ set -euo pipefail
 : "${FEATURE_OUTPUT:?Run through the host verifier}"
 : "${FEATURE_OWNER:?Supply an exclusive fixture owner}"
 [[ -f /run/.containerenv && $(id -u) != 0 && "$HOME" == /home/nonroot ]]
+printf '[]\n' > "$FEATURE_OUTPUT/development-subjects.json"
 exec 9< /run/dev-coordination.lock
 flock -w 60 -E 73 9
 export DEV_UID DEV_GID

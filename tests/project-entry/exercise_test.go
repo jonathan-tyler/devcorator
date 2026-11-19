@@ -34,8 +34,11 @@ func TestPublishedProjectEntry(t *testing.T) {
 	r := &route{l: l, binary: l.Binary(os.Getenv("NATIVE_CHECK_BINARY")),
 		config: filepath.Join(l.Repo, ".devcontainer/devcontainer.json"), profile: l.Path("profile")}
 
+	hostname, err := os.Hostname()
+
+	labtest.Must(t, err)
 	l.JSON("bootstrap-environment.json", map[string]string{
-		"hostname":  strings.TrimSpace(l.Run("bootstrap-hostname", "hostname")),
+		"hostname":  hostname,
 		"revision":  strings.TrimSpace(l.Run("bootstrap-revision", "git", "rev-parse", "HEAD")),
 		"workspace": l.Repo, "config": r.config,
 	})

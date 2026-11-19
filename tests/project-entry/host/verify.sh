@@ -26,7 +26,8 @@ finish() {
     fixture_owner=${fixture_owner,,}
     exec 9< "$DEV_COORDINATION_FILE"
     flock -w 60 -E 73 9 || exit 73
-    ids=$(jq -er '.[]' "$fixture/development-subjects.json") || exit 1
+    ids=$(jq -r 'if type == "array" then .[] else error("Invalid subject record") end' \
+      "$fixture/development-subjects.json") || exit 1
 
     for id in $ids; do
       podman inspect "$id" | jq -e --arg id "$id" --arg owner "$fixture_owner" \
