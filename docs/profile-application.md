@@ -234,6 +234,55 @@ and removes only its own generated dummy secret.
 
 ## Verification
 
+### Monorepo build path checks
+
+A child project can own its Containerfile while building from its parent directory.
+Both build paths are relative to the **original config directory**, not the caller,
+profile or disposable effective config directory:
+
+- For `monorepo/child/.devcontainer.json`, use
+  `"build": {"context": "..", "dockerfile": "Containerfile"}`.
+- For `monorepo/child/.devcontainer/devcontainer.json`, use
+  `"build": {"context": "../..", "dockerfile": "../Containerfile"}`.
+
+Both select `monorepo` as context and `monorepo/child/Containerfile` as the build
+definition. A `COPY shared/payload /payload` instruction in that file addresses
+`monorepo/shared/payload`, not `monorepo/child/shared/payload`; keep COPY sources
+inside the context. Select the child workspace, config and synthetic profile
+explicitly when invoking the wrapper from another directory, e.g.:
+
+```sh
+devcorator build --workspace-folder ./monorepo/child \
+  --config ./monorepo/child/.devcontainer.json --profile ./synthetic-profile
+```
+
+Inside the canonical development container, independently run the controlled
+source check for either layout (or omit the layout suffix to run both):
+
+```sh
+go test -count=1 ./cmd/devcorator \
+  -run '^TestMonorepoChildBuildPreservesOriginalPathBases/flat/' -v
+go test -count=1 ./cmd/devcorator \
+  -run '^TestMonorepoChildBuildPreservesOriginalPathBases/directory/' -v
+```
+
+Each layout checks `build` and `read-configuration` through a built wrapper and a
+controlled native endpoint. Failures distinguish original build-path mapping,
+caller/project identity, native argv translation, project/profile Feature decoys,
+source/config/profile/lockfile preservation and disposable-state cleanup. These
+checks create temporary source inputs only; they neither build an image nor run
+Feature installation or lifecycle hooks. They preserve the Containerfile's COPY
+instruction but do not observe an engine consuming its input bytes.
+
+For actual CLI/Podman builds of both layouts, run the independently selectable
+`MonorepoParentBuilds` slice in [native CLI verification](native-cli-verification.md).
+It reads parent payload, child/final build content and profile marker bytes from
+distinct native/wrapped targets, observes user/cwd/hooks and checks unchanged
+sources and exact-ID lifecycle disposition. Controlled source success alone does
+not establish that system proof.
+
+### Broader checks
+
 Inside the canonical development container, run source-only checks with:
 
 ```sh

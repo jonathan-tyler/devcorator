@@ -91,6 +91,25 @@ For the reuse and command-effect slice, append
 still run. Individual coherent subgroups can be selected with Go's slash-separated
 test filters; each establishes its own subjects rather than borrowing another test's.
 
+For the independently runnable monorepo parent-build slice, append
+`-test.run '^TestNativeCLI/MonorepoParentBuilds$'` instead. Add `/flat$` or
+`/directory$` to select one original config location. Both layouts keep the
+Containerfile in the child and COPY inputs inside the parent context. Caller,
+parent, child and config-directory decoys distinguish path-base errors. Each
+layout creates separate fresh native and wrapped targets with explicit config
+and workspace paths; only the wrapped target receives the explicit immutable
+synthetic marker profile. Native authoring uses `--no-lockfile`.
+
+Independent engine inspection and target reads check parent bytes, child build
+content, the final child stage, original project mount, nonroot user, declared cwd,
+initialization and container-hook resource identity, profile marker and absence
+of a runtime socket. Per-participant `monorepo-*-paths.json`, `*-observed.json`,
+image/target inspections and source comparisons retain the identities and distinct
+assertion results. The shared setup still owns fixture publication and the
+preservation sentinel; target removal and host-recorded development shutdown stay
+separate. This is synthetic build/path proof, not an agent-profile installation
+or a broader platform/lifecycle matrix.
+
 Controlled executable tests remain responsible for exhaustive command inventory,
 signal propagation, malformed/missing/mismatched CLI admission, invalid settings
 and synthetic auth error paths. The live campaign is representative interoperability
