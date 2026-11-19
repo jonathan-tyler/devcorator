@@ -93,12 +93,15 @@ func terminal(s *scene) {
 
 func (s *scene) streams(cwd, id string) {
 	command := exec.CommandContext(labtest.Context(), s.binary, "exec", "--container-id", id, "sh", "-c", "cat; printf 'stderr-marker' >&2; exit 29")
+
 	command.Dir = cwd
 	command.Env = s.Env
 	command.Stdin = strings.NewReader("literal stdin\n")
+
 	var out, diagnostics bytes.Buffer
 
 	command.Stdout, command.Stderr = &out, &diagnostics
+
 	err := command.Run()
 	code, ok := err.(*exec.ExitError)
 
@@ -117,18 +120,23 @@ func (s *scene) signaled(cwd, id, program string) string {
 	ctx, cancel := context.WithTimeout(labtest.Context(), 30*time.Second)
 
 	defer cancel()
+
 	command := exec.CommandContext(ctx, program, "exec", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--container-id", id,
 		"sh", "-c", "printf 'signal-ready\\n'; sleep 30")
 
 	command.Dir = cwd
 	command.Env = s.Env
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
 	output, err := command.StdoutPipe()
+
 	labtest.Must(s.T, err)
 	labtest.Must(s.T, command.Start())
 
 	defer func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }()
+
 	ready, err := bufio.NewReader(output).ReadString('\n')
+
 	labtest.Must(s.T, err)
 	s.Equal(ready, "signal-ready\n")
 	labtest.Must(s.T, command.Process.Signal(syscall.SIGTERM))
@@ -139,17 +147,23 @@ func (s *scene) signaled(cwd, id, program string) string {
 	}
 
 	result := command.ProcessState.String()
+
 	s.Write(s.name("signal")+".txt", []byte(fmt.Sprintf("program=%q id=%s signal=SIGTERM outcome=%s\n", program, id, result)), 0600)
 	return result
 }
 
 func (s *scene) tty(cwd, id string) {
 	command := exec.CommandContext(labtest.Context(), s.binary, "exec", "--container-id", id, "sh", "-c", "test -t 0 && test -t 1 && test -t 2 && printf 'all-three-terminal\\n'")
+
 	command.Dir = cwd
 	command.Env = append(s.Env, "TERM=xterm-256color")
+
 	master, err := pty.Start(command)
+
 	labtest.Must(s.T, err)
+
 	s.T.Cleanup(func() { _ = master.Close(); _ = command.Process.Kill() })
+
 	done := make(chan string, 1)
 
 	go func() {
@@ -171,19 +185,28 @@ func (s *scene) tty(cwd, id string) {
 func (s *scene) pick(label, cwd, keys string, beforeKeys func(), args ...string) (string, string, error) {
 	s.T.Helper()
 	master, slave, err := pty.Open()
+
 	labtest.Must(s.T, err)
+
 	s.T.Cleanup(func() { _ = master.Close(); _ = slave.Close() })
+
 	command := exec.Command(s.binary, args...)
+
 	command.Dir = cwd
 	command.Env = append(s.Env, "TERM=xterm-256color")
 	command.Stdin, command.Stderr = slave, slave
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+
 	var out bytes.Buffer
 
 	command.Stdout = &out
+
 	started := time.Now().UTC()
+
 	labtest.Must(s.T, command.Start())
+
 	s.T.Cleanup(func() { _ = command.Process.Kill() })
+
 	prompt := make(chan struct{}, 1)
 	transcript := make(chan string, 1)
 
@@ -209,7 +232,9 @@ func (s *scene) pick(label, cwd, keys string, beforeKeys func(), args ...string)
 	}()
 
 	done := make(chan error, 1)
+
 	go func() { done <- command.Wait() }()
+
 	timer := time.NewTimer(45 * time.Second)
 
 	defer timer.Stop()

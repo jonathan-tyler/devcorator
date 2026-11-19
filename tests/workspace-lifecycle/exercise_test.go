@@ -356,6 +356,7 @@ func (s *scene) project(name string) (string, string) {
 	before := s.Snapshot(protected...)
 
 	s.JSON(strings.ReplaceAll(name, " ", "-")+"-source.before.json", before)
+
 	s.T.Cleanup(func() {
 		after := s.Snapshot(protected...)
 
@@ -451,9 +452,11 @@ func inventory(s *scene) {
 
 	native := s.start("native", "devcontainer", a, config)
 	wrapped := s.start("wrapped", s.binary, b, other, "--profile", s.Path("profile"))
+
 	// Native workspace-only lookup can reuse a wrapped subject; specify both canonical labels.
 	shared := s.start("native-shared-config", "devcontainer", b, config,
 		"--id-label", "devcontainer.local_folder="+b, "--id-label", "devcontainer.config_file="+config)
+
 	missing := s.raw("missing-config", a, "", nil)
 	stopped := s.raw("stopped", a, config, nil)
 	s.engine("fixture-stop", "stop", "--time=1", stopped)
