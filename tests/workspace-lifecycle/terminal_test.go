@@ -29,7 +29,7 @@ func terminal(s *scene) {
 		args := []string{action}
 
 		if action == "exec" {
-			args = append(args, "cat", "/tmp/exact-id")
+			args = append(args, "sh", "-c", "cat /tmp/exact-id; printf selected > /tmp/child-executed")
 		}
 
 		out, transcript, err := s.pick("cancel-"+action, workspace, "\x03", nil, args...)
@@ -39,6 +39,8 @@ func terminal(s *scene) {
 		}
 
 		s.Equal(s.states(), before)
+		s.engine("cancel-first-no-exec", "exec", first, "test", "!", "-e", "/tmp/child-executed")
+		s.engine("cancel-second-no-exec", "exec", second, "test", "!", "-e", "/tmp/child-executed")
 		s.Equal(s.Snapshot(s.Path("settings")), settings)
 		s.preserved("cancel-" + action)
 
@@ -52,13 +54,15 @@ func terminal(s *scene) {
 		switch action {
 		case "exec":
 			s.Equal(out, ids[1])
+			s.Equal(s.engine("chosen-executed", "exec", ids[1], "cat", "/tmp/child-executed"), "selected")
+			s.engine("unchosen-not-executed", "exec", ids[0], "test", "!", "-e", "/tmp/child-executed")
 		case "stop":
-			s.Equal(s.inspect(ids[1]).State.Status, "exited")
+			before[ids[1]] = "exited"
 		case "down":
-			s.Equal(s.states()[ids[1]], "absent")
+			before[ids[1]] = "absent"
 		}
 
-		s.Equal(s.inspect(ids[0]).State.Status, "running")
+		s.Equal(s.states(), before)
 		s.Equal(s.Snapshot(s.Path("settings")), settings)
 		s.preserved("select-" + action)
 	}

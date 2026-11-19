@@ -39,6 +39,7 @@ type scene struct {
 	resources                      map[string]string
 	runningBefore, stoppedBefore   inspected
 	volumeCreated, networkCreated  bool
+	volumeData                     map[string]string
 }
 
 func TestWorkspaceLifecycle(t *testing.T) {
@@ -169,10 +170,16 @@ func (s *scene) raw(name, workspace, config string, labels map[string]string, ex
 	args = append(args, s.image, "sleep", "infinity")
 	id := s.remember(strings.TrimSpace(s.engine("create-"+name, args...)))
 	s.engine("mark-"+name, "exec", id, "sh", "-c", "printf '%s' \"$1\" > /tmp/exact-id", "sh", id)
+	data := "retained subject bytes " + id
+
+	s.engine("data-"+name, "exec", id, "sh", "-c", "printf '%s' \"$2\" > /data/\"$1\"", "sh", id, data)
+	s.volumeData[id] = data
 	return id
 }
 
 func (s *scene) prepare() {
+	s.volumeData = map[string]string{}
+
 	for _, name := range []string{"tmp", "settings", "docker", "workspace a/nested", "workspace b"} {
 		labtest.Must(s.T, os.MkdirAll(s.Path(name), 0700))
 	}
@@ -222,6 +229,11 @@ func (s *scene) preserved(label string) {
 	marker := s.name(label + "-stopped-data")
 	s.engine(label+"-stopped-copy", "cp", s.stopped+":/tmp/exact-id", s.Path(marker))
 	s.Equal(string(s.Read(marker)), s.stopped)
+
+	for id, data := range s.volumeData {
+		s.Equal(s.engine(label+"-subject-data", "exec", s.running, "cat", "/data/"+id), data)
+	}
+
 	current := s.resourceIdentities()
 	s.JSON(label+"-resources.json", current)
 	s.Equal(current, s.resources)
@@ -272,13 +284,40 @@ func (s *scene) dispose() {
 	}
 
 	if s.volumeCreated {
-		s.Cleanup("podman", "volume", "rm", s.volume)
+		s.disposeResource("volume", s.volume)
 	}
 
 	if s.networkCreated {
-		s.Cleanup("podman", "network", "rm", s.network)
+		s.disposeResource("network", s.network)
 	}
 	s.JSON("disposition.json", map[string]any{"ownedContainerIDs": s.ids, "removedVolume": s.volume, "removedNetwork": s.network})
+}
+
+func (s *scene) disposeResource(kind, name string) {
+	label := s.Cleanup("podman", kind, "inspect", "--format", `{{index .Labels "devcorator.lifecycle-proof"}}`, name)
+
+	if label != s.Owner {
+		s.T.Errorf("refusing disposal: %s %s ownership changed", kind, name)
+		return
+	}
+
+	if s.resources != nil {
+		format := "{{.ID}}"
+
+		if kind == "volume" {
+			format = "{{.Name}} {{.CreatedAt}} {{.Mountpoint}} {{.Driver}}"
+		}
+
+		identity := s.Cleanup("podman", kind, "inspect", "--format", format, name)
+
+		if identity != s.resources[kind] {
+			s.T.Errorf("refusing disposal: %s %s identity changed", kind, name)
+			return
+		}
+	}
+
+	s.Cleanup("podman", kind, "rm", name)
+	s.Equal(s.Cleanup("podman", kind, "ls", "--filter", "label=devcorator.lifecycle-proof="+s.Owner, "--format", "{{.Name}}"), "")
 }
 
 func (s *scene) project(name string) (string, string) {
@@ -290,7 +329,7 @@ func (s *scene) project(name string) (string, string) {
 		"workspaceFolder": "${localWorkspaceFolder}",
 		"workspaceMount":  "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
 		"containerUser":   "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
-		"runArgs": []string{"--name=" + s.Owner + "-" + strings.ReplaceAll(name, " ", "-"),
+		"runArgs": []string{"--name=${localEnv:LIFECYCLE_SUBJECT}",
 			"--label=devcorator.lifecycle-proof=" + s.Owner, "--memory=128m", "--cpus=0.25", "--pids-limit=64", "--security-opt=label=disable"},
 	})
 
@@ -311,6 +350,8 @@ func (s *scene) project(name string) (string, string) {
 }
 
 func (s *scene) start(label, program, workspace, config string, extra ...string) string {
+	s.Setenv("LIFECYCLE_SUBJECT", s.Owner+"-"+label)
+
 	args := []string{"up", "--workspace-folder", workspace, "--config", config,
 		"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--mount-workspace-git-root=false"}
 
@@ -334,13 +375,38 @@ func (s *scene) listed(label, cwd string, all bool, want ...string) []target {
 	}
 
 	out := s.ok(label, cwd, args...)
+	schema := labtest.Decode[[]map[string]any](s.T, []byte(out))
+
+	for _, record := range schema {
+		for _, key := range []string{"id", "name", "state", "workspaceFolder"} {
+			if _, ok := record[key].(string); !ok {
+				s.T.Fatalf("list field %s is not a string: %v", key, record)
+			}
+		}
+
+		config, present := record["configFile"]
+		_, stringConfig := config.(string)
+
+		if !present || (config != nil && !stringConfig) {
+			s.T.Fatalf("list configFile must be present and string-or-null: %v", record)
+		}
+	}
+
 	records := labtest.Decode[[]target](s.T, []byte(out))
 	ids := []string{}
 
 	for _, record := range records {
+		independent := s.inspect(record.ID)
+
 		ids = append(ids, record.ID)
 		s.Equal(record.WorkspaceFolder, cwd)
-		s.Contains(s.ok(label+"-table", cwd, "list", "--all"), record.ID)
+		s.Equal(record.Name, strings.TrimPrefix(independent.Name, "/"))
+		s.Equal(record.State, independent.State.Status)
+		table := s.ok(label+"-table", cwd, "list", "--all")
+
+		for _, field := range []string{record.ID, record.Name, record.State, record.WorkspaceFolder} {
+			s.Contains(table, field)
+		}
 	}
 
 	sort.Strings(ids)
@@ -362,6 +428,7 @@ func inventory(s *scene) {
 	s.T.Cleanup(func() { s.Equal(s.Snapshot(a, b, s.Path("profile"), s.Path("settings")), protected) })
 	native := s.start("native", "devcontainer", a, config)
 	wrapped := s.start("wrapped", s.binary, b, other, "--profile", s.Path("profile"))
+	shared := s.start("native-shared-config", "devcontainer", b, config)
 	missing := s.raw("missing-config", a, "", nil)
 	stopped := s.raw("stopped", a, config, nil)
 	s.engine("fixture-stop", "stop", "--time=1", stopped)
@@ -381,14 +448,22 @@ func inventory(s *scene) {
 	}
 
 	s.listed("all", a, true, native, missing, stopped)
-	s.listed("wrapped", b, false, wrapped)
+	s.listed("wrapped-and-shared-config", b, false, wrapped, shared)
 	s.listed("empty-cwd", s.Dir, true)
 	nested := s.listed("nested-cwd", a+"/nested", true, s.ids[len(s.ids)-1])
 	s.Equal(nested[0].ConfigFile, (*string)(nil))
 	explicit := labtest.Decode[[]target](s.T, []byte(s.ok("explicit-other", a, "list", "--json", "--workspace-folder", "../workspace b")))
-	s.Equal(len(explicit), 1)
-	s.Equal(explicit[0].ID, wrapped)
-	s.Equal(*explicit[0].ConfigFile, other)
+	s.Equal(len(explicit), 2)
+
+	for _, record := range explicit {
+		if record.ID == wrapped {
+			s.Equal(*record.ConfigFile, other)
+		} else {
+			s.Equal(record.ID, shared)
+			s.Equal(*record.ConfigFile, config)
+		}
+	}
+
 	s.preserved("inventory")
 }
 
@@ -423,19 +498,24 @@ func selectors(s *scene) {
 func actions(s *scene) {
 	a, config := s.project("workspace a")
 	id := s.raw("selected", a, config, nil)
+	initial := s.states()
 	s.ok("automatic-stop", a, "stop")
-	s.Equal(s.inspect(id).State.Status, "exited")
+	initial[id] = "exited"
+	s.Equal(s.states(), initial)
 	s.preserved("stop")
 	before := s.inspect(id)
 	s.Contains(s.ok("stopped-noop", a, "stop", "--container-id", id), "already stopped; unchanged")
 	s.Equal(s.inspect(id), before)
 	s.reject("automatic-stopped-excluded", a, "stop")
 	s.ok("down-stopped", a, "down", "--container-id", id)
-	s.Equal(s.states()[id], "absent")
+	initial[id] = "absent"
+	s.Equal(s.states(), initial)
 	s.preserved("down-stopped")
 	running := s.raw("selected-running", a, config, nil)
+	initial = s.states()
 	s.ok("down-running", a, "down", "--container-id", running)
-	s.Equal(s.states()[running], "absent")
+	initial[running] = "absent"
+	s.Equal(s.states(), initial)
 	s.preserved("down-running")
 }
 
