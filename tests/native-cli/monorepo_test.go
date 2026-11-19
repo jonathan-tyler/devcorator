@@ -124,6 +124,9 @@ func (parent *campaign) monorepoParentBuilds(t *testing.T) {
 				c.Equal(container.Config.User, "nonroot")
 				c.Equal(container.Config.Labels["monorepo.build"], "child-final")
 				c.Equal(container.Config.Labels["devcontainer.local_folder"], fixture.project)
+				c.Equal(container.Config.Labels["devcorator.test-consumer"], c.Owner)
+				// Explicit native lookup labels must not gain a profile identity axis.
+				c.Equal(container.Config.Labels["devcorator.profile"], "")
 				c.Equal(strings.TrimSpace(c.Run(name+"-state", "podman", "inspect", "--format", "{{.Id}} {{.State.Status}}", result.ContainerID)), result.ContainerID+" running")
 				c.Run(name+"-image", "podman", "image", "inspect", container.Image)
 
@@ -160,7 +163,6 @@ func (parent *campaign) monorepoParentBuilds(t *testing.T) {
 
 				if mode == "wrapped" {
 					c.Equal(c.markers(name, result.ContainerID), []string{"extra:default"})
-					c.Equal(container.Config.Labels["devcorator.profile"], profile)
 				} else {
 					c.Run(name+"-no-overlay", "podman", "exec", result.ContainerID, "test", "!", "-e", "/usr/local/share/native-feature-markers")
 				}
