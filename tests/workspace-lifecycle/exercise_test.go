@@ -44,8 +44,10 @@ type scene struct {
 
 func TestWorkspaceLifecycle(t *testing.T) {
 	l := labtest.Open(t, os.Getenv("LIFECYCLE_OUTPUT"), os.Getenv("LIFECYCLE_OWNER"))
+
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 	l.ProtectRepository()
+
 	binary := l.Binary("")
 	image := "localhost/" + l.Owner + ":latest"
 
@@ -69,9 +71,11 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			child := *l.With(t)
+
 			child.Dir = l.Path(test.name)
 			child.Owner += "-" + strings.ToLower(test.name)
 			labtest.Must(t, os.Mkdir(child.Dir, 0700))
+
 			s := &scene{Lab: &child, binary: binary, image: image, volume: child.Owner + "-data", network: child.Owner + "-network"}
 
 			s.prepare()
@@ -91,6 +95,7 @@ func (s *scene) engine(label string, args ...string) string {
 
 func (s *scene) command(label, cwd string, args ...string) (string, string, error) {
 	l := *s.Lab
+
 	l.Repo = cwd
 	return l.Command(labtest.Context(), s.name(label), s.binary, args...)
 }
@@ -134,8 +139,17 @@ func (s *scene) inspect(id string) inspected {
 
 func (s *scene) remember(id string) string {
 	s.Equal(len(id), 64)
+
+	for _, known := range s.ids {
+		if known == id {
+			s.T.Fatalf("fixture creation reused %s; supply distinct canonical identity labels", id)
+		}
+	}
+
 	s.ids = append(s.ids, id)
+
 	record := s.inspect(id)
+
 	s.Equal(record.Config.Labels["devcorator.lifecycle-proof"], s.Owner)
 
 	for _, mount := range record.Mounts {
@@ -168,8 +182,11 @@ func (s *scene) raw(name, workspace, config string, labels map[string]string, ex
 
 	args = append(args, extra...)
 	args = append(args, s.image, "sleep", "infinity")
+
 	id := s.remember(strings.TrimSpace(s.engine("create-"+name, args...)))
+
 	s.engine("mark-"+name, "exec", id, "sh", "-c", "printf '%s' \"$1\" > /tmp/exact-id", "sh", id)
+
 	data := "retained subject bytes " + id
 
 	s.engine("data-"+name, "exec", id, "sh", "-c", "printf '%s' \"$2\" > /data/\"$1\"", "sh", id, data)
@@ -360,9 +377,13 @@ func (s *scene) start(label, program, workspace, config string, extra ...string)
 	}
 
 	args = append(args, extra...)
+
 	result := labtest.Decode[struct{ Outcome, ContainerID string }](s.T, []byte(s.Run(s.name(label), program, args...)))
+
 	s.Equal(result.Outcome, "success")
+
 	id := s.remember(result.ContainerID)
+
 	s.engine("mark-native", "exec", id, "sh", "-c", "printf '%s' \"$1\" > /tmp/exact-id", "sh", id)
 	return id
 }
@@ -425,10 +446,14 @@ func inventory(s *scene) {
 	b, other := s.project("workspace b")
 	s.JSON("profile/devcontainer.json", map[string]any{"features": map[string]any{}})
 	protected := s.Snapshot(a, b, s.Path("profile"), s.Path("settings"))
+
 	s.T.Cleanup(func() { s.Equal(s.Snapshot(a, b, s.Path("profile"), s.Path("settings")), protected) })
+
 	native := s.start("native", "devcontainer", a, config)
 	wrapped := s.start("wrapped", s.binary, b, other, "--profile", s.Path("profile"))
-	shared := s.start("native-shared-config", "devcontainer", b, config)
+	// Native workspace-only lookup can reuse a wrapped subject; specify both canonical labels.
+	shared := s.start("native-shared-config", "devcontainer", b, config,
+		"--id-label", "devcontainer.local_folder="+b, "--id-label", "devcontainer.config_file="+config)
 	missing := s.raw("missing-config", a, "", nil)
 	stopped := s.raw("stopped", a, config, nil)
 	s.engine("fixture-stop", "stop", "--time=1", stopped)
