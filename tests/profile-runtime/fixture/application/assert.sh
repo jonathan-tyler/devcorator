@@ -10,9 +10,7 @@ test "$(cat /usr/local/share/local-feature-order)" = "$(printf 'tools-agent\ndot
 test "$(cat /usr/local/share/tools-message)" = profile-tools
 test ! -S /run/podman/podman.sock
 
-if [ "$1" != portable-profile-image ]; then
-    test "$(cat /usr/local/share/project-option)" = project-wins
-fi
+test "$(cat /usr/local/share/project-option)" = project-wins
 
 printf '%s|%s|%s|%s\n' "$(id -un)" "$HOME" "$PWD" "$(cat /usr/local/share/image-origin)"
 stat -c '%U:%G %a %n' /home/nonroot/.config/profile-proof/marker

@@ -140,6 +140,8 @@ The explicit `.` means the caller's workspace, not the definition or profile
 directory. Config-relative build resources stay relative to the definition and
 local Feature resources stay relative to the profile. Choose an ordinary
 definition whose workspace mount/substitutions suit the selected workspace.
+The same selectors work with `build` and `read-configuration`; neither operation
+updates the installed content of an already-running environment.
 For repeated use, this optional shell shortcut supplies arguments and safely
 forwards additional argv; it performs no overlay or container-management logic:
 
@@ -149,6 +151,33 @@ decorate_here() {
     --config "$HOME/development/ordinary/.devcontainer/devcontainer.json" "$@"
 }
 ```
+
+### Verify ordinary definitions and local profiles
+
+The socket-free runtime fixtures exercise ordinary project and external image/build
+definitions with a profile containing `features/tools/` and
+`features/dotfiles/home/`. The directory names do not replace the Features' native
+identities or ordering declarations. Independent target reads check nonroot home
+payloads, ownership, lifecycle resources and the final Containerfile-produced bytes.
+The same campaign drives the embedded picker through a real PTY while keeping
+native stdout separate, and compares mixed-layout lookup with the admitted CLI.
+
+From the physical host, with the prerequisites in
+[development environment](development-environment.md) and an existing shared lock:
+
+```sh
+DEV_COORDINATION_FILE=/absolute/path/to/existing-lock \
+TEST_RUN_PREFIX=devcorator-profile-check- \
+  bash tests/profile-runtime/host/exercise.sh
+```
+
+The host driver serializes startup, source checks, runtime proof and shutdown. It
+creates a unique canonical development subject and retains its exact-ID stopped
+state separately from disposable target removal. Output stays in ignored
+`tests/output/`. To select the application test inside an already prepared canonical
+development environment, supply a new absolute `PROFILE_PROOF_DIR` and unique
+`TEST_RUN_PREFIX`, then run `bash tests/profile-runtime/exercise.sh -test.run
+'^TestProfileApplicationRuntime$'` while holding the shared scheduling slot.
 
 Overlay operations preserve project definitions and lockfiles.
 Build definitions retain their original Dockerfile/context paths; Compose files
