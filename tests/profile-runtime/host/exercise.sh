@@ -59,7 +59,7 @@ lab=$(jq -er '.containerId' "$session/up.json")
 podman --remote --url "$CONTAINER_HOST" inspect "$lab" > "$session/development-initial.json"
 
 if [[ $# == 0 ]]; then
-  set -- bash -c 'set -euo pipefail; bash tests/container-checks.sh; bash tests/profile-runtime/exercise.sh -test.run "^TestProfileApplicationRuntime$"'
+  set -- bash -c 'set -euo pipefail; env -u PROFILE_PROOF_DIR bash tests/container-checks.sh; bash tests/profile-runtime/exercise.sh -test.run "^TestProfileApplicationRuntime$"'
 fi
 
 printf '%q ' "$@" > "$session/command.txt"
