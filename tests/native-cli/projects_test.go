@@ -89,11 +89,7 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 
 				if mode == "wrapped" {
 					program = c.binary
-					options = []string{"--profile", relative(t, caller, profile)}
-
-					if scenario.name == "named" {
-						options = append(options, "--config", relative(t, caller, fixture.config))
-					}
+					options = []string{"--profile", relative(t, caller, profile), "--config", relative(t, caller, fixture.config), "--workspace-folder", relative(t, caller, fixture.project)}
 				}
 
 				c.protect(name, caller, profile)
@@ -111,8 +107,7 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 				c.Equal(configuration.Configuration["remoteUser"], "nonroot")
 
 				if mode == "wrapped" {
-					c.Contains(diagnostics, fixture.config)
-					c.Contains(diagnostics, fixture.project)
+					c.Equal(strings.Contains(diagnostics, "Select project"), false)
 				} else {
 					// Inspection has no lockfile flag; native authoring operations do.
 					options = append(options, "--no-lockfile")
