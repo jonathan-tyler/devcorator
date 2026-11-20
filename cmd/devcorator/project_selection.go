@@ -3,32 +3,40 @@ package main
 import (
 	"fmt"
 	"io"
-	"path/filepath"
 	"strconv"
 
 	"github.com/jonathan-tyler/devcorator/components/profiles"
 )
 
 func selectProject(invocation *invocation, diagnostics io.Writer) error {
-	if invocation.mode == profiles.PortableMode {
-		return selectPortable(invocation, diagnostics)
-	}
+	if invocation.config != "" || invocation.override != "" {
+		if invocation.profile == "" && !invocation.pick && len(invocation.additional) == 0 {
+			return nil
+		}
 
-	workspace := ""
+		path := invocation.config
 
-	if invocation.workspaceExplicit || invocation.buildPath >= 0 {
-		workspace = invocation.workspace
-	}
+		if path == "" {
+			path = invocation.override
+		}
 
-	if invocation.config != "" {
-		project, err := profiles.ResolveProject(invocation.config, workspace)
+		workspace := ""
+
+		if invocation.workspaceExplicit || invocation.buildPath >= 0 {
+			workspace = invocation.workspace
+		}
+
+		project, err := profiles.ResolveProject(path, workspace)
 
 		if err != nil {
 			return err
 		}
 
-		invocation.config, invocation.workspace = project.Config, project.Workspace
-		fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
+		invocation.workspace = project.Workspace
+		return nil
+	}
+
+	if !invocation.pick {
 		return nil
 	}
 
@@ -43,60 +51,44 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 	}
 
 	if len(projects) == 0 {
-		return selectPortable(invocation, diagnostics)
+		return fmt.Errorf("no eligible project configurations in %s; supply --config FILE or create an ordinary Dev Container definition", invocation.workspace)
 	}
 
-	choices := make([]pickerChoice, len(projects), len(projects)+1)
+	selected := 0
 
-	for index, project := range projects {
-		choices[index] = pickerChoice{Key: strconv.Itoa(index), Text: fmt.Sprintf("%s — config %q — workspace %q", project.Name, project.Config, project.Workspace)}
-	}
+	if len(projects) > 1 {
+		choices := make([]pickerChoice, len(projects))
 
-	choices = append(choices, pickerChoice{Key: "portable", Text: ". — portable — caller working directory"})
-	key, err := pick("Select project configuration", choices)
+		for index, project := range projects {
+			choices[index] = pickerChoice{Key: strconv.Itoa(index), Text: fmt.Sprintf("%s — config %q — workspace %q", project.Name, project.Config, project.Workspace)}
+		}
 
-	if err != nil {
-		return err
-	}
-
-	if key == "portable" {
-		return selectPortable(invocation, diagnostics)
-	}
-
-	selected, err := strconv.Atoi(key)
-
-	if err != nil || selected < 0 || selected >= len(projects) {
-		return fmt.Errorf("picker returned an unknown project key")
-	}
-
-	project := projects[selected]
-	invocation.config = project.Config
-	invocation.workspace = project.Workspace
-
-	if workspace != "" {
-		// The search root and an explicit native workspace share syntax, not inferred identity.
-		resolved, err := profiles.ResolveProject(project.Config, workspace)
+		key, err := pick("Select project configuration", choices)
 
 		if err != nil {
 			return err
 		}
 
-		invocation.workspace = resolved.Workspace
+		selected, err = strconv.Atoi(key)
+
+		if err != nil || selected < 0 || selected >= len(projects) {
+			return fmt.Errorf("picker returned an unknown project key")
+		}
 	}
 
+	project := projects[selected]
+	invocation.config = project.Config
+
+	if !invocation.workspaceExplicit && invocation.buildPath < 0 {
+		invocation.workspace = project.Workspace
+	}
+
+	// Selection is explicit native input, even when no profile overlay is requested.
+	if invocation.buildPath >= 0 {
+		invocation.args[invocation.buildPath] = invocation.workspace
+	}
+
+	invocation.args = append(invocation.args, "--config", invocation.config, "--workspace-folder", invocation.workspace)
 	fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
-	return nil
-}
-
-func selectPortable(invocation *invocation, diagnostics io.Writer) error {
-	workspace, err := filepath.Abs(".")
-
-	if err != nil {
-		return err
-	}
-
-	invocation.mode = profiles.PortableMode
-	invocation.workspace, invocation.config = workspace, ""
-	fmt.Fprintf(diagnostics, "Selected portable workspace %q\n", workspace)
 	return nil
 }

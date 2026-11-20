@@ -2,89 +2,52 @@ package profiles_test
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jonathan-tyler/devcorator/components/profiles"
 )
 
-func TestProfileCollectionFiltersByLaunchMode(t *testing.T) {
-	collection := t.TempDir()
-
-	for _, entry := range []struct{ folder, definition string }{
-		{"absent", `{"name":"same name","features":{}}`},
-		{"false", `{"features":{},"customizations":{"devcorator":{"portableOnly":false}}}`},
-		{"true", `{"name":"same name","image":"example.test/base:1","features":{},"customizations":{"devcorator":{"portableOnly":true}}}`},
-	} {
-		writeFile(t, filepath.Join(collection, entry.folder, "devcontainer.json"), entry.definition, 0600)
-	}
-
-	project, issues, err := profiles.DiscoverProfiles(collection, profiles.ProjectMode)
-
-	if err != nil || len(issues) != 1 || len(project) != 2 || filepath.Base(project[0].Folder) != "absent" || filepath.Base(project[1].Folder) != "false" {
-		t.Fatalf("project eligibility: %v %v %v", project, issues, err)
-	}
-
-	portable, _, err := profiles.DiscoverProfiles(collection, profiles.PortableMode)
-
-	if err != nil || len(portable) != 1 || portable[0].Name != "same name" || filepath.Base(portable[0].Folder) != "true" {
-		t.Fatalf("portable image eligibility: %v %v", portable, err)
-	}
-
-	if _, err := profiles.ResolveProfile(filepath.Join(collection, "true"), profiles.ProjectMode); err == nil {
-		t.Fatal("explicit selection bypassed portable-only policy")
-	}
-}
-
-func TestProfileParsingAndExplicitEligibility(t *testing.T) {
+func TestProfileSchemaAndExplicitDirectory(t *testing.T) {
 	for _, scenario := range []struct {
-		name       string
-		definition string
-		portable   bool
-		valid      bool
+		name, definition, failure string
 	}{
-		{"absent in portable", `{"image":"example.test/base:1","features":{}}`, true, true},
-		{"false in portable", `{"image":"example.test/base:1","features":{},"customizations":{"devcorator":{"portableOnly":false}}}`, true, true},
-		{"true in portable", `{"image":"example.test/base:1","features":{},"customizations":{"devcorator":{"portableOnly":true}}}`, true, true},
-		{"image ignored in project", `{"image":"example.test/base:1","features":{}}`, false, true},
-		{"missing image", `{"features":{}}`, true, false},
-		{"blank image", `{"image":" ","features":{}}`, true, false},
-		{"null image", `{"image":null,"features":{}}`, false, false},
-		{"wrong image type", `{"image":42,"features":{}}`, false, false},
-		{"null customizations", `{"features":{},"customizations":null}`, false, false},
-		{"null owner", `{"features":{},"customizations":{"devcorator":null}}`, false, false},
-		{"null portableOnly", `{"features":{},"customizations":{"devcorator":{"portableOnly":null}}}`, false, false},
-		{"string portableOnly", `{"features":{},"customizations":{"devcorator":{"portableOnly":"false"}}}`, false, false},
-		{"unknown customization", `{"features":{},"customizations":{"devcorator":{"unexpected":true}}}`, false, false},
-		{"unsupported hook", `{"features":{},"postCreateCommand":"false"}`, false, false},
-		{"unsupported build", `{"features":{},"build":{}}`, false, false},
-		{"native JSONC", "{/* comment */\"features\":{},\"name\":\"spaces and \\\"quotes\\\"\",}", false, true},
+		{"features only", `{"features":{}}`, ""},
+		{"native JSONC", "{/* comment */\"features\":{},\"name\":\"spaces and quotes\",}", ""},
+		{"required features", `{"name":"empty"}`, "requires native features"},
+		{"null features", `{"features":null}`, "features must be an object"},
+		{"invalid name", `{"name":42,"features":{}}`, "name must be a string"},
+		{"unsupported field", `{"features":{},"unexpected":true}`, "unsupported profile field"},
+		{"unsupported hook", `{"features":{},"postCreateCommand":"false"}`, "unsupported profile field"},
+		{"unsupported build", `{"features":{},"build":{}}`, "unsupported profile field"},
+		{"invalid options", `{"features":{"example.test/features/a:1":null}}`, "native boolean, string or object"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			folder := t.TempDir()
 			writeFile(t, filepath.Join(folder, "devcontainer.json"), scenario.definition, 0600)
-			mode := profiles.ProjectMode
+			profile, err := profiles.ResolveProfile(folder)
 
-			if scenario.portable {
-				mode = profiles.PortableMode
-			}
-
-			_, err := profiles.ResolveProfile(folder, mode)
-
-			if (err == nil) != scenario.valid {
-				t.Fatalf("valid=%v: %v", scenario.valid, err)
+			if scenario.failure != "" {
+				if err == nil || !strings.Contains(err.Error(), scenario.failure) {
+					t.Fatalf("expected %q: %v", scenario.failure, err)
+				}
+			} else if err != nil || profile.Folder != folder || profile.Name == "" {
+				t.Fatalf("profile identity: %+v %v", profile, err)
 			}
 		})
 	}
 }
 
-func TestProfileCollectionIsImmediateAndReadOnly(t *testing.T) {
+func TestProfileCollectionIsImmediateAndIsolatesInvalidEntries(t *testing.T) {
 	collection := t.TempDir()
 	writeFile(t, filepath.Join(collection, "container", "nested", "devcontainer.json"), `{"features":{}}`, 0600)
 	writeFile(t, filepath.Join(collection, "invalid", "devcontainer.json"), `{"features":null}`, 0600)
 	writeFile(t, filepath.Join(collection, "devcontainer.json"), `{"features":{}}`, 0600)
-	selected, issues, err := profiles.DiscoverProfiles(collection, profiles.ProjectMode)
+	writeFile(t, filepath.Join(collection, "one", "devcontainer.json"), `{"name":"same name","features":{}}`, 0600)
+	writeFile(t, filepath.Join(collection, "two", "devcontainer.json"), `{"name":"same name","features":{}}`, 0600)
+	selected, issues, err := profiles.DiscoverProfiles(collection)
 
-	if err != nil || len(selected) != 0 || len(issues) != 2 {
-		t.Fatalf("collection recursed or accepted invalid profile: %v %v %v", selected, issues, err)
+	if err != nil || len(selected) != 2 || len(issues) != 1 || selected[0].Folder == selected[1].Folder || selected[0].Name != selected[1].Name {
+		t.Fatalf("collection identities/isolation: %v %v %v", selected, issues, err)
 	}
 }

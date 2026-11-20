@@ -46,10 +46,6 @@ func (native NativeEnvironment) Version(ctx context.Context) (string, error) {
 }
 
 func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selection, error) {
-	if request.Mode == core.PortableMode && request.Config != "" {
-		return core.Selection{}, fmt.Errorf("portable mode contradicts an explicit project config")
-	}
-
 	folders := []*string{&request.WorkspaceFolder}
 
 	if request.ProfileFolder != "" {
@@ -82,14 +78,18 @@ func (native NativeEnvironment) Select(request core.ApplyRequest) (core.Selectio
 		*folder = canonical
 	}
 
-	if request.Config != "" {
-		absolute, err := filepath.Abs(request.Config)
+	for _, config := range []*string{&request.Config, &request.OverrideConfig} {
+		if *config == "" {
+			continue
+		}
+
+		absolute, err := filepath.Abs(*config)
 
 		if err != nil {
 			return core.Selection{}, err
 		}
 
-		request.Config = absolute
+		*config = absolute
 	}
 
 	profile := map[string]json.RawMessage{"features": json.RawMessage(`{}`)}
@@ -191,10 +191,6 @@ func (native NativeEnvironment) Verify(ctx context.Context, request core.ApplyRe
 func labels(request core.ApplyRequest) []string {
 	result := []string{"devcontainer.local_folder=" + request.WorkspaceFolder, "devcorator.profile=" + request.ProfileFolder}
 
-	if request.Mode == core.PortableMode {
-		result = append(result, "devcorator.mode=portable")
-	}
-
 	if request.Config != "" {
 		result = append(result, "devcorator.source-config="+request.Config)
 	}
@@ -236,10 +232,6 @@ func (native NativeEnvironment) Find(ctx context.Context, request core.ApplyRequ
 
 		if err := json.Unmarshal(output, &values); err != nil {
 			return core.Existing{}, fmt.Errorf("inspect environment labels: %w", err)
-		}
-
-		if values["devcorator.mode"] != string(request.Mode) {
-			continue
 		}
 
 		if request.Config != "" {
@@ -312,6 +304,10 @@ func (native NativeEnvironment) Start(ctx context.Context, request core.ApplyReq
 	}
 
 	args = append(args, request.Arguments...)
+	return native.start(ctx, request, effective, args)
+}
+
+func (native NativeEnvironment) start(ctx context.Context, request core.ApplyRequest, effective core.Effective, args []string) (string, error) {
 	runner := native
 
 	if request.AuthSecret != "" {

@@ -1,7 +1,7 @@
 # Application architecture
 
 Devcorator exposes facility-independent help, native Dev Container CLI forwarding,
-project/portable profile application for `up`, `build` and `read-configuration`, plus local
+optional Feature-profile application for `up`, `build` and `read-configuration`, plus local
 registry management. Help requires no engine, network or external
 CLI. Functional orchestration requires the installed Dev Container CLI and rootless
 Podman; the distroless `runtime` image does not bundle those external facilities.
@@ -10,16 +10,16 @@ See [profile application](profile-application.md) for supported inputs and runti
 ## Ownership and dependencies
 
 - `cmd/devcorator` owns help, argument/settings input, auth-name precedence,
-  project-versus-portable selection, terminal rendering, diagnostics and process exit codes. It composes profiles
+  opt-in unresolved selection, terminal rendering, diagnostics and process exit codes. It composes profiles
   explicitly as a driving adapter, not a business component. Static help needs
   neither a separate component nor configuration access.
-- `components/profiles` owns profile collection/eligibility and path policy,
+- `components/profiles` owns profile collection/schema and path policy,
   profile validation, environment selection and the
   invariant that reuse is not an update. Its public `ProfilesComponent.Apply`
   returns the selected container and effective-state identities; the native command
   streams upstream JSON instead. The public preparation surface stages disposable
   definitions for build/inspection without selecting runtime auth. Core owns source
-  and runtime ports and mode eligibility; collection filesystem interpretation,
+  and runtime ports and customization-only validation; collection filesystem interpretation,
   installed Dev Container CLI and Podman access stay
   behind the component's construction boundary. No shared workflow model is needed.
 - `components/registry` exposes named `Build`, `Start`, `Stop` and `Status` operations.

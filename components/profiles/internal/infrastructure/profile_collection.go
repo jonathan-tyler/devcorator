@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,7 +9,7 @@ import (
 	"github.com/jonathan-tyler/devcorator/components/profiles/internal/core"
 )
 
-func ResolveProfile(folder string, mode core.LaunchMode) (core.Profile, error) {
+func ResolveProfile(folder string) (core.Profile, error) {
 	absolute, err := filepath.Abs(folder)
 
 	if err != nil {
@@ -38,8 +39,12 @@ func ResolveProfile(folder string, mode core.LaunchMode) (core.Profile, error) {
 		return core.Profile{}, err
 	}
 
-	profile, err := core.ProfileForMode(object, mode)
-	profile.Folder = canonical
+	if err := core.ValidateProfile(object); err != nil {
+		return core.Profile{}, err
+	}
+
+	profile := core.Profile{Folder: canonical}
+	_ = json.Unmarshal(object["name"], &profile.Name)
 
 	if profile.Name == "" {
 		profile.Name = filepath.Base(canonical)
@@ -48,7 +53,7 @@ func ResolveProfile(folder string, mode core.LaunchMode) (core.Profile, error) {
 	return profile, err
 }
 
-func DiscoverProfiles(directory string, mode core.LaunchMode) ([]core.Profile, []error, error) {
+func DiscoverProfiles(directory string) ([]core.Profile, []error, error) {
 	entries, err := os.ReadDir(directory)
 
 	if os.IsNotExist(err) {
@@ -68,7 +73,12 @@ func DiscoverProfiles(directory string, mode core.LaunchMode) ([]core.Profile, [
 		}
 
 		folder := filepath.Join(directory, entry.Name())
-		profile, err := ResolveProfile(folder, mode)
+
+		if _, err := os.Stat(filepath.Join(folder, "devcontainer.json")); os.IsNotExist(err) {
+			continue
+		}
+
+		profile, err := ResolveProfile(folder)
 
 		if err != nil {
 			issues = append(issues, fmt.Errorf("profile %s: %w", folder, err))

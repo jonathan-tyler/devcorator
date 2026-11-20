@@ -58,6 +58,15 @@ The campaign checks:
   marker lines. Restart reuse preserves the exact target and installed markers.
 - Unchanged project/profile/settings/lockfile hashes, a running unrelated-subject
   data sentinel, exact target IDs/states and preservation of pre-existing images.
+- Native-created and wrapped-created subjects, running/stopped reuse with same and
+  different selected profiles, retained installed bytes and stderr-only correlated
+  reuse warnings. Default, explicit replacement-label and legacy lookup, distinct
+  workspace/config associations, override-only source roots and duplicate native
+  selection have independent label/ID observations. Unique-match explicit recreation
+  installs the new marker while preserving same-workspace/different-config subjects.
+- Build/config input versus existing instance image/installed bytes, direct and
+  wrapped exec argument/stream/status/TTY behavior, and harmless setup/lifecycle
+  writes on separate owned subjects. These operations are not all read-only.
 - Root, conventional and named project definitions, including a nested project
   whose build reads parent-relative input bytes. Native and wrapped inspection,
   build and startup use explicit synthetic marker selections. Independent reads
@@ -76,6 +85,30 @@ the preservation sentinel. `ProjectConfigurations` compares native and wrapped
 image/build operations; `ProjectDiscovery` observes filesystem and terminal
 selection without building or starting a project. Keep the full campaign when
 changing forwarding, settings or additional-Feature composition as well.
+
+For the reuse and command-effect slice, append
+`-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel
+still run. Individual coherent subgroups can be selected with Go's slash-separated
+test filters; each establishes its own subjects rather than borrowing another test's.
+
+For the independently runnable monorepo parent-build slice, append
+`-test.run '^TestNativeCLI/MonorepoParentBuilds$'` instead. Add `/flat$` or
+`/directory$` to select one original config location. Both layouts keep the
+Containerfile in the child and COPY inputs inside the parent context. Caller,
+parent, child and config-directory decoys distinguish path-base errors. Each
+layout creates separate fresh native and wrapped targets with explicit config
+and workspace paths; only the wrapped target receives the explicit immutable
+synthetic marker profile. Native authoring uses `--no-lockfile`.
+
+Independent engine inspection and target reads check parent bytes, child build
+content, the final child stage, original project mount, nonroot user, declared cwd,
+initialization and container-hook resource identity, profile marker and absence
+of a runtime socket. Per-participant `monorepo-*-paths.json`, `*-observed.json`,
+image/target inspections and source comparisons retain the identities and distinct
+assertion results. The shared setup still owns fixture publication and the
+preservation sentinel; target removal and host-recorded development shutdown stay
+separate. This is synthetic build/path proof, not an agent-profile installation
+or a broader platform/lifecycle matrix.
 
 Controlled executable tests remain responsible for exhaustive command inventory,
 signal propagation, malformed/missing/mismatched CLI admission, invalid settings

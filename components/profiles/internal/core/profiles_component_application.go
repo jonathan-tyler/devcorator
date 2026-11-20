@@ -13,9 +13,9 @@ type ApplyRequest struct {
 	DockerPath        string
 	DockerComposePath string
 	Config            string
+	OverrideConfig    string
 	Arguments         []string
 	AdditionalInputs  []string
-	Mode              LaunchMode
 }
 
 type Environment struct {
@@ -24,6 +24,12 @@ type Environment struct {
 	EffectiveWorkspace string `json:"effectiveWorkspace"`
 	EffectiveConfig    string `json:"effectiveConfig"`
 	Reused             bool   `json:"reused"`
+}
+
+// NativeUpResult is advisory only; the delegated process owns stdout and success status.
+type NativeUpResult struct {
+	ContainerID string
+	Reuse       string
 }
 
 type Selection struct {
@@ -66,7 +72,7 @@ func (application ProfilesComponentApplication) Apply(ctx context.Context, reque
 		return Environment{}, err
 	}
 
-	if _, err := ProfileForMode(selection.Profile, selection.Request.Mode); err != nil {
+	if err := ValidateProfile(selection.Profile); err != nil {
 		return Environment{}, err
 	}
 
@@ -157,18 +163,8 @@ func validateProfile(profile map[string]json.RawMessage) error {
 					return fmt.Errorf("profile Feature %q must have native boolean, string or object options", reference)
 				}
 			}
-		case "image":
-			var image string
-
-			if json.Unmarshal(value, &image) != nil || string(value) == "null" {
-				return fmt.Errorf("profile image must be a string")
-			}
-		case "customizations":
-			if err := validateProfileCustomizations(value); err != nil {
-				return err
-			}
 		default:
-			return fmt.Errorf("unsupported profile field %q; only name, features, image and customizations.devcorator.portableOnly are allowed", field)
+			return fmt.Errorf("unsupported profile field %q; only name and features are allowed", field)
 		}
 	}
 

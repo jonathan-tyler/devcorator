@@ -13,7 +13,7 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 
 	for _, explicit := range []bool{false, true} {
 		t.Run(map[bool]string{false: "configured", true: "explicit"}[explicit], func(t *testing.T) {
-			args := []string{"build", "--portable", "--image-name", "example.test/result:1"}
+			args := []string{"build", "--image-name", "example.test/result:1"}
 
 			if explicit {
 				args = append(args, "--docker-path", "./caller tools/engine", "--docker-compose-path=./caller tools/compose")
@@ -41,7 +41,7 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			projectFile(t, home, "private profiles/selected/devcontainer.json", `{"image":"example.test/base:1","features":{}}`)
+			projectFile(t, home, "private profiles/selected/devcontainer.json", `{"features":{}}`)
 
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("settings: %v %s", err, output)
@@ -57,7 +57,14 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 
 			observed := observe(t, path)
 
-			if strings.Join(observed.Args[:5], "|") != strings.Join([]string{"build", "--docker-path", engine, "--docker-compose-path", compose}, "|") || observed.Cwd != command.Dir || !strings.Contains(strings.Join(observed.Args, "|"), "--image-name|example.test/result:1") {
+			arguments := strings.Join(observed.Args, "|")
+			engineOption, composeOption := "--docker-path|"+engine, "--docker-compose-path|"+compose
+
+			if explicit {
+				composeOption = "--docker-compose-path=" + compose
+			}
+
+			if !strings.Contains(arguments, engineOption) || !strings.Contains(arguments, composeOption) || observed.Cwd != command.Dir || !strings.Contains(arguments, "--image-name|example.test/result:1") {
 				t.Fatalf("incorrect settings precedence/path bases: %+v", observed)
 			}
 

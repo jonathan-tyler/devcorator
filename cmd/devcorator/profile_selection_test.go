@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func controlledEngine(t *testing.T, command *exec.Cmd) {
+func installControlledEngine(t *testing.T, command *exec.Cmd) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
 
@@ -18,21 +18,22 @@ func controlledEngine(t *testing.T, command *exec.Cmd) {
 		t.Fatal(err)
 	}
 
-	projectFile(t, strings.TrimPrefix(command.Env[0], "PATH="), "podman", string(data))
+	bin := strings.TrimPrefix(command.Env[0], "PATH=")
+	projectFile(t, bin, "podman", string(data))
 
-	if err := os.Chmod(filepath.Join(strings.TrimPrefix(command.Env[0], "PATH="), "podman"), 0700); err != nil {
+	if err := os.Chmod(filepath.Join(bin, "podman"), 0700); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestCollectionSelectionAndPortableTranslation(t *testing.T) {
+func TestCollectionSelectionPathsAndNativeDefinition(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		for _, location := range []string{"default", "relative", "absolute", "home fallback"} {
 			t.Run(operation+"/"+location, func(t *testing.T) {
-				command, observation := controlledCommand(t, binary, operation, "--portable", "--log-level=trace", "--remote-env", "VALUE=with spaces")
-				controlledEngine(t, command)
+				command, observation := controlledCommand(t, binary, operation, "--pick", "--config", "./.devcontainer.json", "--log-level=trace", "--remote-env", "VALUE=with spaces")
+				installControlledEngine(t, command)
 				home := strings.TrimPrefix(command.Env[1], "HOME=")
 				base := filepath.Join(home, "devcorator")
 				collection := filepath.Join(base, "profiles")
@@ -52,23 +53,24 @@ func TestCollectionSelectionAndPortableTranslation(t *testing.T) {
 				}
 
 				settingsPath := projectFile(t, base, "config.jsonc", settings)
-				fragment := `{"name":"portable profile","image":"example.test/portable:1","features":{"example.test/features/proof:1":true}}`
+				fragment := `{"name":"Feature customization","features":{"example.test/features/proof:1":true}}`
 				profilePath := projectFile(t, collection, "one profile/devcontainer.json", fragment)
-				projectFile(t, command.Dir, ".devcontainer.json", `{"image":"must-not-select","postCreateCommand":"must-not-run"}`)
-				var stdout, stderr bytes.Buffer
-				command.Stdout, command.Stderr = &stdout, &stderr
+				projectFile(t, command.Dir, ".devcontainer.json", `{"image":"selected-native-image","remoteUser":"developer","postCreateCommand":"./setup"}`)
+				var stdout bytes.Buffer
+				command.Stdout = &stdout
+				transcript, err := terminalChoices(t, command, nil)
 
-				if err := command.Run(); err != nil {
-					t.Fatalf("portable: %v %s", err, &stderr)
+				if err != nil {
+					t.Fatalf("customization: %v %s", err, transcript)
 				}
 
 				observed := observe(t, observation)
 
-				if observed.Config["image"] != "example.test/portable:1" || observed.Config["postCreateCommand"] != nil || observed.Config["workspaceMount"] != "source="+command.Dir+",target=/workspaces/"+filepath.Base(command.Dir)+",type=bind" {
-					t.Fatalf("portable mode/profile/workspace lost: %v", observed.Config)
+				if observed.Config["image"] != "selected-native-image" || observed.Config["remoteUser"] != "developer" || observed.Config["postCreateCommand"] != "./setup" || observed.Config["workspaceMount"] != "source="+command.Dir+",target=/workspaces/"+filepath.Base(command.Dir)+",type=bind" {
+					t.Fatalf("ordinary definition/workspace lost: %v", observed.Config)
 				}
 
-				if stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" || strings.Contains(strings.Join(observed.Args, "|"), "--portable") || !strings.Contains(strings.Join(observed.Args, "|"), "VALUE=with spaces") {
+				if stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" || strings.Contains(strings.Join(observed.Args, "|"), "--pick") || !strings.Contains(strings.Join(observed.Args, "|"), "VALUE=with spaces") {
 					t.Fatalf("native streams/arguments: %q %q", stdout.String(), observed.Args)
 				}
 
@@ -86,88 +88,41 @@ func TestProfileRejectionsHaveNoDependentEffects(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
-		for _, scenario := range []struct{ name, fragment, want string }{
-			{"zero", "", "no eligible profiles"},
-			{"all portable", `{"image":"example.test/base:1","features":{},"customizations":{"devcorator":{"portableOnly":true}}}`, "no eligible profiles"},
-			{"explicit portable-only", `{"image":"example.test/base:1","features":{},"customizations":{"devcorator":{"portableOnly":true}}}`, "portable-only"},
-			{"missing image", `{"features":{}}`, "requires a usable profile image"},
-			{"multiple", `{"image":"example.test/base:1","features":{}}`, "multiple eligible profiles"},
-		} {
-			t.Run(operation+"/"+scenario.name, func(t *testing.T) {
-				command, observation := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json")
-				projectFile(t, command.Dir, ".devcontainer.json", `{"image":"project-image"}`)
-				temporary := t.TempDir()
-				command.Env = append(command.Env, "TMPDIR="+temporary)
-				home := strings.TrimPrefix(command.Env[1], "HOME=")
-				collection := filepath.Join(home, "devcorator", "profiles")
+		for _, fragment := range []string{`{"features":null}`, `{"name":"missing features"}`, `{"features":{},"unexpected":true}`} {
+			command, observation := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", "./profile")
+			projectFile(t, command.Dir, ".devcontainer.json", `{"image":"project-image"}`)
+			projectFile(t, command.Dir, "profile/devcontainer.json", fragment)
+			temporary := t.TempDir()
+			command.Env = append(command.Env, "TMPDIR="+temporary)
+			var stdout, stderr bytes.Buffer
+			command.Stdout, command.Stderr = &stdout, &stderr
 
-				if scenario.fragment != "" {
-					projectFile(t, collection, "one/devcontainer.json", scenario.fragment)
-				}
+			if err := command.Run(); err == nil || !strings.Contains(stderr.String(), "profile") || stdout.Len() != 0 {
+				t.Fatalf("rejection: %v stdout=%s stderr=%s", err, &stdout, &stderr)
+			}
 
-				switch scenario.name {
-				case "all portable":
-					projectFile(t, collection, "two/devcontainer.json", scenario.fragment)
-				case "explicit portable-only":
-					command.Args = append(command.Args, "--profile", filepath.Join(collection, "one"))
-				case "missing image":
-					command.Args = []string{binary, operation, "--portable", "--profile", filepath.Join(collection, "one")}
-				case "multiple":
-					projectFile(t, collection, "two/devcontainer.json", scenario.fragment)
-				}
+			if _, err := os.Stat(observation); !os.IsNotExist(err) {
+				t.Fatal("rejection invoked native command")
+			}
 
-				var stdout, stderr bytes.Buffer
-				command.Stdout, command.Stderr = &stdout, &stderr
-
-				if err := command.Run(); err == nil || !strings.Contains(stderr.String(), scenario.want) || stdout.Len() != 0 {
-					t.Fatalf("rejection: %v stdout=%s stderr=%s", err, &stdout, &stderr)
-				}
-
-				if _, err := os.Stat(observation); !os.IsNotExist(err) {
-					t.Fatal("rejection invoked native command")
-				}
-
-				if staged, err := os.ReadDir(temporary); err != nil || len(staged) != 0 {
-					t.Fatalf("rejection staged state: %v %v", staged, err)
-				}
-			})
+			if staged, err := os.ReadDir(temporary); err != nil || len(staged) != 0 {
+				t.Fatalf("rejection staged state: %v %v", staged, err)
+			}
 		}
 	}
 }
 
-func TestPortableContradictionPrecedesTools(t *testing.T) {
+func TestPickRequiresTerminalsBeforeDependentWork(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
-		command := exec.Command(binary, operation, "--portable", "--config", "./somewhere")
+		command := exec.Command(binary, operation, "--pick", "--config", "./missing", "--profile", "./missing")
 		command.Env = []string{"PATH=/nonexistent", "HOME=" + t.TempDir()}
 		output, err := command.CombinedOutput()
-		exit, ok := err.(*exec.ExitError)
 
-		if !ok || exit.ExitCode() != 2 || !strings.Contains(string(output), "contradicts") {
-			t.Fatalf("contradictory mode: %v %s", err, output)
+		if err == nil || !strings.Contains(string(output), "--pick requires stdin and stderr terminals") {
+			t.Fatalf("terminal preflight: %v %s", err, output)
 		}
-	}
-}
-
-func TestTerminalModeBeforeProfileAndPortableChoice(t *testing.T) {
-	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "read-configuration")
-	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"project-must-not-win"}`)
-	home := strings.TrimPrefix(command.Env[1], "HOME=")
-	profile := projectFile(t, home, "devcorator/profiles/portable/devcontainer.json", `{"image":"portable-selected","features":{},"customizations":{"devcorator":{"portableOnly":true}}}`)
-	var stdout bytes.Buffer
-	command.Stdout = &stdout
-	transcript, err := terminalSelection(t, command, "\x1b[B\r")
-
-	if err != nil {
-		t.Fatalf("portable choice: %v %q", err, transcript)
-	}
-
-	observed := observe(t, observation)
-
-	if observed.Config["image"] != "portable-selected" || !strings.Contains(transcript, ". — portable") || !strings.Contains(transcript, filepath.Dir(profile)) || observed.Config["workspaceMount"] != "source="+command.Dir+",target=/workspaces/"+filepath.Base(command.Dir)+",type=bind" {
-		t.Fatalf("mode chosen after profile filtering or wrong workspace: %v %q", observed.Config, transcript)
 	}
 }
 
@@ -176,12 +131,13 @@ func TestTerminalProfileIdentityAndCancellation(t *testing.T) {
 
 	for _, cancel := range []bool{false, true} {
 		t.Run(fmt.Sprint(cancel), func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "read-configuration", "--portable")
+			command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--config", "./.devcontainer.json")
+			projectFile(t, command.Dir, ".devcontainer.json", `{"image":"native-image"}`)
 			temporary := t.TempDir()
 			command.Env = append(command.Env, "TMPDIR="+temporary)
 			home := strings.TrimPrefix(command.Env[1], "HOME=")
-			first := projectFile(t, home, "devcorator/profiles/one profile/devcontainer.json", `{"name":"same name","image":"first-image","features":{}}`)
-			second := projectFile(t, home, "devcorator/profiles/two profile/devcontainer.json", `{"name":"same name","image":"second-image","features":{}}`)
+			first := projectFile(t, home, "devcorator/profiles/one profile/devcontainer.json", `{"name":"same name","features":{"example.test/features/first:1":{}}}`)
+			second := projectFile(t, home, "devcorator/profiles/two profile/devcontainer.json", `{"name":"same name","features":{"example.test/features/second:1":{}}}`)
 			var stdout bytes.Buffer
 			command.Stdout = &stdout
 			keys := "\x1b[B\r"
@@ -200,10 +156,8 @@ func TestTerminalProfileIdentityAndCancellation(t *testing.T) {
 				if _, err := os.Stat(observation); !os.IsNotExist(err) {
 					t.Fatal("profile cancellation launched")
 				}
-			} else {
-				if err != nil || observe(t, observation).Config["image"] != "second-image" {
-					t.Fatalf("opaque identity lost: %v %q", err, transcript)
-				}
+			} else if err != nil || observe(t, observation).Config["features"].(map[string]any)["example.test/features/second:1"] == nil {
+				t.Fatalf("opaque identity lost: %v %q", err, transcript)
 			}
 
 			if !strings.Contains(transcript, filepath.Dir(first)) || !strings.Contains(transcript, filepath.Dir(second)) || !strings.Contains(transcript, "same name") {
@@ -223,17 +177,17 @@ func TestTerminalProfileIdentityAndCancellation(t *testing.T) {
 	}
 }
 
-func TestPortableLocalPayloadAndNativeOrdering(t *testing.T) {
+func TestProfileLocalPayloadAndNativeOrdering(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, operation, "--portable", "--profile", "./profile with spaces")
-			controlledEngine(t, command)
-			fragment := `{"image":"example.test/base:1","features":{"./features/tools":{},"./features/dotfiles":{}}}`
+			command, observation := controlledCommand(t, binary, operation, "--profile", "./profile with spaces")
+			installControlledEngine(t, command)
+			projectFile(t, command.Dir, ".devcontainer.json", `{"image":"ordinary-image"}`)
 			profile := filepath.Join(command.Dir, "profile with spaces")
 			sources := map[string]string{
-				"devcontainer.json":                           fragment,
+				"devcontainer.json":                           `{"features":{"./features/tools":{},"./features/dotfiles":{}}}`,
 				"features/tools/devcontainer-feature.json":    `{"id":"tools-agent"}`,
 				"features/dotfiles/devcontainer-feature.json": `{"id":"dotfiles-agent","installsAfter":["tools-agent"]}`,
 				"features/dotfiles/home/marker":               "copied rendered payload\n",
@@ -244,7 +198,7 @@ func TestPortableLocalPayloadAndNativeOrdering(t *testing.T) {
 			}
 
 			if output, err := command.CombinedOutput(); err != nil {
-				t.Fatalf("portable payload translation: %v %s", err, output)
+				t.Fatalf("payload translation: %v %s", err, output)
 			}
 
 			observed := observe(t, observation)
@@ -264,8 +218,8 @@ func TestPortableLocalPayloadAndNativeOrdering(t *testing.T) {
 				}
 			}
 
-			if !tools || !dotfiles {
-				t.Fatalf("native Feature identities lost: %v", observed.Metadata)
+			if !tools || !dotfiles || observed.Config["image"] != "ordinary-image" {
+				t.Fatalf("native definition/Feature identities lost: %v", observed)
 			}
 
 			for relative, expected := range sources {
@@ -277,72 +231,15 @@ func TestPortableLocalPayloadAndNativeOrdering(t *testing.T) {
 	}
 }
 
-func TestLaunchNativeStatusAndArguments(t *testing.T) {
+func TestBothTerminalChoicesResolveConfigBeforeProfile(t *testing.T) {
 	binary := forwardingBinary(t)
-
-	for _, operation := range []string{"up", "build", "read-configuration"} {
-		command, observation := controlledCommand(t, binary, operation, "--portable", "--profile", "./profile", "--native-option=space and 'quotes'")
-		controlledEngine(t, command)
-		projectFile(t, command.Dir, "profile/devcontainer.json", `{"image":"example.test/base:1","features":{}}`)
-		command.Env = append(command.Env, "ENDPOINT_EXIT=37")
-		var stdout, stderr bytes.Buffer
-		command.Stdout, command.Stderr = &stdout, &stderr
-		err := command.Run()
-		exit, ok := err.(*exec.ExitError)
-
-		if !ok || exit.ExitCode() != 37 || stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" || !strings.Contains(stderr.String(), "native diagnostics") || !strings.Contains(strings.Join(observe(t, observation).Args, "|"), "--native-option=space and 'quotes'") {
-			t.Fatalf("native result changed: %v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
-		}
-	}
-}
-
-func TestProjectCollectionEligibilityAndImagePrecedence(t *testing.T) {
-	binary := forwardingBinary(t)
-
-	for _, customization := range []string{"", `,"customizations":{"devcorator":{"portableOnly":false}}`} {
-		command, observation := controlledCommand(t, binary, "read-configuration", "--config", "./.devcontainer.json")
-		project := `{"image":"project-image","remoteUser":"developer","postCreateCommand":["./setup"]}`
-		projectFile(t, command.Dir, ".devcontainer.json", project)
-		home := strings.TrimPrefix(command.Env[1], "HOME=")
-		projectFile(t, home, "devcorator/profiles/eligible/devcontainer.json", `{"image":"ignored-profile-image","features":{}`+customization+`}`)
-		projectFile(t, home, "devcorator/profiles/portable/devcontainer.json", `{"image":"portable-image","features":{},"customizations":{"devcorator":{"portableOnly":true}}}`)
-
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("project collection eligibility: %v %s", err, output)
-		}
-
-		observed := observe(t, observation)
-
-		if observed.Config["image"] != "project-image" || observed.Config["remoteUser"] != "developer" || len(observed.Config["postCreateCommand"].([]any)) != 1 {
-			t.Fatalf("profile replaced project behavior: %v", observed.Config)
-		}
-	}
-}
-
-func TestSolePortableLaunchSelectsAutomatically(t *testing.T) {
-	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "read-configuration")
-	home := strings.TrimPrefix(command.Env[1], "HOME=")
-	projectFile(t, home, "devcorator/profiles/one/devcontainer.json", `{"image":"portable-image","features":{}}`)
-
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("sole portable launch: %v %s", err, output)
-	}
-
-	if observed := observe(t, observation); observed.Config["image"] != "portable-image" {
-		t.Fatalf("sole portable launch not selected: %v", observed.Config)
-	}
-}
-
-func TestBothTerminalChoicesUseSelectedMode(t *testing.T) {
-	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "read-configuration")
-	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"project-selected"}`)
+	command, observation := controlledCommand(t, binary, "read-configuration", "--pick")
+	projectFile(t, command.Dir, "first/.devcontainer.json", `{"image":"first-image"}`)
+	projectFile(t, command.Dir, "second/.devcontainer.json", `{"image":"second-image"}`)
 	home := strings.TrimPrefix(command.Env[1], "HOME=")
 	projectFile(t, home, "devcorator/profiles/one/devcontainer.json", `{"name":"same name","features":{"example.test/features/first:1":{}}}`)
 	projectFile(t, home, "devcorator/profiles/two/devcontainer.json", `{"name":"same name","features":{"example.test/features/second:1":{}}}`)
-	projectFile(t, home, "devcorator/profiles/portable/devcontainer.json", `{"features":{},"customizations":{"devcorator":{"portableOnly":true}}}`)
-	transcript, err := terminalChoices(t, command, []terminalInput{{"Select project configuration", "\r"}, {"Select profile", "\x1b[B\r"}})
+	transcript, err := terminalChoices(t, command, []terminalInput{{"Select project configuration", "\x1b[B\r"}, {"Select profile", "\x1b[B\r"}})
 
 	if err != nil {
 		t.Fatalf("two-stage selection: %v %q", err, transcript)
@@ -351,7 +248,42 @@ func TestBothTerminalChoicesUseSelectedMode(t *testing.T) {
 	observed := observe(t, observation)
 	features := observed.Config["features"].(map[string]any)
 
-	if observed.Config["image"] != "project-selected" || len(features) != 1 || features["example.test/features/second:1"] == nil || strings.Index(transcript, "Select project configuration") > strings.Index(transcript, "Select profile") {
-		t.Fatalf("mode/eligibility/opaque profile handoff lost: %v %q", observed.Config, transcript)
+	if observed.Config["image"] != "second-image" || len(features) != 1 || features["example.test/features/second:1"] == nil || strings.Index(transcript, "Select project configuration") > strings.Index(transcript, "Select profile") {
+		t.Fatalf("config/profile handoff lost: %v %q", observed.Config, transcript)
+	}
+}
+
+func TestPickEmptyCandidatesAndExplicitBypass(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, scenario := range []string{"no configurations", "no profiles", "explicit selectors"} {
+		t.Run(scenario, func(t *testing.T) {
+			command, observation := controlledCommand(t, binary, "read-configuration", "--pick")
+
+			if scenario != "no configurations" {
+				projectFile(t, command.Dir, ".devcontainer.json", `{"image":"ordinary-image"}`)
+			}
+
+			if scenario == "explicit selectors" {
+				projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
+				command.Args = append(command.Args, "--config", "./.devcontainer.json", "--profile", "./profile")
+			}
+
+			transcript, err := terminalChoices(t, command, nil)
+
+			if scenario == "explicit selectors" {
+				if err != nil || strings.Contains(transcript, "Select profile") || strings.Contains(transcript, "Select project configuration") {
+					t.Fatalf("explicit selectors prompted: %v %q", err, transcript)
+				}
+			} else {
+				if err == nil || !strings.Contains(transcript, "no eligible") {
+					t.Fatalf("empty collection: %v %q", err, transcript)
+				}
+
+				if _, err := os.Stat(observation); !os.IsNotExist(err) {
+					t.Fatal("empty selection launched")
+				}
+			}
+		})
 	}
 }

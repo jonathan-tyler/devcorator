@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,41 +29,44 @@ func projectConfig(workspace string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("project requires .devcontainer/devcontainer.json or .devcontainer.json")
+	return "", fmt.Errorf("project requires .devcontainer/devcontainer.json or .devcontainer.json: %w", os.ErrNotExist)
+}
+
+func sourceConfig(request core.ApplyRequest) (string, error) {
+	if request.Config != "" {
+		return request.Config, nil
+	}
+
+	path, err := projectConfig(request.WorkspaceFolder)
+
+	if errors.Is(err, os.ErrNotExist) && request.OverrideConfig != "" {
+		return filepath.Join(request.WorkspaceFolder, ".devcontainer", "devcontainer.json"), nil
+	}
+
+	return path, err
 }
 
 func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection core.Selection) (core.Effective, error) {
 	request := selection.Request
-	original := request.Config
-	var err error
-	var object map[string]json.RawMessage
+	original, err := sourceConfig(request)
 
-	if request.Mode == core.PortableMode {
-		profile, validationErr := core.ProfileForMode(selection.Profile, request.Mode)
-
-		if validationErr != nil {
-			return core.Effective{}, validationErr
-		}
-
-		image, _ := json.Marshal(profile.Image)
-		object = map[string]json.RawMessage{"image": image}
-		// Additional local Features are workspace-relative without a project config.
-		original = filepath.Join(request.WorkspaceFolder, ".devcontainer.json")
-	} else {
-		if original == "" {
-			original, err = projectConfig(request.WorkspaceFolder)
-		}
-
-		if err == nil {
-			object, err = readObject(original)
-		}
-
-		if err != nil {
-			return core.Effective{}, err
-		}
+	if err != nil {
+		return core.Effective{}, native.definitionError(ctx, request, err)
 	}
 
-	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, original, object, request.AdditionalInputs, native.Diagnostics)
+	contents := original
+
+	if request.OverrideConfig != "" {
+		contents = request.OverrideConfig
+	}
+
+	object, err := readObject(contents)
+
+	if err != nil {
+		return core.Effective{}, native.definitionError(ctx, request, err)
+	}
+
+	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, contents, request.AdditionalInputs, native.Diagnostics)
 	defer release()
 
 	if err != nil {
@@ -270,12 +274,7 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 		lockname = ".devcontainer-lock.json"
 	}
 
-	var lock []byte
-	err = os.ErrNotExist
-
-	if request.Mode != core.PortableMode {
-		lock, err = os.ReadFile(filepath.Join(filepath.Dir(original), lockname))
-	}
+	lock, err := os.ReadFile(filepath.Join(filepath.Dir(original), lockname))
 
 	if err == nil {
 		if err := os.WriteFile(filepath.Join(directory, "devcontainer-lock.json"), lock, 0600); err != nil {
@@ -288,6 +287,28 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	completed = true
 
 	return core.Effective{Workspace: effectiveDirectory, Config: path}, nil
+}
+
+// Let the admitted CLI diagnose a missing or unreadable ordinary definition. Discovery
+// alternatives must not turn native lookup failure into a different selection.
+func (native NativeEnvironment) definitionError(ctx context.Context, request core.ApplyRequest, sourceError error) error {
+	args := []string{"read-configuration", "--workspace-folder", request.WorkspaceFolder}
+
+	if request.Config != "" {
+		args = append(args, "--config", request.Config)
+	}
+
+	if request.OverrideConfig != "" {
+		args = append(args, "--override-config", request.OverrideConfig)
+	}
+
+	native.Output = nil
+
+	if _, err := native.command(ctx, "devcontainer", args...); err != nil {
+		return core.DelegatedFailure{Err: err}
+	}
+
+	return sourceError
 }
 
 func rebaseBuildInputs(config map[string]any, directory string) {

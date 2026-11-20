@@ -17,8 +17,7 @@ facility-independent. [Registry management](local-registry.md) does not use CLI 
 See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
 
 The profile directory contains one JSONC `devcontainer.json` with required native
-`features`, optional `name` and `image`, and optional boolean
-`customizations.devcorator.portableOnly`. Unsupported fields, including build,
+`features` and optional native `name`. Unsupported fields, including build,
 workspace, user and lifecycle settings, are rejected rather than merged. Feature
 options remain native booleans, strings or option objects. Local references start
 with `./` or `../` and resolve from the profile directory; OCI references are
@@ -35,9 +34,9 @@ Arguments after an `exec` child command are opaque to the wrapper. Top-level and
 command help provide wrapper usage without reading settings or requiring tools;
 use `devcontainer <command> --help` for detailed native options.
 
-Profile selection and `--portable` apply only to `up`, `build` and
+Profile selection and `--pick` apply only to `up`, `build` and
 `read-configuration`. Explicit `--profile DIR` is caller-relative and bypasses only
-profile picking, not mode/config selection or eligibility. These commands combine repeated `--additional-features`
+profile picking, not configuration selection or validation. These commands combine repeated `--additional-features`
 JSON objects with the profile into one upstream object. Equal duplicate options
 succeed; conflicting additional options reject, without merging option objects.
 When the project selects the same reference with different options, project options
@@ -61,9 +60,10 @@ The optional JSONC settings file at `$XDG_CONFIG_HOME/devcorator/config.jsonc`
 
 The first three defaults are shown above. Each immediate child directory of
 `profilesDirectory` owns its `devcontainer.json`; collection discovery does not recurse.
-Invalid or mode-ineligible entries produce stderr diagnostics. Zero eligible
-profiles fails with setup guidance, never an overlay-free launch. One eligible profile
-selects automatically; multiple require the built-in terminal picker or `--profile DIR`.
+Only `--pick` scans the collection when no explicit profile is supplied. Invalid
+entries produce stderr diagnostics. Zero eligible profiles fails with setup guidance;
+one selects automatically and multiple use the built-in terminal picker.
+Without `--profile` or `--pick`, no profile is selected and the collection is not read.
 The picker displays name and path separately from its opaque selection identity.
 Configured relative filesystem paths are relative to the settings directory;
 executable basenames use `PATH`. Explicit native `--docker-path` and
@@ -78,9 +78,18 @@ tested Docker/Compose support matrix. Registry management remains independent.
 
 ## Source and environment identity
 
-For `up`, `build` and `read-configuration`, establish project versus portable mode
-before filtering or picking profiles. Without an explicit mode/config, discover project
-definitions recursively beneath cwd or `--workspace-folder`. Supported layouts are
+Ordinary `up`, `build` and `read-configuration` calls use native configuration
+lookup and errors, even at a terminal. Native lookup prefers
+`.devcontainer/devcontainer.json`, then `.devcontainer.json`; named or nested
+alternatives do not change this default. An explicit profile adds Features without
+opting into recursive discovery or UI.
+
+Use `--pick` to assist unresolved selections. It requires both stdin and stderr
+terminals, even with explicit selectors or a single candidate. An explicit config
+or override bypasses config discovery; an explicit profile bypasses collection
+discovery. Otherwise configuration is resolved before profile. Only unresolved,
+opt-in config discovery scans recursively beneath cwd or `--workspace-folder`.
+Supported layouts are
 `<P>/.devcontainer.json`, `<P>/.devcontainer/devcontainer.json` and
 `<P>/.devcontainer/<name>/devcontainer.json`, including nested projects. The project
 workspace P is not the config directory, caller cwd or in-container `workspaceFolder`.
@@ -89,13 +98,12 @@ symlinks are not followed. Invalid or non-single-container candidates are report
 on stderr without hiding eligible alternatives. Discovery does not run hooks,
 launch containers, stage overlays or write settings.
 
-The configuration choices always include `.` for portable launch of caller cwd,
-even when project definitions exist. With no valid project, portable is the sole
-launch choice and selects automatically. Otherwise use the built-in terminal
-picker on stdin/stderr, leaving stdout for native JSON. The picker
+No eligible configuration fails with setup guidance; one selects directly and
+multiple use the built-in terminal picker on stdin/stderr, leaving stdout for
+native JSON. The picker
 shows config and workspace paths as well as names, so duplicate names and spaces
 do not lose identity. Ctrl-C or EOF cancels before launch and persists no last choice.
-Without a terminal, disambiguate both launch and profile choices explicitly:
+For scripts, omit `--pick` and supply selectors explicitly as needed:
 
 ```sh
 devcorator build --profile ./profile \
@@ -104,16 +112,43 @@ devcorator build --profile ./profile \
 
 Explicit `--config` (or native `--override-config`) bypasses discovery and the picker.
 Its supported layout derives P; a nonstandard config requires `--workspace-folder`.
-Explicit `--portable` also bypasses config picking; combining it with either config
-flag is contradictory. Portable launch uses caller cwd, never the profile directory,
-as its local workspace. It requires a usable profile `image`; there is no default image
-or implicit profile build. A profile marked `portableOnly: true` cannot be applied
-to a project, even explicitly; false or absent permits either mode.
+When both are supplied, `--config` determines source identity and project selection;
+`--override-config` supplies the contents to stage, not a third identity axis.
+Relative project Feature/build inputs and lockfiles remain rooted at the source
+config, even when the override file is in another directory.
 An explicit workspace, including the native positional build workspace, overrides
 derived P. Relative inputs resolve from caller cwd, before staging. Selection is
 reported with the config and workspace paths on stderr, never native JSON stdout.
 Lifecycle/exec, authoring, help and registry do not acquire profile/project pickers.
 Cancelling either picker causes no launch, fallback, settings write or remembered choice.
+
+### Use an external ordinary definition
+
+A workspace without its own definition can use an ordinary definition stored
+elsewhere. The definition supplies the image or final build, user, hooks and
+workspace policy; an optional profile supplies only Features:
+
+```sh
+devcorator up --workspace-folder . \
+  --config "$HOME/development/ordinary/.devcontainer/devcontainer.json"
+devcorator up --workspace-folder . \
+  --config "$HOME/development/ordinary/.devcontainer/devcontainer.json" \
+  --profile "$HOME/development/profiles/agent"
+```
+
+The explicit `.` means the caller's workspace, not the definition or profile
+directory. Config-relative build resources stay relative to the definition and
+local Feature resources stay relative to the profile. Choose an ordinary
+definition whose workspace mount/substitutions suit the selected workspace.
+For repeated use, this optional shell shortcut supplies arguments and safely
+forwards additional argv; it performs no overlay or container-management logic:
+
+```sh
+decorate_here() {
+  devcorator up --workspace-folder . \
+    --config "$HOME/development/ordinary/.devcontainer/devcontainer.json" "$@"
+}
+```
 
 Overlay operations preserve project definitions and lockfiles.
 Build definitions retain their original Dockerfile/context paths; Compose files
@@ -124,8 +159,8 @@ and a broader platform/engine matrix are not established by that campaign.
 
 The CLI's local Feature containment rule requires a disposable effective workspace.
 Only the selected local Feature trees and project lockfile are copied there. The
-effective project configuration retains the project's image or final build result,
-ignoring the profile image, and preserves workspace mount, user, hooks
+effective project configuration retains the project's image or final build result
+and preserves workspace mount, user, hooks
 and workspace substitutions. Initialization commands retain their original
 workspace cwd and string/argv/parallel-object semantics in the CLI invocation
 context: the physical host when invoked there, or the development container when
@@ -145,17 +180,68 @@ Native resolution writes only the disposable
 lockfile, not the source lockfile. Image-based Feature builds use a component-local
 Podman provider with a 512 MiB memory cap and one build job.
 
-The native command's stdout/JSON is preserved. The component's Go `Apply` API
-separately returns container, effective-state and reuse identities. Workspace/profile
-canonical paths, selected source config path and portable-mode identity label the environment. An existing
-environment without source-config identity is refused rather than implicitly adopted
-or replaced by an explicit-profile selection. Engine labels identify retained
-effective state for runtime tooling. Subsequent overlay `up` calls reuse that container
-and its original effective state, not current local Feature changes. A different
-secret binding or ambiguous container selection is rejected; there is no implicit
-replacement or update. Keep effective state while the container exists. Failed
-CLI creation/lifecycle returns nonzero and retains effective state for diagnosis;
-a partially created container is not reported as a customized success.
+The native command's stdout bytes/JSON and delegated failure or signal status are
+preserved; no wrapper `reused` field is added. The component's Go `Apply` API
+separately returns container, effective-state and reuse identities.
+
+For native `up`, default lookup uses the original host workspace and selected source
+config path: `devcontainer.local_folder` and `devcontainer.config_file`. Workspace-only
+legacy matching is retained. Explicit native `--id-label` values replace inferred
+lookup labels; include every label needed for your intended identity. Profiles,
+profile contents, temporary effective paths, image/display names, incidental mounts
+and the in-container workspace path do not add lookup axes. A container made directly
+by the native CLI does not need wrapper provenance or effective-state labels to match.
+Contradictory known source identity or auth bindings are still rejected; missing
+wrapper metadata alone is not a conflict. Explicit labels do not acquire an inferred
+source-config constraint.
+
+A stopped match starts; a running match is reused without automatically rebuilding
+its image or installing the selected profile's Features anew. Changes at the same
+config/profile path are not an update operation. On established reuse, stderr names
+the actual returned container and warns that installed customization may differ,
+without claiming its origin or profile equality. Fresh creation stages the selected
+Features and has no reuse warning. Incomplete, drifting or uncorrelated engine
+observations produce an uncertainty advisory instead of an installation claim.
+Observations are not atomic against external engine changes.
+
+Duplicate exact label sets keep native first-non-removing selection and status;
+there is no `up` target picker, duplicate-match rejection or profile-mismatch gate.
+Do not rely on a stable ordering among duplicates. Only explicitly requested native
+`--remove-existing-container` replacement removes a match; a completed replacement
+is not reuse of the removed ID. With duplicate matches, native lookup after creation
+can return a surviving older match rather than the newly created instance. Correlate
+the returned ID with an independent inspection; a successful command alone does not
+establish which image or customization you are using. Keep effective state while a created container exists.
+Failed creation/lifecycle retains effective state for diagnosis and does not report
+a partially configured container as a customized success.
+
+These identity rules follow the admitted CLI baseline's
+[label lookup](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/utils.ts#L717-L760),
+[container selection/start/create](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/singleContainer.ts)
+and [command contracts](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/devContainersSpecCLI.ts).
+See the [configuration reference](https://containers.dev/implementors/json_reference/)
+for workspace, Feature and lifecycle properties. Recheck version-specific behavior
+when changing the admitted version.
+
+### Command effects and shared workspace safety
+
+- `build` applies selected Features to image construction. Its intermediates are
+  not the development container; it does not inspect or update one for an advisory.
+- `read-configuration` resolves config/profile input and returns native structured
+  output, not an attestation of installed Features. It creates no development instance.
+- `exec` intentionally runs in an existing container, preserving child arguments,
+  streams, status and terminal access. It has no profile prompt, installation or
+  routine reuse warning.
+- `set-up` and `run-user-commands` retain native setup/lifecycle mutation. They are
+  not read-only inspection commands or a new Feature installation interface.
+- Feature/Template tooling, help, version and registry operations retain their own
+  effects without an unsolicited profile picker or reuse probe. Native authoring
+  may deliberately modify its selected inputs; profile staging does not rewrite them.
+
+The development container and sibling environments can share a writable checkout.
+Lifecycle hooks, `exec` and native authoring may change that shared workspace; a
+separate container is not a separate copy or a boundary for untrusted work. Preserve
+uncommitted changes and coordinate concurrent writers before executing those operations.
 
 To exercise an explicit attach lifecycle with the recorded CLI, use its
 `run-user-commands` operation against the returned effective workspace/config and
@@ -180,7 +266,7 @@ is checked. Names use letters, digits,
 underscore, dot or hyphen, beginning with a letter or digit. Help never reads
 settings, and the CLI never writes them. Unknown keys are left available for future
 extensions at this same path. Auth is never injected into build, authoring or unrelated
-forwarded operations. Profile/mode selection does not create a secret store or provision secrets.
+forwarded operations. Profile selection does not create a secret store or provision secrets.
 
 The resolved name identifies an existing Podman secret; it never supplies credential
 bytes or reads host auth. The supported account
@@ -200,6 +286,55 @@ and removes only its own generated dummy secret.
 
 ## Verification
 
+### Monorepo build path checks
+
+A child project can own its Containerfile while building from its parent directory.
+Both build paths are relative to the **original config directory**, not the caller,
+profile or disposable effective config directory:
+
+- For `monorepo/child/.devcontainer.json`, use
+  `"build": {"context": "..", "dockerfile": "Containerfile"}`.
+- For `monorepo/child/.devcontainer/devcontainer.json`, use
+  `"build": {"context": "../..", "dockerfile": "../Containerfile"}`.
+
+Both select `monorepo` as context and `monorepo/child/Containerfile` as the build
+definition. A `COPY shared/payload /payload` instruction in that file addresses
+`monorepo/shared/payload`, not `monorepo/child/shared/payload`; keep COPY sources
+inside the context. Select the child workspace, config and synthetic profile
+explicitly when invoking the wrapper from another directory, e.g.:
+
+```sh
+devcorator build --workspace-folder ./monorepo/child \
+  --config ./monorepo/child/.devcontainer.json --profile ./synthetic-profile
+```
+
+Inside the canonical development container, independently run the controlled
+source check for either layout (or omit the layout suffix to run both):
+
+```sh
+go test -count=1 ./cmd/devcorator \
+  -run '^TestMonorepoChildBuildPreservesOriginalPathBases/flat/' -v
+go test -count=1 ./cmd/devcorator \
+  -run '^TestMonorepoChildBuildPreservesOriginalPathBases/directory/' -v
+```
+
+Each layout checks `build` and `read-configuration` through a built wrapper and a
+controlled native endpoint. Failures distinguish original build-path mapping,
+caller/project identity, native argv translation, project/profile Feature decoys,
+source/config/profile/lockfile preservation and disposable-state cleanup. These
+checks create temporary source inputs only; they neither build an image nor run
+Feature installation or lifecycle hooks. They preserve the Containerfile's COPY
+instruction but do not observe an engine consuming its input bytes.
+
+For actual CLI/Podman builds of both layouts, run the independently selectable
+`MonorepoParentBuilds` slice in [native CLI verification](native-cli-verification.md).
+It reads parent payload, child/final build content and profile marker bytes from
+distinct native/wrapped targets, observes user/cwd/hooks and checks unchanged
+sources and exact-ID lifecycle disposition. Controlled source success alone does
+not establish that system proof.
+
+### Broader checks
+
 Inside the canonical development container, run source-only checks with:
 
 ```sh
@@ -208,16 +343,19 @@ go test -count=1 ./cmd/devcorator ./components/... ./architecture
 
 These exercise read-only filesystem discovery, integrated pseudo-terminal selection
 and cancellation, controlled native processes, settings, admission, profile composition,
-source preservation and the component graph. They do not establish successful real
-CLI/Podman execution of the extended surface or real Feature deduplication, option/version
-variants, hard/soft dependency cycles, installation or container lifecycle. Those
-system seams need separate real-engine verification before release-readiness claims.
-Portable image/user/cwd and local payload bytes/ownership, and project image/build
-identity with native hooks, require actual nonroot runtime checks; controlled
-selection/translation tests are not installation proof. Historical system runners
-may need explicit `--config` selection now that `.` is always a launch choice;
-use the focused [native CLI campaign](native-cli-verification.md) for synthetic
-direct-versus-wrapped forwarding, settings, additional Features and graph checks.
+source preservation and the component graph. Controlled pre/post engine observations
+also exercise native labels, explicit/legacy lookup, duplicate returned-ID correlation,
+fresh/reused/uncertain diagnostics, replacement and command-specific no-probe behavior.
+These are source/process contracts, not real-engine reuse or installed-payload proof.
+Use the focused [native CLI campaign](native-cli-verification.md) for real
+wrapper/direct-native engine verification with synthetic inputs. Its selectable
+`Reuse` group checks fresh and running/stopped histories, default/explicit/legacy
+labels, workspace/config association, separate override roots, duplicate selection
+and unique-match replacement. `CommandEffects` contrasts built/configured input
+with existing instance IDs/images/installed bytes, and exercises exec streams/status/
+TTY plus explicit setup/lifecycle writes. The remaining groups cover forwarding,
+settings, additional Features and native graph behavior. These maintained checks
+do not establish a broader engine/platform matrix or usefulness of a private profile.
 
 `bash tests/host/verify.sh` builds the native process with development-container Go, runs independent
 component/settings/process validation and architecture checks, then exercises synthetic installation,
@@ -247,24 +385,7 @@ Select either coherent group
 with the entry script's `-test.run` argument. Go handles catchable interruption and
 bounded cleanup; an uncatchable interruption still requires reconciling recorded IDs.
 
-For a registry-independent profile/project check, select `TestProfileModesRuntime`:
-
-```sh
-PROFILE_PROOF_DIR="$PWD/tests/output/unique-profile-check" \
-TEST_RUN_PREFIX=unique-profile-check \
-  bash tests/profile-runtime/exercise.sh -test.run '^TestProfileModesRuntime$'
-```
-
-Run this inside the canonical lab after acquiring any externally required engine
-coordination lock. Choose a new output path and resource prefix for each invocation.
-The group builds tiny contrasting profile and project images, a project Containerfile
-with a relative copied resource, and a self-contained local tools/dotfiles profile.
-It traverses actual `read-configuration`, `build` and fresh/reused `up` in both modes,
-then independently inspects image/build content, workspace mounts, nonroot home
-payload ownership and install-time ordering. Embedded terminal selection and no-effect
-rejections use the same executable and admitted CLI. Source snapshots and an unrelated
-synthetic sentinel guard preservation; exact owned targets are removed on cleanup.
-Development-lab shutdown remains the host caller's separate responsibility.
-The fixture's explicitly selected Podman provider adds unique names and CPU, memory,
-process and no-new-privileges limits to its disposable targets. These are test safety
-controls, not profile fields or an image-metadata `runArgs` contract.
+Real-engine fixtures must match the customization-only schema before they can
+establish current selection, external-definition, mount or installed-content proof.
+Controlled source checks do not establish those system outcomes. Development-lab
+shutdown remains the host caller's separate responsibility.

@@ -11,7 +11,7 @@ import (
 	"github.com/jonathan-tyler/devcorator/components/profiles/internal/core"
 )
 
-func AdditionalFeatures(profile, config string, project map[string]json.RawMessage, inputs []string, diagnostics io.Writer) (result map[string]json.RawMessage, release func(), resultErr error) {
+func AdditionalFeatures(profile, workspace, config, contents string, inputs []string, diagnostics io.Writer) (result map[string]json.RawMessage, release func(), resultErr error) {
 	release = func() {}
 	defer func() {
 		if resultErr != nil {
@@ -51,6 +51,20 @@ func AdditionalFeatures(profile, config string, project map[string]json.RawMessa
 
 	if err != nil || len(combined) == 0 {
 		return combined, release, err
+	}
+
+	if config == "" {
+		config, err = projectConfig(workspace)
+
+		if err != nil {
+			return nil, release, err
+		}
+	}
+
+	project, err := readObject(contents)
+
+	if err != nil {
+		return nil, release, err
 	}
 
 	var features map[string]json.RawMessage

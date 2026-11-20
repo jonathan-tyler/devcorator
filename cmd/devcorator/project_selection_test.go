@@ -37,7 +37,7 @@ func TestProjectLayoutsPreserveSourceAndWorkspace(t *testing.T) {
 
 	for _, layout := range []string{".devcontainer.json", ".devcontainer/devcontainer.json", ".devcontainer/named config/devcontainer.json"} {
 		t.Run(layout, func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "read-configuration", "--profile", "./profile", "--log-level=trace")
+			command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--profile", "./profile", "--log-level=trace")
 			project := filepath.Join(command.Dir, "nested project")
 			config := projectFile(t, project, layout, definition)
 			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
@@ -52,7 +52,7 @@ func TestProjectLayoutsPreserveSourceAndWorkspace(t *testing.T) {
 
 			var stdout bytes.Buffer
 			command.Stdout = &stdout
-			transcript, err := terminalSelection(t, command, "\r")
+			transcript, err := terminalChoices(t, command, nil)
 
 			if err != nil {
 				t.Fatalf("selection: %v %s", err, transcript)
@@ -91,7 +91,7 @@ func TestProjectSelectionRejectsBeforeNativeEffects(t *testing.T) {
 
 	for _, count := range []int{0, 2} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "up", "--profile", "./profile")
+			command, observation := controlledCommand(t, binary, "up", "--pick", "--profile", "./profile")
 			temporary := t.TempDir()
 			command.Env = append(command.Env, "TMPDIR="+temporary)
 			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
@@ -103,11 +103,7 @@ func TestProjectSelectionRejectsBeforeNativeEffects(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
 			err := command.Run()
-			expected := "requires a usable profile image"
-
-			if count == 2 {
-				expected = "multiple launch choices"
-			}
+			expected := "--pick requires stdin and stderr terminals"
 
 			if err == nil || !strings.Contains(stderr.String(), expected) || stdout.Len() != 0 {
 				t.Fatalf("wrong rejection: %v stdout=%s stderr=%s", err, &stdout, &stderr)
@@ -235,40 +231,12 @@ func terminalChoices(t *testing.T, command *exec.Cmd, inputs []terminalInput) (s
 	}
 }
 
-func TestSelectedProjectRefusesUnidentifiedExistingEnvironment(t *testing.T) {
-	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "up", "--profile", "./profile", "--config", "./.devcontainer.json")
-	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"selected"}`)
-	projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
-	bin := strings.TrimPrefix(command.Env[0], "PATH=")
-	engine, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.WriteFile(filepath.Join(bin, "podman"), engine, 0700); err != nil {
-		t.Fatal(err)
-	}
-
-	command.Env = append(command.Env, "PROFILE_TEST_EXISTING="+t.TempDir())
-	output, err := command.CombinedOutput()
-
-	if err == nil || !strings.Contains(string(output), "lacks source-config identity") {
-		t.Fatalf("unsafe old-environment adoption: %v %s", err, output)
-	}
-
-	if _, err := os.Stat(observation); !os.IsNotExist(err) {
-		t.Fatal("unidentified environment caused launch or replacement")
-	}
-}
-
 func TestIntegratedTerminalPickerSelectsOpaqueIdentityAndCancelsSafely(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, cancel := range []bool{false, true} {
 		t.Run(fmt.Sprint(cancel), func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "read-configuration", "--profile", "./profile")
+			command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--profile", "./profile")
 			temporary := t.TempDir()
 			command.Env = append(command.Env, "TMPDIR="+temporary)
 			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)

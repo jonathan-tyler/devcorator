@@ -73,6 +73,9 @@ func TestNativeCLI(t *testing.T) {
 	})
 
 	c.publishMarkers()
+	t.Run("Reuse", c.reuse)
+	t.Run("CommandEffects", c.commandEffects)
+	t.Run("MonorepoParentBuilds", c.monorepoParentBuilds)
 	t.Run("ProjectConfigurations", c.projectConfigurations)
 	t.Run("ProjectDiscovery", c.projectDiscovery)
 	t.Run("Forwarding", c.forwarding)

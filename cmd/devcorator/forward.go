@@ -27,7 +27,7 @@ type invocation struct {
 	help              bool
 	buildPath         int
 	workspaceExplicit bool
-	mode              profiles.LaunchMode
+	pick              bool
 }
 
 func supportsFeatures(command string) bool {
@@ -58,12 +58,16 @@ func parseInvocation(args []string) (invocation, error) {
 
 		key, value, inline := strings.Cut(argument, "=")
 
-		if supportsFeatures(command) && key == "--portable" {
-			if inline {
-				return result, fmt.Errorf("--portable does not take a value")
+		if key == "--pick" {
+			if !supportsFeatures(command) {
+				return result, fmt.Errorf("--pick is supported only on up, build and read-configuration")
 			}
 
-			result.mode = profiles.PortableMode
+			if inline {
+				return result, fmt.Errorf("--pick does not take a value")
+			}
+
+			result.pick = true
 			continue
 		}
 
@@ -166,14 +170,6 @@ func parseInvocation(args []string) (invocation, error) {
 		}
 	}
 
-	if result.override != "" {
-		result.config = result.override
-	}
-
-	if result.mode == profiles.PortableMode && result.config != "" {
-		return result, fmt.Errorf("--portable contradicts --config or --override-config")
-	}
-
 	return result, nil
 }
 
@@ -205,6 +201,12 @@ func forward(args []string, stdout, stderr io.Writer) int {
 	if invocation.help {
 		fmt.Fprintf(stdout, "Usage: devcorator %s [native options]\nUse the installed devcontainer %s --help for detailed native options.\n", args[0], args[0])
 		return 0
+	}
+
+	if invocation.pick {
+		if err := requirePickerTerminal(); err != nil {
+			return reportProcessError(err, stderr)
+		}
 	}
 
 	settings, err := readSettings()
@@ -244,9 +246,8 @@ func forward(args []string, stdout, stderr io.Writer) int {
 	if args[0] != "up" && (invocation.profile != "" || len(invocation.additional) > 0) {
 		var effective profiles.ProfilesDefinition
 		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
 			AdditionalInputs: invocation.additional,
-			Mode:             invocation.mode,
 		}, featureDiagnostics{stderr})
 
 		if err != nil {
@@ -263,20 +264,28 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 	defer releaseFeatures()
 
-	if args[0] == "up" && (invocation.profile != "" || len(invocation.additional) > 0 || settings.AuthSecret != "") {
+	if args[0] == "up" {
 		request := profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
-			AdditionalInputs: invocation.additional, Arguments: overlayArguments(invocation.args[1:]),
-			Mode: invocation.mode,
+			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}
 
-		err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
+		result, err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
 		var delegated profiles.DelegatedFailure
 
 		if err != nil && !errors.As(err, &delegated) {
 			fmt.Fprintf(stderr, "devcorator: %v\n", err)
 			return 1
+		}
+
+		if err == nil {
+			switch result.Reuse {
+			case "reused":
+				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected profile's Features are not installed anew and installed customization may differ.\n", result.ContainerID)
+			case "unknown":
+				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected profile's Features were installed anew.")
+			}
 		}
 
 		return reportProcessError(err, stderr)

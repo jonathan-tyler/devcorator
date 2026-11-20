@@ -10,7 +10,7 @@ import (
 
 func selectProfile(invocation *invocation, collection string, diagnostics io.Writer) error {
 	if invocation.profile != "" {
-		profile, err := profiles.ResolveProfile(invocation.profile, invocation.mode)
+		profile, err := profiles.ResolveProfile(invocation.profile)
 
 		if err != nil {
 			return err
@@ -20,7 +20,11 @@ func selectProfile(invocation *invocation, collection string, diagnostics io.Wri
 		return nil
 	}
 
-	eligible, issues, err := profiles.DiscoverProfiles(collection, invocation.mode)
+	if !invocation.pick {
+		return nil
+	}
+
+	eligible, issues, err := profiles.DiscoverProfiles(collection)
 
 	if err != nil {
 		return err
@@ -31,7 +35,7 @@ func selectProfile(invocation *invocation, collection string, diagnostics io.Wri
 	}
 
 	if len(eligible) == 0 {
-		return fmt.Errorf("no eligible profiles in %s; create a child directory with devcontainer.json (native features and, for portable mode, image), configure profilesDirectory, or pass --profile DIR", collection)
+		return fmt.Errorf("no eligible profiles in %s; create a child directory with devcontainer.json containing native features, configure profilesDirectory, or pass --profile DIR", collection)
 	}
 
 	selected := 0

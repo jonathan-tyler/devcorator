@@ -29,13 +29,17 @@ func terminalText(text string) string {
 	}, text)
 }
 
-func pick(label string, choices []pickerChoice) (string, error) {
+func requirePickerTerminal() error {
 	if !readline.IsTerminal(int(os.Stdin.Fd())) || !readline.IsTerminal(int(os.Stderr.Fd())) {
-		if label == "Select profile" {
-			return "", fmt.Errorf("multiple eligible profiles require a terminal; specify --profile DIR")
-		}
+		return fmt.Errorf("--pick requires stdin and stderr terminals; omit --pick and supply --config and --profile as needed")
+	}
 
-		return "", fmt.Errorf("multiple launch choices (project configurations or portable) require a terminal; specify --config or --portable and, if needed, --workspace-folder")
+	return nil
+}
+
+func pick(label string, choices []pickerChoice) (string, error) {
+	if err := requirePickerTerminal(); err != nil {
+		return "", err
 	}
 
 	items := make([]string, len(choices))
