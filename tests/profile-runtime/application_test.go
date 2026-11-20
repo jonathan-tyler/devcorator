@@ -357,14 +357,14 @@ func (p *applicationProof) nativeLookup(t *testing.T) {
 
 			for _, profile := range []bool{false, true} {
 				name := layout + "-plain"
-				args := []string{"read-configuration", "--workspace-folder", child.Repo}
+				args := []string{"read-configuration", "--workspace-folder", child.Repo, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 
 				if profile {
 					name = layout + "-profile"
 					args = append(args, "--profile", p.profile)
 				}
 
-				nativeOut, nativeLog, nativeErr := child.Command(labtest.Context(), name+"-direct", "devcontainer", "read-configuration", "--workspace-folder", child.Repo)
+				nativeOut, nativeLog, nativeErr := child.Command(labtest.Context(), name+"-direct", "devcontainer", "read-configuration", "--workspace-folder", child.Repo, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false")
 				wrappedOut, wrappedLog, wrappedErr := child.Command(labtest.Context(), name+"-wrapped", p.binary, args...)
 
 				child.Equal(nativeErr == nil, success)
