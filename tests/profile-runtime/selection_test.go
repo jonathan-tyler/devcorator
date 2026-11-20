@@ -25,6 +25,7 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.protect("selection-profiles", child.Path("profiles"), child.Path("settings"))
 	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc")
 	images := child.Run("selection-images-before", "podman", "images", "-aq", "--no-trunc")
+	started := time.Now().UTC().Format(time.RFC3339Nano)
 	args := []string{"up", "--pick", "--docker-path", p.engine}
 
 	child.Reject("nonterminal", "terminal", p.binary, args...)
@@ -32,6 +33,9 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.terminal("cancel-profile", append(args, "--config", p.Path("caller/image/.devcontainer/devcontainer.json")), []string{"Select profile"}, []string{"\x03"}, false)
 	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc"), before)
 	child.Equal(child.Run("selection-images-after", "podman", "images", "-aq", "--no-trunc"), images)
+	events := child.Run("selection-no-effect-events", "podman", "events", "--stream=false", "--since", started, "--until", time.Now().UTC().Format(time.RFC3339Nano), "--format", "json")
+
+	child.Equal(strings.TrimSpace(events), "")
 
 	for _, field := range []string{"image", "build", "customizations", "workspaceFolder"} {
 		child.JSON("rejected/"+field+"/devcontainer.json", map[string]any{"features": map[string]any{}, field: "unsupported"})
@@ -51,6 +55,12 @@ func (p *applicationProof) selection(t *testing.T) {
 	data := labtest.Lab{T: t, Dir: selection}
 
 	data.JSON("a/.devcontainer/devcontainer.json", map[string]any{"name": "Same project name", "image": p.image})
+	data.JSON(".hidden/.devcontainer.json", map[string]any{"image": p.image})
+	data.JSON(".ignored/.devcontainer.json", map[string]any{"image": p.image})
+	data.JSON(".git/shadow/.devcontainer.json", map[string]any{"image": p.image})
+	data.Write(".gitignore", []byte(".ignored/\n"), 0600)
+	data.Write("broken/.devcontainer.json", []byte("{\"image\":[]}"), 0600)
+	labtest.Must(t, os.Symlink(p.Path("caller/image"), selection+"/linked"))
 	chosen := child.definition("chosen", false, false)
 	child.Copy(p.Path("caller/chosen/.devcontainer"), selection+"/b/.devcontainer")
 	child.Copy(p.fixture+"/application/assert.sh", selection+"/b/assert.sh")
@@ -58,7 +68,7 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.Repo = selection
 	child.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-chosen")
 	up := []string{"up", "--pick", "--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false", "--id-label", "devcorator.application-proof=" + p.Owner, "--id-label", "devcontainer.local_folder=" + chosen.project, "--buildkit=never"}
-	result, transcript := child.terminal("chosen-up", up, []string{"Select project configuration", "Select profile"}, []string{"\x1b[B\r", "\r"}, true)
+	result, transcript := child.terminal("chosen-up", up, []string{"Select project configuration", "Select profile"}, []string{"\x1b[B\x1b[B\x1b[B\r", "\r"}, true)
 	launched := labtest.Decode[struct{ Outcome, ContainerID string }](t, result)
 
 	child.Equal(launched.Outcome, "success")
@@ -66,6 +76,11 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.Contains(transcript, chosen.config)
 	child.Contains(transcript, p.profile)
 	child.Contains(transcript, p.Path("profiles/zz second"))
+	child.Contains(transcript, selection+"/.hidden/.devcontainer.json")
+	child.Contains(transcript, selection+"/.ignored/.devcontainer.json")
+	child.Contains(transcript, "ignored project candidate")
+	child.Equal(strings.Contains(transcript, "/.git/shadow/"), false)
+	child.Equal(strings.Contains(transcript, "/linked/"), false)
 	child.Equal(strings.Index(transcript, "Select project configuration") < strings.Index(transcript, "Select profile"), true)
 	child.observe(chosen, launched.ContainerID)
 

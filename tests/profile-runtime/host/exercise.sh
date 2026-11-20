@@ -15,6 +15,7 @@ flock -w 60 -E 73 9
 source .devcontainer/host/setup.sh
 session=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX}session.XXXXXX")
 owner=$(basename "$session")
+owner=${owner,,}
 lab=
 printf '%s\n' "$session"
 

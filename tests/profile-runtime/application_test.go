@@ -1,7 +1,6 @@
 package profileruntime_test
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -326,52 +325,73 @@ func (p *applicationProof) collection(t *testing.T) {
 }
 
 func (p *applicationProof) nativeLookup(t *testing.T) {
-	child := *p
-	child.Lab = p.With(t)
-	child.Repo = p.Path("native-lookup")
-	data := labtest.Lab{T: t, Dir: child.Repo}
+	for _, layout := range []string{"mixed", "flat", "missing", "malformed"} {
+		t.Run(layout, func(t *testing.T) {
+			child := *p
+			child.Lab = p.With(t)
+			child.Repo = p.Path("native-lookup/" + layout)
+			data := labtest.Lab{T: t, Dir: child.Repo}
 
-	data.JSON(".devcontainer/devcontainer.json", map[string]any{"name": "conventional", "image": p.image})
-	data.JSON(".devcontainer.json", map[string]any{"name": "flat", "image": p.image})
-	data.JSON(".devcontainer/named/devcontainer.json", map[string]any{"name": "recursive alternative", "image": p.image})
-	data.Write(".devcontainer/broken/devcontainer.json", []byte("{"), 0600)
-	child.protect("native-lookup-inputs", child.Repo)
+			data.JSON(".devcontainer/named/devcontainer.json", map[string]any{"name": "recursive alternative", "image": p.image})
+			data.JSON("nested/.devcontainer.json", map[string]any{"image": p.image})
 
-	for _, profile := range []bool{false, true} {
-		name := "plain"
-		args := []string{"read-configuration", "--workspace-folder", child.Repo}
+			if layout == "mixed" || layout == "flat" {
+				data.JSON(".devcontainer.json", map[string]any{"name": "flat", "image": p.image})
+			}
 
-		if profile {
-			name = "profile"
-			args = append(args, "--profile", p.profile)
-		}
+			if layout == "mixed" {
+				data.JSON(".devcontainer/devcontainer.json", map[string]any{"name": "conventional", "image": p.image})
+			}
 
-		native := labtest.Decode[struct{ Configuration map[string]any }](t,
-			[]byte(child.Run(name+"-direct", "devcontainer", "read-configuration", "--workspace-folder", child.Repo)))
-		wrapped := labtest.Decode[struct{ Configuration map[string]any }](t, []byte(child.Run(name+"-wrapped", p.binary, args...)))
+			if layout == "malformed" {
+				data.Write(".devcontainer/devcontainer.json", []byte("not a configuration"), 0600)
+			}
 
-		child.Equal(wrapped.Configuration["name"], native.Configuration["name"])
-		child.Equal(wrapped.Configuration["name"], "conventional")
-		out, text := child.terminal(name+"-terminal", args, nil, nil, true)
-		terminal := labtest.Decode[struct{ Configuration map[string]any }](t, out)
+			// An unusable collection must have no effect without --pick, including explicit profiles.
+			child.JSON("native-settings/"+layout+"/devcorator/config.jsonc", map[string]any{"profilesDirectory": "not-a-directory"})
+			child.Write("native-settings/"+layout+"/devcorator/not-a-directory", []byte("not scanned"), 0600)
+			child.Setenv("XDG_CONFIG_HOME", p.Path("native-settings/"+layout))
+			child.protect("native-lookup-"+layout, child.Repo, p.Path("native-settings/"+layout))
+			success := layout == "mixed" || layout == "flat"
 
-		child.Equal(terminal.Configuration["name"], "conventional")
-		child.Equal(strings.Contains(text, "Select "), false)
-	}
+			for _, profile := range []bool{false, true} {
+				name := layout + "-plain"
+				args := []string{"read-configuration", "--workspace-folder", child.Repo}
 
-	// Without --pick, an unreadable/non-directory collection cannot affect native lookup.
-	child.JSON("native-settings/devcorator/config.jsonc", map[string]any{"profilesDirectory": "not-a-directory"})
-	child.Write("native-settings/devcorator/not-a-directory", []byte("not scanned"), 0600)
-	child.Setenv("XDG_CONFIG_HOME", child.Path("native-settings"))
-	child.Run("no-collection-scan", p.binary, "read-configuration", "--workspace-folder", child.Repo)
-	missing := child.Path("missing-project")
+				if profile {
+					name = layout + "-profile"
+					args = append(args, "--profile", p.profile)
+				}
 
-	labtest.Must(t, os.Mkdir(missing, 0700))
+				nativeOut, nativeLog, nativeErr := child.Command(labtest.Context(), name+"-direct", "devcontainer", "read-configuration", "--workspace-folder", child.Repo)
+				wrappedOut, wrappedLog, wrappedErr := child.Command(labtest.Context(), name+"-wrapped", p.binary, args...)
 
-	for _, program := range []string{"devcontainer", p.binary} {
-		name := filepath.Base(program) + "-missing"
-		_, _, err := child.Command(context.Background(), name, program, "read-configuration", "--workspace-folder", missing)
+				child.Equal(nativeErr == nil, success)
+				child.Equal(wrappedErr == nil, success)
+				child.Equal(strings.Contains(wrappedLog, "Select "), false)
+				out, text := child.terminal(name+"-terminal", args, nil, nil, success)
 
-		child.Equal(err != nil, true)
+				child.Equal(strings.Contains(text, "Select "), false)
+
+				if success {
+					native := labtest.Decode[struct{ Configuration map[string]any }](t, []byte(nativeOut))
+					wrapped := labtest.Decode[struct{ Configuration map[string]any }](t, []byte(wrappedOut))
+					terminal := labtest.Decode[struct{ Configuration map[string]any }](t, out)
+					want := "flat"
+
+					if layout == "mixed" {
+						want = "conventional"
+					}
+
+					child.Equal(native.Configuration["name"], want)
+					child.Equal(wrapped.Configuration["name"], want)
+					child.Equal(terminal.Configuration["name"], want)
+				} else {
+					child.Equal(nativeErr.Error(), wrappedErr.Error())
+					child.Contains(nativeLog, "devcontainer.json")
+					child.Contains(wrappedLog, "devcontainer.json")
+				}
+			}
+		})
 	}
 }
