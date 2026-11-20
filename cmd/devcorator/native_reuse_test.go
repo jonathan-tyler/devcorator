@@ -135,7 +135,7 @@ func TestNativeUpOutcomeCorrelation(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, name := range []string{
-		"native running", "native stopped", "same profile", "different profile", "changed content", "legacy", "explicit labels", "conflicting explicit labels",
+		"native running", "native stopped", "same profile", "different profile", "changed content", "changed mounts", "legacy", "explicit labels", "conflicting explicit labels",
 		"fresh", "unrelated workspace", "different config", "duplicate returned second", "duplicate returned fresh", "replacement", "legacy replacement",
 		"missing post state", "drifting labels", "incomplete before", "unavailable after", "unknown returned identity", "malformed native output", "error native output", "native failure", "known identity conflict", "known binding conflict", "explicit ignores inferred identity",
 		"exact before legacy", "legacy behind other config", "legacy replacement false", "removing candidate", "profile override identity", "synthetic profile",
@@ -160,6 +160,8 @@ func TestNativeUpOutcomeCorrelation(t *testing.T) {
 				}
 			case "changed content":
 				projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{"example.test/features/changed:2":true}}`)
+			case "changed mounts":
+				projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{},"mounts":["type=bind,source=/synthetic/changed,target=/data,readonly"]}`)
 			case "legacy", "legacy replacement", "legacy replacement false":
 				delete(scenario.Before[0].Config.Labels, "devcontainer.config_file")
 
@@ -335,6 +337,10 @@ func TestNativeUpOutcomeCorrelation(t *testing.T) {
 
 			if strings.Contains(stderr.String(), "using existing container") != (want == "reused") || strings.Contains(stderr.String(), "could not establish") != (want == "unknown") {
 				t.Fatalf("outcome %s: %s", want, &stderr)
+			}
+
+			if name == "changed mounts" && !strings.Contains(stderr.String(), "runtime mounts are not updated") {
+				t.Fatalf("mount change implied retrofit on reuse: %s", &stderr)
 			}
 
 			observed := observe(t, observation)
