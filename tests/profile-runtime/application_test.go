@@ -389,8 +389,10 @@ func (p *applicationProof) nativeLookup(t *testing.T) {
 					child.Equal(terminal.Configuration["name"], want)
 				} else {
 					child.Equal(nativeErr.Error(), wrappedErr.Error())
-					child.Contains(nativeLog, "devcontainer.json")
-					child.Contains(wrappedLog, "devcontainer.json")
+					child.Equal(nativeOut, "")
+					child.Equal(wrappedOut, nativeOut)
+					child.Contains(nativeLog, "@devcontainers/cli 0.90.0")
+					child.Contains(wrappedLog, "@devcontainers/cli 0.90.0")
 				}
 			}
 		})
