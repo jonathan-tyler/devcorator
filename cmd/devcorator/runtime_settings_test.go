@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,14 +58,13 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 
 			observed := observe(t, path)
 
-			arguments := strings.Join(observed.Args, "|")
-			engineOption, composeOption := "--docker-path|"+engine, "--docker-compose-path|"+compose
+			expected := []string{"build", "--docker-path", engine, "--docker-compose-path", compose, "--image-name", "example.test/result:1"}
 
 			if explicit {
-				composeOption = "--docker-compose-path=" + compose
+				expected = []string{"build", "--image-name", "example.test/result:1", "--docker-path", engine, "--docker-compose-path=" + compose}
 			}
 
-			if !strings.Contains(arguments, engineOption) || !strings.Contains(arguments, composeOption) || observed.Cwd != command.Dir || !strings.Contains(arguments, "--image-name|example.test/result:1") {
+			if !slices.Equal(observed.Args, expected) || observed.Cwd != command.Dir {
 				t.Fatalf("incorrect settings precedence/path bases: %+v", observed)
 			}
 
