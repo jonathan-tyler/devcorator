@@ -143,6 +143,7 @@ func (p *applicationProof) definition(name string, build, external bool) definit
 	}
 
 	data.JSON("devcontainer.json", config)
+	labtest.Must(p.T, os.MkdirAll(project, 0700))
 	p.Copy(filepath.Join(p.fixture, "application/assert.sh"), filepath.Join(project, "assert.sh"))
 	p.JSON(name+"-paths.json", d.paths(p.profile, p.Repo))
 	return d
