@@ -83,7 +83,7 @@ func newSystem(t *testing.T) *system {
 	}
 
 	s := &system{t: t, repo: repo, root: root, prefix: prefix, binary: root + "/devcorator",
-		caller: root + "/caller", workspace: root + "/workspace", config: root + "/definition/devcontainer.json",
+		caller: root + "/caller", workspace: root + "/workspace", config: root + "/definition/.devcontainer/devcontainer.json",
 		profile: root + "/profile", subjects: map[string]string{}}
 
 	for _, directory := range []string{s.caller, s.workspace, s.profile, root + "/definition", root + "/home", root + "/config/devcorator", root + "/docker", root + "/tmp"} {
@@ -201,20 +201,20 @@ func (s *system) fixture() {
 	}
 
 	for _, feature := range []struct{ directory, name string }{
-		{s.root + "/definition/features/project-facility", "project"},
-		{s.root + "/definition/features/additional-facility", "additional"},
-		{s.root + "/definition/features/native-profile-facility", "profile"},
+		{s.root + "/definition/.devcontainer/features/project-facility", "project"},
+		{s.root + "/definition/.devcontainer/features/additional-facility", "additional"},
+		{s.root + "/definition/.devcontainer/features/native-profile-facility", "profile"},
 		{s.profile + "/profile-facility", "profile"},
 	} {
 		s.write(feature.directory+"/devcontainer-feature.json", map[string]any{"id": feature.name, "version": "1.0.0", "name": feature.name})
 		s.text(feature.directory+"/install.sh", "#!/bin/sh\nset -eu\nmkdir -p /usr/local/share/mount-facilities\nprintf installed > /usr/local/share/mount-facilities/"+feature.name+"\n")
 	}
 
-	s.text(s.root+"/definition/devcontainer-lock.json", "{\"features\":{}}\n")
+	s.text(s.root+"/definition/.devcontainer/devcontainer-lock.json", "{\"features\":{}}\n")
 	s.text(s.root+"/service.sock", "synthetic regular file, never an engine or auth socket\n")
 	s.text(s.root+"/definition/context/Containerfile", "FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6\nUSER 0\nRUN groupadd --gid 1001 nonroot && useradd --uid 1000 --gid 1001 --create-home nonroot\nUSER nonroot\nCMD [\"sleep\",\"infinity\"]\n")
 	s.project = map[string]any{
-		"build":         map[string]any{"context": "./context", "dockerfile": "./context/Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
+		"build":         map[string]any{"context": "../context", "dockerfile": "../context/Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
 		"workspaceFolder": "/workspace", "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
 		"containerEnv": map[string]any{"PROJECT_FACILITY": "preserved"}, "postStartCommand": "test \"$PROJECT_FACILITY\" = preserved && touch /tmp/project-hook",
