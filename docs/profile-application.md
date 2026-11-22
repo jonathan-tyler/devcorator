@@ -16,8 +16,12 @@ facility-independent. [Registry management](local-registry.md) does not use CLI 
 See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
 
 The profile directory contains one JSONC `devcontainer.json` with required native
-`features` and optional `name`. Other top-level properties are rejected. Feature
-options remain native booleans, strings or option objects. Local references start
+`features` object and optional `name`. Other top-level properties are rejected.
+Each Feature reference's JSON value is preserved for native processing; the wrapper
+does not impose an inner-value type schema or coerce values. Wrapper preparation
+of null, numbers or arrays does not establish that the installed CLI accepts them
+or installs the intended options. Native validation and installation remain native
+outcomes, not a consequence of successful composition. Local references start
 with `./` or `../` and resolve from the profile directory; OCI references are
 resolved by the Dev Container CLI. There is no profile lookup, combination,
 publication, generic configuration merge, shell command or credential synchronization.
@@ -34,8 +38,14 @@ use `devcontainer <command> --help` for detailed native options.
 
 Explicit `--profile DIR` is translated only for `up`, `build` and
 `read-configuration`. Those commands also combine repeated `--additional-features`
-JSON objects with the profile into one upstream object. Equal duplicate options
-succeed; conflicting additional options reject, without merging option objects.
+JSON objects with the profile into one upstream object. These inputs must be valid
+JSON objects with nonempty reference keys, but their inner values follow the same
+native-delegation rule as profile values. Equal duplicate options succeed;
+conflicting additional options reject, without merging option objects. Numeric
+comparison preserves exact decimal values, including within arrays and objects;
+equivalent representations such as `42` and `42.0` compare equal without rewriting
+the selected raw value. Repeating native flags directly does not establish the
+same multi-input composition behavior.
 When the project selects the same reference with different options, project options
 win with a stderr-only warning (yellow on a color-capable terminal, plain with
 `NO_COLOR`, a dumb terminal or redirected output). No option values are printed.

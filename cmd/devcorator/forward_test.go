@@ -24,6 +24,7 @@ type processObservation struct {
 	Args     []string
 	Cwd      string
 	Config   map[string]any
+	Features map[string]json.RawMessage
 	Metadata map[string]map[string]any
 	Engine   string
 	Terminal []bool
@@ -60,6 +61,11 @@ func TestMain(m *testing.M) {
 				path := os.Args[index+2]
 				data, _ := os.ReadFile(path)
 				_ = json.Unmarshal(data, &observation.Config)
+
+				var object map[string]json.RawMessage
+
+				_ = json.Unmarshal(data, &object)
+				_ = json.Unmarshal(object["features"], &observation.Features)
 				lock, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "devcontainer-lock.json"))
 				observation.Lock = string(lock)
 
