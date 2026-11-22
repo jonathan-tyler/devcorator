@@ -203,6 +203,7 @@ func (s *system) fixture() {
 	for _, feature := range []struct{ directory, name string }{
 		{s.root + "/definition/features/project-facility", "project"},
 		{s.root + "/definition/features/additional-facility", "additional"},
+		{s.root + "/definition/features/native-profile-facility", "profile"},
 		{s.profile + "/profile-facility", "profile"},
 	} {
 		s.write(feature.directory+"/devcontainer-feature.json", map[string]any{"id": feature.name, "version": "1.0.0", "name": feature.name})
@@ -210,14 +211,16 @@ func (s *system) fixture() {
 	}
 
 	s.text(s.root+"/definition/devcontainer-lock.json", "{\"features\":{}}\n")
+	s.text(s.root+"/service.sock", "synthetic regular file, never an engine or auth socket\n")
 	s.text(s.root+"/definition/context/Containerfile", "FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6\nUSER 0\nRUN groupadd --gid 1001 nonroot && useradd --uid 1000 --gid 1001 --create-home nonroot\nUSER nonroot\nCMD [\"sleep\",\"infinity\"]\n")
 	s.project = map[string]any{
 		"build":         map[string]any{"context": "./context", "dockerfile": "./context/Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
 		"workspaceFolder": "/workspace", "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
 		"containerEnv": map[string]any{"PROJECT_FACILITY": "preserved"}, "postStartCommand": "test \"$PROJECT_FACILITY\" = preserved && touch /tmp/project-hook",
-		"runArgs":  []string{"--userns=keep-id", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--cpus=2", "--memory=4g", "--pids-limit=512", "--label=devcorator.mount-system=" + s.prefix},
-		"mounts":   []any{"source=" + s.root + "/project,target=/protected/inner,type=bind,readonly"},
+		"runArgs": []string{"--userns=keep-id", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--cpus=2", "--memory=4g", "--pids-limit=512", "--label=devcorator.mount-system=" + s.prefix},
+		"mounts": []any{"source=" + s.root + "/project,target=/protected/inner,type=bind,readonly",
+			"source=" + s.root + "/service.sock,target=/run/mount-probe/service.sock,type=bind,readonly"},
 		"features": map[string]any{"./features/project-facility": map[string]any{}},
 	}
 
@@ -367,14 +370,15 @@ func (s *system) inspect(id string) container {
 func (s *system) assertMounts(id string, declarations []any) {
 	observed := s.inspect(id)
 	expected := map[string]mount{
-		"/workspace":             {Type: "bind", Source: s.workspace, RW: true},
-		"/protected/inner":       {Type: "bind", Source: s.root + "/project", RW: false},
-		"/proof-ro":              {Type: "bind", Source: s.root + "/readonly", RW: false},
-		"/proof-rw":              {Type: "bind", Source: s.root + "/writable", RW: true},
-		"/proof-env":             {Type: "bind", Source: s.root + "/environment", RW: false},
-		"/proof-workspace":       {Type: "bind", Source: s.workspace + "/data", RW: false},
-		"/proof-volume":          {Type: "volume", Name: s.prefix + "-volume", RW: true},
-		"/protected/inner/child": {Type: "bind", Source: s.root + "/nested", RW: false},
+		"/run/mount-probe/service.sock": {Type: "bind", Source: s.root + "/service.sock", RW: false},
+		"/workspace":                    {Type: "bind", Source: s.workspace, RW: true},
+		"/protected/inner":              {Type: "bind", Source: s.root + "/project", RW: false},
+		"/proof-ro":                     {Type: "bind", Source: s.root + "/readonly", RW: false},
+		"/proof-rw":                     {Type: "bind", Source: s.root + "/writable", RW: true},
+		"/proof-env":                    {Type: "bind", Source: s.root + "/environment", RW: false},
+		"/proof-workspace":              {Type: "bind", Source: s.workspace + "/data", RW: false},
+		"/proof-volume":                 {Type: "volume", Name: s.prefix + "-volume", RW: true},
+		"/protected/inner/child":        {Type: "bind", Source: s.root + "/nested", RW: false},
 	}
 
 	if observed.Config.User != "nonroot" || observed.Config.Labels["devcontainer.local_folder"] != s.workspace || observed.Config.Labels["devcontainer.config_file"] != s.config {
@@ -404,7 +408,9 @@ func (s *system) nativeConfig(mounts []any) {
 	}
 
 	project["mounts"] = append(append([]any{}, s.project["mounts"].([]any)...), mounts...)
-	project["features"] = map[string]any{"./features/project-facility": map[string]any{}, "../profile/profile-facility": map[string]any{}}
+	// Native local Features must be children of their definition directory.
+	// This equivalent fixture has the same install behavior as the separate profile's Feature.
+	project["features"] = map[string]any{"./features/project-facility": map[string]any{}, "./features/native-profile-facility": map[string]any{}}
 	s.write(s.config, project)
 }
 
@@ -481,7 +487,7 @@ func (s *system) subjectsState() []byte {
 }
 
 func (s *system) rejections() {
-	for _, target := range []string{"/workspace", "/", "/protected", "/protected/inner", "/proof-ro"} {
+	for _, target := range []string{"/workspace", "/", "/protected", "/protected/inner", "/run/mount-probe", "/run/mount-probe/service.sock", "/proof-ro"} {
 		mounts := []any{"source=" + s.root + "/writable,target=" + target + ",type=bind"}
 
 		if target == "/proof-ro" {
@@ -512,6 +518,22 @@ func (s *system) rejections() {
 		}
 	}
 
+	for _, options := range []string{"", ",readonly,bind-propagation=rshared"} {
+		s.writeProfile([]any{s.mounts[0], "source=" + s.root + "/readonly,target=/proof-ro,type=bind" + options})
+		beforeInputs, beforeSubjects := s.inputs(), s.subjectsState()
+		_, diagnostic, err := s.run("reject-access-options", s.binary, s.arguments("up", "profiled", true)...)
+
+		if err == nil || !bytes.Contains(diagnostic, []byte("conflicts")) {
+			s.t.Fatalf("incompatible access/options accepted: %v %s", err, diagnostic)
+		}
+
+		s.assertInputs(beforeInputs)
+
+		if !bytes.Equal(beforeSubjects, s.subjectsState()) {
+			s.t.Fatal("access/options rejection changed subjects")
+		}
+	}
+
 	s.writeProfile(s.mounts)
 }
 
@@ -521,10 +543,17 @@ func (s *system) reuse() {
 	s.text(s.root+"/changed/payload", "fresh-only\n")
 	changed := append(append([]any{}, s.mounts...), "source="+s.root+"/changed,target=/proof-changed,type=bind,readonly")
 	s.writeProfile(changed)
-	_, warning, err := s.run("profiled-reuse", s.binary, s.arguments("up", "profiled", true)...)
+	data, warning, err := s.run("profiled-reuse", s.binary, s.arguments("up", "profiled", true)...)
+	var result struct {
+		ContainerID string `json:"containerId"`
+	}
 
 	if err != nil || !bytes.Contains(warning, []byte("runtime mounts are not updated")) {
 		s.t.Fatalf("reuse must report no retrofit: %v %s", err, warning)
+	}
+
+	if json.Unmarshal(data, &result) != nil || result.ContainerID != id {
+		s.t.Fatal("profiled reuse changed returned identity")
 	}
 
 	after := s.inspect(id)
@@ -534,14 +563,16 @@ func (s *system) reuse() {
 	}
 
 	s.must("reuse-no-new-binding", "podman", "exec", id, "test", "!", "-e", "/proof-changed/payload")
+	nativeBefore := s.inspect(s.subjects["native"])
 	s.nativeConfig(changed)
-	data := s.must("native-reuse", "devcontainer", s.arguments("up", "native", false)...)
-	var result struct {
-		ContainerID string `json:"containerId"`
-	}
+	data = s.must("native-reuse", "devcontainer", s.arguments("up", "native", false)...)
 
 	if json.Unmarshal(data, &result) != nil || result.ContainerID != s.subjects["native"] {
 		s.t.Fatal("native reuse changed identity")
+	}
+
+	if !reflect.DeepEqual(nativeBefore.Mounts, s.inspect(result.ContainerID).Mounts) {
+		s.t.Fatal("native reuse retrofitted mounts")
 	}
 
 	s.must("native-no-new-binding", "podman", "exec", result.ContainerID, "test", "!", "-e", "/proof-changed/payload")
