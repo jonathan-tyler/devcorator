@@ -201,9 +201,9 @@ func (s *system) fixture() {
 	}
 
 	for _, feature := range []struct{ directory, name string }{
-		{s.root + "/definition/.devcontainer/features/project-facility", "project"},
-		{s.root + "/definition/.devcontainer/features/additional-facility", "additional"},
-		{s.root + "/definition/.devcontainer/features/native-profile-facility", "profile"},
+		{s.workspace + "/.devcontainer/features/project-facility", "project"},
+		{s.workspace + "/.devcontainer/features/additional-facility", "additional"},
+		{s.workspace + "/.devcontainer/features/native-profile-facility", "profile"},
 		{s.profile + "/profile-facility", "profile"},
 	} {
 		s.write(feature.directory+"/devcontainer-feature.json", map[string]any{"id": feature.name, "version": "1.0.0", "name": feature.name})
@@ -221,7 +221,7 @@ func (s *system) fixture() {
 		"runArgs": []string{"--userns=keep-id", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--cpus=2", "--memory=4g", "--pids-limit=512", "--label=devcorator.mount-system=" + s.prefix},
 		"mounts": []any{"source=" + s.root + "/project,target=/protected/inner,type=bind,readonly",
 			"source=" + s.root + "/service.sock,target=/run/mount-probe/service.sock,type=bind,readonly"},
-		"features": map[string]any{"./features/project-facility": map[string]any{}},
+		"features": map[string]any{"../../workspace/.devcontainer/features/project-facility": map[string]any{}},
 	}
 
 	s.mounts = []any{
@@ -244,7 +244,7 @@ func (s *system) writeProfile(mounts []any) {
 func (s *system) arguments(operation, identity string, profiled bool) []string {
 	args := []string{operation, "--workspace-folder", s.workspace, "--config", s.config,
 		"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--log-level", "debug",
-		"--additional-features", `{"./features/additional-facility":{}}`}
+		"--additional-features", `{"../../workspace/.devcontainer/features/additional-facility":{}}`}
 
 	if operation == "up" {
 		args = append(args, "--id-label", "devcontainer.local_folder="+s.workspace, "--id-label", "devcontainer.config_file="+s.config,
@@ -308,7 +308,7 @@ func (s *system) positive() {
 func (s *system) inputs() map[string]string {
 	result := map[string]string{}
 
-	for _, directory := range []string{s.root + "/definition", s.profile, s.root + "/config", s.root + "/readonly", s.root + "/project"} {
+	for _, directory := range []string{s.root + "/definition", s.workspace + "/.devcontainer", s.profile, s.root + "/config", s.root + "/readonly", s.root + "/project"} {
 		err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
 				return err
@@ -408,9 +408,9 @@ func (s *system) nativeConfig(mounts []any) {
 	}
 
 	project["mounts"] = append(append([]any{}, s.project["mounts"].([]any)...), mounts...)
-	// Native local Features must be children of their definition directory.
+	// Native local Features must be children of the original workspace's .devcontainer directory.
 	// This equivalent fixture has the same install behavior as the separate profile's Feature.
-	project["features"] = map[string]any{"./features/project-facility": map[string]any{}, "./features/native-profile-facility": map[string]any{}}
+	project["features"] = map[string]any{"../../workspace/.devcontainer/features/project-facility": map[string]any{}, "../../workspace/.devcontainer/features/native-profile-facility": map[string]any{}}
 	s.write(s.config, project)
 }
 
@@ -487,6 +487,8 @@ func (s *system) subjectsState() []byte {
 }
 
 func (s *system) rejections() {
+	s.must("stopped-conflict-subject", "podman", "stop", "--time", "10", s.subjects["profiled"])
+
 	for _, target := range []string{"/workspace", "/", "/protected", "/protected/inner", "/run/mount-probe", "/run/mount-probe/service.sock", "/proof-ro"} {
 		mounts := []any{"source=" + s.root + "/writable,target=" + target + ",type=bind"}
 
