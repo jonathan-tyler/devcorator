@@ -217,7 +217,7 @@ func (s *system) fixture() {
 		"build":         map[string]any{"context": "../context", "dockerfile": "../context/Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
 		"workspaceFolder": "/workspace", "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
-		"containerEnv": map[string]any{"PROJECT_FACILITY": "preserved"}, "postStartCommand": "test \"$PROJECT_FACILITY\" = preserved && touch /tmp/project-hook",
+		"containerEnv": map[string]any{"PROJECT_FACILITY": "preserved"}, "postStartCommand": "test \"$PROJECT_FACILITY\" = preserved && touch /home/nonroot/project-hook",
 		"runArgs": []string{"--userns=keep-id", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--cpus=2", "--memory=4g", "--pids-limit=512", "--label=devcorator.mount-system=" + s.prefix},
 		"mounts": []any{"source=" + s.root + "/project,target=/protected/inner,type=bind,readonly",
 			"source=" + s.root + "/service.sock,target=/run/mount-probe/service.sock,type=bind,readonly"},
@@ -286,7 +286,7 @@ func (s *system) up(identity string, profiled bool) string {
 func (s *system) positive() {
 	before := s.inputs()
 	id := s.up("profiled", true)
-	s.must("installed-project", "podman", "exec", "--user", "nonroot", id, "sh", "-c", "test -f /tmp/project-hook && test \"$PROJECT_FACILITY\" = preserved && test \"$(id -u)\" = 1000")
+	s.must("installed-project", "podman", "exec", "--user", "nonroot", id, "sh", "-c", "test -f /home/nonroot/project-hook && test \"$PROJECT_FACILITY\" = preserved && test \"$(id -u)\" = 1000")
 	s.must("installed-features", "podman", "exec", "--user", "nonroot", id, "sh", "-c", "test -f /usr/local/share/mount-facilities/project && test -f /usr/local/share/mount-facilities/profile && test -f /usr/local/share/mount-facilities/additional")
 	out := s.must("read-only-bytes", "podman", "exec", "--user", "nonroot", id, "cat", "/proof-ro/payload")
 
