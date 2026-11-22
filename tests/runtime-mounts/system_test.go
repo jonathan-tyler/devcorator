@@ -212,7 +212,7 @@ func (s *system) fixture() {
 	s.text(s.root+"/definition/devcontainer-lock.json", "{\"features\":{}}\n")
 	s.text(s.root+"/definition/context/Containerfile", "FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6\nUSER 0\nRUN groupadd --gid 1001 nonroot && useradd --uid 1000 --gid 1001 --create-home nonroot\nUSER nonroot\nCMD [\"sleep\",\"infinity\"]\n")
 	s.project = map[string]any{
-		"build":         map[string]any{"context": "./context", "dockerfile": "Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
+		"build":         map[string]any{"context": "./context", "dockerfile": "./context/Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
 		"workspaceFolder": "/workspace", "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
 		"containerEnv": map[string]any{"PROJECT_FACILITY": "preserved"}, "postStartCommand": "test \"$PROJECT_FACILITY\" = preserved && touch /tmp/project-hook",
