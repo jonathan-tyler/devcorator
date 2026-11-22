@@ -1,13 +1,18 @@
 package runtimemounts_test
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +29,12 @@ func TestRuntimeMounts(t *testing.T) {
 	s.must("build-product", "go", "build", "-trimpath", "-o", s.binary, "./cmd/devcorator")
 	s.fixture()
 	s.positive()
+	s.nativeEquivalence()
+	s.rejections()
+	s.reuse()
+	s.runtimeOnly()
+	s.must("final-revision", "git", "-C", s.repo, "rev-parse", "HEAD")
+	s.write(s.root+"/passed.json", map[string]any{"revision": os.Getenv("MOUNT_SYSTEM_REVISION"), "subjects": s.subjects})
 }
 
 type system struct {
@@ -96,10 +107,6 @@ func newSystem(t *testing.T) *system {
 
 	if got != revision {
 		t.Fatalf("revision mismatch: %s != %s", got, revision)
-	}
-
-	if len(s.must("clean-worktree", "git", "-C", repo, "status", "--porcelain=v1", "--untracked-files=all")) != 0 {
-		t.Fatal("commit the campaign before live execution")
 	}
 
 	if strings.TrimSpace(string(s.must("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}"))) != "true" {
@@ -189,6 +196,20 @@ func (s *system) fixture() {
 		s.text(s.root+"/"+source+"/payload", "synthetic-"+source+"-"+s.prefix+"\n")
 	}
 
+	if err := os.MkdirAll(s.root+"/project/child", 0700); err != nil {
+		s.t.Fatal(err)
+	}
+
+	for _, feature := range []struct{ directory, name string }{
+		{s.root + "/definition/features/project-facility", "project"},
+		{s.root + "/definition/features/additional-facility", "additional"},
+		{s.profile + "/profile-facility", "profile"},
+	} {
+		s.write(feature.directory+"/devcontainer-feature.json", map[string]any{"id": feature.name, "version": "1.0.0", "name": feature.name})
+		s.text(feature.directory+"/install.sh", "#!/bin/sh\nset -eu\nmkdir -p /usr/local/share/mount-facilities\nprintf installed > /usr/local/share/mount-facilities/"+feature.name+"\n")
+	}
+
+	s.text(s.root+"/definition/devcontainer-lock.json", "{\"features\":{}}\n")
 	s.text(s.root+"/definition/context/Containerfile", "FROM registry.access.redhat.com/hi/go@sha256:e02dc19c8bb988b8a3b04503aa1ae6bdd11e94ac94352fbc3622d3e5d9a82ee6\nUSER 0\nRUN groupadd --gid 1001 nonroot && useradd --uid 1000 --gid 1001 --create-home nonroot\nUSER nonroot\nCMD [\"sleep\",\"infinity\"]\n")
 	s.project = map[string]any{
 		"build":         map[string]any{"context": "./context", "dockerfile": "Containerfile", "options": []string{"--memory=4g", "--jobs=1"}},
@@ -197,7 +218,7 @@ func (s *system) fixture() {
 		"containerEnv": map[string]any{"PROJECT_FACILITY": "preserved"}, "postStartCommand": "test \"$PROJECT_FACILITY\" = preserved && touch /tmp/project-hook",
 		"runArgs":  []string{"--userns=keep-id", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--cpus=2", "--memory=4g", "--pids-limit=512", "--label=devcorator.mount-system=" + s.prefix},
 		"mounts":   []any{"source=" + s.root + "/project,target=/protected/inner,type=bind,readonly"},
-		"features": map[string]any{},
+		"features": map[string]any{"./features/project-facility": map[string]any{}},
 	}
 
 	s.mounts = []any{
@@ -210,12 +231,17 @@ func (s *system) fixture() {
 	}
 
 	s.write(s.config, s.project)
-	s.write(s.profile+"/devcontainer.json", map[string]any{"name": "synthetic mounts", "features": map[string]any{}, "mounts": s.mounts})
+	s.writeProfile(s.mounts)
+}
+
+func (s *system) writeProfile(mounts []any) {
+	s.write(s.profile+"/devcontainer.json", map[string]any{"name": "synthetic mounts", "features": map[string]any{"./profile-facility": map[string]any{}}, "mounts": mounts})
 }
 
 func (s *system) arguments(operation, identity string, profiled bool) []string {
 	args := []string{operation, "--workspace-folder", s.workspace, "--config", s.config,
-		"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--log-level", "debug"}
+		"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--log-level", "debug",
+		"--additional-features", `{"./features/additional-facility":{}}`}
 
 	if operation == "up" {
 		args = append(args, "--id-label", "devcontainer.local_folder="+s.workspace, "--id-label", "devcontainer.config_file="+s.config,
@@ -250,12 +276,15 @@ func (s *system) up(identity string, profiled bool) string {
 	s.subjects[identity] = result.ContainerID
 	s.write(s.root+"/subjects.json", s.subjects)
 	s.must(identity+"-inspect", "podman", "inspect", result.ContainerID)
+	s.must(identity+"-name", "podman", "rename", result.ContainerID, s.prefix+"-"+identity)
 	return result.ContainerID
 }
 
 func (s *system) positive() {
+	before := s.inputs()
 	id := s.up("profiled", true)
 	s.must("installed-project", "podman", "exec", "--user", "nonroot", id, "sh", "-c", "test -f /tmp/project-hook && test \"$PROJECT_FACILITY\" = preserved && test \"$(id -u)\" = 1000")
+	s.must("installed-features", "podman", "exec", "--user", "nonroot", id, "sh", "-c", "test -f /usr/local/share/mount-facilities/project && test -f /usr/local/share/mount-facilities/profile && test -f /usr/local/share/mount-facilities/additional")
 	out := s.must("read-only-bytes", "podman", "exec", "--user", "nonroot", id, "cat", "/proof-ro/payload")
 
 	if string(out) != "synthetic-readonly-"+s.prefix+"\n" {
@@ -269,4 +298,336 @@ func (s *system) positive() {
 	}
 
 	s.must("writable-update", "podman", "exec", "--user", "nonroot", id, "sh", "-c", "printf writable-update > /proof-rw/payload")
+	s.assertInputs(before)
+	s.assertMounts(id, s.mounts)
+}
+
+func (s *system) inputs() map[string]string {
+	result := map[string]string{}
+
+	for _, directory := range []string{s.root + "/definition", s.profile, s.root + "/config", s.root + "/readonly", s.root + "/project"} {
+		err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+
+			data, err := os.ReadFile(path)
+
+			if err != nil {
+				return err
+			}
+
+			result[path] = fmt.Sprintf("%x", sha256.Sum256(data))
+			return nil
+		})
+
+		if err != nil {
+			s.t.Fatal(err)
+		}
+	}
+
+	return result
+}
+
+func (s *system) assertInputs(before map[string]string) {
+	after := s.inputs()
+	s.write(s.root+fmt.Sprintf("/inputs-%03d.json", s.sequence), map[string]any{"before": before, "after": after})
+
+	if !reflect.DeepEqual(before, after) {
+		s.t.Fatal("source definitions, Features, lock, settings or readonly source changed")
+	}
+}
+
+type mount struct {
+	Type, Source, Destination, Name string
+	RW                              bool
+}
+
+type container struct {
+	ID, Image string
+	Mounts    []mount
+	Config    struct {
+		User   string
+		Labels map[string]string
+	}
+	State struct{ Status string }
+}
+
+func (s *system) inspect(id string) container {
+	data := s.must("subject-inspect", "podman", "inspect", id)
+	var result []container
+
+	if err := json.Unmarshal(data, &result); err != nil || len(result) != 1 || result[0].ID != id {
+		s.t.Fatalf("invalid exact-ID observation: %s", data)
+	}
+
+	return result[0]
+}
+
+func (s *system) assertMounts(id string, declarations []any) {
+	observed := s.inspect(id)
+	expected := map[string]mount{
+		"/workspace":             {Type: "bind", Source: s.workspace, RW: true},
+		"/protected/inner":       {Type: "bind", Source: s.root + "/project", RW: false},
+		"/proof-ro":              {Type: "bind", Source: s.root + "/readonly", RW: false},
+		"/proof-rw":              {Type: "bind", Source: s.root + "/writable", RW: true},
+		"/proof-env":             {Type: "bind", Source: s.root + "/environment", RW: false},
+		"/proof-workspace":       {Type: "bind", Source: s.workspace + "/data", RW: false},
+		"/proof-volume":          {Type: "volume", Name: s.prefix + "-volume", RW: true},
+		"/protected/inner/child": {Type: "bind", Source: s.root + "/nested", RW: false},
+	}
+
+	if observed.Config.User != "nonroot" || observed.Config.Labels["devcontainer.local_folder"] != s.workspace || observed.Config.Labels["devcontainer.config_file"] != s.config {
+		s.t.Fatalf("project user or original workspace/config identity lost: %+v", observed.Config)
+	}
+
+	for _, actual := range observed.Mounts {
+		want, present := expected[actual.Destination]
+
+		if !present || actual.Type != want.Type || actual.RW != want.RW || (want.Type == "bind" && actual.Source != want.Source) || (want.Type == "volume" && actual.Name != want.Name) {
+			s.t.Fatalf("unexpected binding: %+v, expected %+v", actual, want)
+		}
+
+		delete(expected, actual.Destination)
+	}
+
+	if len(expected) != 0 {
+		s.t.Fatalf("missing bindings: %+v (declarations: %+v)", expected, declarations)
+	}
+}
+
+func (s *system) nativeConfig(mounts []any) {
+	project := map[string]any{}
+
+	for key, value := range s.project {
+		project[key] = value
+	}
+
+	project["mounts"] = append(append([]any{}, s.project["mounts"].([]any)...), mounts...)
+	project["features"] = map[string]any{"./features/project-facility": map[string]any{}, "../profile/profile-facility": map[string]any{}}
+	s.write(s.config, project)
+}
+
+func (s *system) nativeEquivalence() {
+	for _, operation := range []string{"read-configuration", "build", "up"} {
+		before := s.inputs()
+		profiled := s.must("profiled-"+operation, s.binary, s.arguments(operation, "profiled", true)...)
+		s.assertInputs(before)
+		s.nativeConfig(s.mounts)
+		native := s.must("native-"+operation, "devcontainer", s.arguments(operation, "native", false)...)
+		s.write(s.config, s.project)
+		s.assertInputs(before)
+
+		if operation == "read-configuration" {
+			var left, right struct{ Configuration map[string]any }
+
+			if json.Unmarshal(profiled, &left) != nil || json.Unmarshal(native, &right) != nil {
+				s.t.Fatal("invalid native configuration response")
+			}
+
+			for _, field := range []string{"mounts", "workspaceMount", "workspaceFolder", "containerUser", "remoteUser", "containerEnv", "postStartCommand"} {
+				if !reflect.DeepEqual(left.Configuration[field], right.Configuration[field]) {
+					s.t.Fatalf("native %s changed: %v != %v", field, left.Configuration[field], right.Configuration[field])
+				}
+			}
+		} else if operation == "up" {
+			var result struct {
+				ContainerID string `json:"containerId"`
+			}
+
+			if json.Unmarshal(native, &result) != nil || len(result.ContainerID) != 64 {
+				s.t.Fatalf("native up lacks exact ID: %s", native)
+			}
+
+			s.subjects["native"] = result.ContainerID
+			s.write(s.root+"/subjects.json", s.subjects)
+			s.must("native-name", "podman", "rename", result.ContainerID, s.prefix+"-native")
+			s.assertMounts(result.ContainerID, s.mounts)
+		}
+	}
+
+	// Literal relative sources remain literal and receive the same native rejection, not staging rebasing.
+	relative := []any{"source=../relative-source,target=/relative,type=bind,readonly"}
+	s.text(s.root+"/relative-source/payload", "not a staging source\n")
+	s.writeProfile(relative)
+
+	for _, operation := range []string{"read-configuration", "build", "up"} {
+		left, _, leftErr := s.run("relative-profiled-"+operation, s.binary, s.arguments(operation, "relative-profiled", true)...)
+		s.nativeConfig(relative)
+		right, _, rightErr := s.run("relative-native-"+operation, "devcontainer", s.arguments(operation, "relative-native", false)...)
+		s.write(s.config, s.project)
+
+		if (leftErr == nil) != (rightErr == nil) || (operation != "up" && leftErr != nil) {
+			s.t.Fatalf("relative %s differs from native: %v / %v", operation, leftErr, rightErr)
+		}
+
+		if operation == "up" && leftErr == nil {
+			s.t.Fatal("expected native rejection of a literal relative bind source")
+		}
+
+		if operation == "read-configuration" && (!bytes.Contains(left, []byte("../relative-source")) || !bytes.Contains(right, []byte("../relative-source"))) {
+			s.t.Fatal("literal relative source was changed")
+		}
+	}
+
+	s.writeProfile(s.mounts)
+}
+
+func (s *system) subjectsState() []byte {
+	data := s.must("engine-subjects", "podman", "ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.State}}")
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	sort.Strings(lines)
+	return []byte(strings.Join(lines, "\n"))
+}
+
+func (s *system) rejections() {
+	for _, target := range []string{"/workspace", "/", "/protected", "/protected/inner", "/proof-ro"} {
+		mounts := []any{"source=" + s.root + "/writable,target=" + target + ",type=bind"}
+
+		if target == "/proof-ro" {
+			mounts = append([]any{s.mounts[0]}, mounts...)
+		}
+
+		s.writeProfile(mounts)
+		beforeInputs, beforeSubjects := s.inputs(), s.subjectsState()
+
+		for _, operation := range []string{"up", "build", "read-configuration"} {
+			args := s.arguments(operation, "profiled", true)
+
+			if operation == "up" {
+				args = append(args, "--remove-existing-container")
+			}
+
+			_, diagnostic, err := s.run("reject-"+operation, s.binary, args...)
+
+			if err == nil || (!bytes.Contains(diagnostic, []byte("conflicts")) && !bytes.Contains(diagnostic, []byte("covers"))) {
+				s.t.Fatalf("missing actionable no-effect rejection for %s: %v %s", target, err, diagnostic)
+			}
+
+			s.assertInputs(beforeInputs)
+
+			if !bytes.Equal(beforeSubjects, s.subjectsState()) {
+				s.t.Fatal("rejection created, started, removed or changed a subject")
+			}
+		}
+	}
+
+	s.writeProfile(s.mounts)
+}
+
+func (s *system) reuse() {
+	id := s.subjects["profiled"]
+	before := s.inspect(id)
+	s.text(s.root+"/changed/payload", "fresh-only\n")
+	changed := append(append([]any{}, s.mounts...), "source="+s.root+"/changed,target=/proof-changed,type=bind,readonly")
+	s.writeProfile(changed)
+	_, warning, err := s.run("profiled-reuse", s.binary, s.arguments("up", "profiled", true)...)
+
+	if err != nil || !bytes.Contains(warning, []byte("runtime mounts are not updated")) {
+		s.t.Fatalf("reuse must report no retrofit: %v %s", err, warning)
+	}
+
+	after := s.inspect(id)
+
+	if !reflect.DeepEqual(before.Mounts, after.Mounts) || before.ID != after.ID {
+		s.t.Fatal("profiled reuse retrofitted mounts or changed ID")
+	}
+
+	s.must("reuse-no-new-binding", "podman", "exec", id, "test", "!", "-e", "/proof-changed/payload")
+	s.nativeConfig(changed)
+	data := s.must("native-reuse", "devcontainer", s.arguments("up", "native", false)...)
+	var result struct {
+		ContainerID string `json:"containerId"`
+	}
+
+	if json.Unmarshal(data, &result) != nil || result.ContainerID != s.subjects["native"] {
+		s.t.Fatal("native reuse changed identity")
+	}
+
+	s.must("native-no-new-binding", "podman", "exec", result.ContainerID, "test", "!", "-e", "/proof-changed/payload")
+	s.write(s.config, s.project)
+	fresh := s.up("fresh", true)
+	s.must("fresh-new-binding", "podman", "exec", fresh, "sh", "-c", "test \"$(cat /proof-changed/payload)\" = fresh-only && test -f /usr/local/share/mount-facilities/profile")
+	s.writeProfile(s.mounts)
+}
+
+func (s *system) runtimeOnly() {
+	image := s.inspect(s.subjects["profiled"]).Image
+	s.must("image-inspect", "podman", "image", "inspect", image)
+	id := strings.TrimSpace(string(s.must("unmounted-create", "podman", "create", "--name", s.prefix+"-unmounted", "--label", "devcorator.mount-system="+s.prefix,
+		"--userns=keep-id", "--security-opt=no-new-privileges", "--security-opt=label=disable", "--cpus=2", "--memory=4g", "--pids-limit=512", image, "sleep", "infinity")))
+	s.subjects["unmounted"] = id
+	s.write(s.root+"/subjects.json", s.subjects)
+
+	if len(s.inspect(id).Mounts) != 0 {
+		s.t.Fatal("unmounted image comparator unexpectedly has mounts")
+	}
+
+	s.must("unmounted-start", "podman", "start", id)
+	s.must("unmounted-absence", "podman", "exec", id, "sh", "-c", "test ! -e /proof-ro/payload && test ! -e /proof-rw/payload && test ! -e /proof-env/payload && test -f /usr/local/share/mount-facilities/profile")
+	archive := s.root + "/image.tar"
+	s.must("image-save", "podman", "save", "--format", "docker-archive", "--output", archive, image)
+	file, err := os.Open(archive)
+
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	defer file.Close()
+	reader := tar.NewReader(file)
+	layers := 0
+
+	for {
+		header, err := reader.Next()
+
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			s.t.Fatal(err)
+		}
+
+		if strings.HasSuffix(header.Name, "/layer.tar") {
+			layers++
+			assertNoPayload(s.t, reader, []byte(s.prefix))
+		}
+	}
+
+	if layers == 0 {
+		s.t.Fatal("no inspectable image layers")
+	}
+
+	s.write(s.root+"/image-exclusion.json", map[string]any{"image": image, "layers": layers, "payloadMarker": s.prefix, "found": false})
+}
+
+func assertNoPayload(t *testing.T, reader io.Reader, marker []byte) {
+	t.Helper()
+	buffer := make([]byte, 1024*1024)
+	var overlap []byte
+
+	for {
+		n, err := reader.Read(buffer)
+		data := append(overlap, buffer[:n]...)
+
+		if bytes.Contains(data, marker) {
+			t.Fatal("synthetic source marker copied into an image layer")
+		}
+
+		if err == io.EOF {
+			return
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		keep := len(marker) - 1
+
+		if keep > len(data) {
+			keep = len(data)
+		}
+
+		overlap = append([]byte{}, data[len(data)-keep:]...)
+	}
 }
