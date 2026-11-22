@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -124,6 +125,81 @@ func TestUnreadableProfile(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("expected unreadable profile diagnostic: %v", err)
+	}
+}
+
+func TestPreparationPreservesNativeFeatureReferences(t *testing.T) {
+	for _, source := range []string{"project", "profile", "additional"} {
+		t.Run(source, func(t *testing.T) {
+			workspace, profile := t.TempDir(), t.TempDir()
+			features := map[string]any{
+				"https://example.test/releases/devcontainer-feature-proof.tgz?version=1#archive": map[string]any{"mode": "exact"},
+				"https://example.test/not-an-archive":                                            false,
+				"example.test/features/proof:1":                                                  true,
+				"example.test/features/proof:2":                                                  "two",
+				"opaque-native-reference":                                                        map[string]any{},
+				"custom://native/reference":                                                      true,
+				"/native/rejects/absolute-local":                                                 true,
+			}
+
+			encoded, err := json.Marshal(features)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			projectConfig := `{"image":"example.test/project:1","features":{}}`
+			profileConfig := `{"features":{}}`
+			request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile}
+
+			switch source {
+			case "project":
+				projectConfig = `{"image":"example.test/project:1","features":` + string(encoded) + `}`
+			case "profile":
+				profileConfig = `{"features":` + string(encoded) + `}`
+			case "additional":
+				request.AdditionalInputs = []string{string(encoded)}
+			}
+
+			config := filepath.Join(workspace, ".devcontainer.json")
+			fragment := filepath.Join(profile, "devcontainer.json")
+			writeFile(t, config, projectConfig, 0600)
+			writeFile(t, fragment, profileConfig, 0600)
+			effective, additional, release, err := profiles.PrepareCommand(context.Background(), request, io.Discard)
+			defer release()
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := os.ReadFile(effective.Config)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var observed struct{ Features map[string]any }
+
+			if err := json.Unmarshal(data, &observed); err != nil || !reflect.DeepEqual(observed.Features, features) {
+				t.Fatalf("native reference identity/options changed: %s %v", data, err)
+			}
+
+			if source != "project" {
+				var forwarded map[string]any
+
+				if err := json.Unmarshal([]byte(additional), &forwarded); err != nil || !reflect.DeepEqual(forwarded, features) {
+					t.Fatalf("additional references changed: %s %v", additional, err)
+				}
+			}
+
+			for path, original := range map[string]string{config: projectConfig, fragment: profileConfig} {
+				data, err := os.ReadFile(path)
+
+				if err != nil || string(data) != original {
+					t.Fatalf("source changed: %s %v", path, err)
+				}
+			}
+		})
 	}
 }
 

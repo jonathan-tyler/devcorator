@@ -18,8 +18,13 @@ See [CLI candidate verification](cli-compatibility.md) before evaluating another
 The profile directory contains one JSONC `devcontainer.json` with required native
 `features` and optional `name`. Other top-level properties are rejected. Feature
 options remain native booleans, strings or option objects. Local references start
-with `./` or `../` and resolve from the profile directory; OCI references are
-resolved by the Dev Container CLI. There is no profile lookup, combination,
+with `./` or `../` and resolve from the profile directory. Other reference strings,
+including OCI and HTTPS tarball references, pass unchanged to the admitted Dev
+Container CLI for validation and resolution. The wrapper does not validate URL,
+registry or version syntax, check reachability, or provide a fallback resolver.
+Forwarding a string does not establish that the native CLI accepts or installs it;
+absolute local paths are not converted into supported relative sources.
+There is no profile lookup, combination,
 publication, generic configuration merge, shell command or credential synchronization.
 
 ## Commands and settings
