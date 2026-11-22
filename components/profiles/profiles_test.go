@@ -32,6 +32,8 @@ func TestProfileValidationPrecedesFacilities(t *testing.T) {
 		{"no features", `{"name":"profile"}`, "requires native features"},
 		{"null features", `{"features":null}`, "features must be an object"},
 		{"wrong options", `{"features":{"./proof":42}}`, "native boolean, string or object"},
+		{"null profile name", `{"name":null,"features":{}}`, "profile name must be a string"},
+		{"numeric profile name", `{"name":42,"features":{}}`, "profile name must be a string"},
 		{"image override", `{"features":{},"image":"unexpected"}`, "unsupported profile field"},
 		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "required @devcontainers/cli 0.90.0"},
 		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "required @devcontainers/cli 0.90.0"},

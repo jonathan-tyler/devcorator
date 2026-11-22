@@ -84,6 +84,12 @@ Zero candidates fails; one selects without a terminal. Multiple candidates use t
 built-in terminal picker on stdin/stderr, leaving stdout for native JSON. The picker
 shows config and workspace paths as well as names, so duplicate names and spaces
 do not lose identity. Ctrl-C or EOF cancels before launch and persists no last choice.
+Project names are optional display labels, not runtime identities or validity checks.
+Nonblank strings are displayed unchanged; absent, non-string, empty or whitespace-only
+names use the workspace basename. Config and workspace paths distinguish repeated
+labels. Explicit selection does not reject a project solely for an unusable name:
+the original name value remains in the effective definition for the native consumer
+to accept or reject. This does not relax the separate string-name policy for profiles.
 Without a terminal, disambiguate explicitly:
 
 ```sh
