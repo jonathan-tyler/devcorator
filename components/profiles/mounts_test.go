@@ -65,6 +65,10 @@ func TestProfileMountOmissionDuplicatesAndNestedDestinations(t *testing.T) {
 		{"equivalent", `{"mounts":["type=bind,source=/synthetic,target=/data,readonly"]}`, `{"features":{},"mounts":["dst=/data,src=/synthetic,ro,type=bind"]}`, `["type=bind,source=/synthetic,target=/data,readonly"]`},
 		{"nested", `{"mounts":["type=volume,source=project,target=/cache"]}`, `{"features":{},"mounts":[{"type":"volume","target":"/cache/nested"},"type=bind,source=/absent,target=/independent,readonly","type=volume,source=nested,target=/independent/nested"]}`, `["type=volume,source=project,target=/cache",{"type":"volume","target":"/cache/nested"},"type=bind,source=/absent,target=/independent,readonly","type=volume,source=nested,target=/independent/nested"]`},
 		{"disabled workspace mount", `{"workspaceMount":""}`, `{"features":{},"mounts":["type=volume,source=data,target=/data"]}`, `["type=volume,source=data,target=/data"]`},
+		{"native destination alias", `{}`, `{"features":{},"mounts":["type=volume,source=data,dest=/data"]}`, `["type=volume,source=data,dest=/data"]`},
+		{"native option validation", `{}`, `{"features":{},"mounts":["type=bind,source=/absent,target=/data,readonly,ro,unknown-option"]}`, `["type=bind,source=/absent,target=/data,readonly,ro,unknown-option"]`},
+		{"native source syntax", `{}`, `{"features":{},"mounts":["type=bind,source=/literal\"quote,target=/data,readonly"]}`, `["type=bind,source=/literal\"quote,target=/data,readonly"]`},
+		{"native target variables", `{"workspaceFolder":"/project"}`, `{"features":{},"mounts":["type=volume,source=data,target=${containerWorkspaceFolder}/nested"]}`, `["type=volume,source=data,target=${containerWorkspaceFolder}/nested"]`},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile := t.TempDir(), t.TempDir()

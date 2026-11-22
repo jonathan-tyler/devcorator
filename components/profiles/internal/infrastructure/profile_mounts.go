@@ -1,8 +1,10 @@
 package infrastructure
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -44,14 +46,20 @@ func (native NativeEnvironment) ValidateMounts(selection core.Selection) error {
 	return applyProfileMounts(config, selection)
 }
 
-var localMountEnvironment = regexp.MustCompile(`\$\{localEnv:([^}]+)\}`)
+var localMountEnvironment = regexp.MustCompile(`\$\{(?:localEnv|env):([^}]+)\}`)
 
 func mountLocalVariables(text, workspace string) string {
 	text = substituteWorkspace(text, workspace).(string)
 
 	return localMountEnvironment.ReplaceAllStringFunc(text, func(variable string) string {
-		body := strings.TrimSuffix(strings.TrimPrefix(variable, "${localEnv:"), "}")
-		name, fallback, _ := strings.Cut(body, ":")
+		_, body, _ := strings.Cut(strings.TrimSuffix(variable, "}"), ":")
+		parts := strings.Split(body, ":")
+		name, fallback := parts[0], ""
+
+		if len(parts) > 1 {
+			fallback = parts[1]
+		}
+
 		value, present := os.LookupEnv(name)
 
 		if !present {
@@ -62,47 +70,88 @@ func mountLocalVariables(text, workspace string) string {
 	})
 }
 
-// Resolve only native local variables for safety comparison, never for serialization.
-// Sources are not opened, normalized or rebased. The native consumer retains substitution.
-func mountComparison(value any, workspace string) (map[string]string, error) {
-	var comparison any
+type comparedMount struct {
+	target  string
+	options map[string][]string
+}
+
+// Inspect destinations and retain every option for conservative equivalence comparison.
+// This does not validate source syntax, option names/values, or runtime mount semantics.
+// Even native-invalid declarations with assessable destinations go to the native consumer.
+func mountComparison(value any, workspace, containerFolder string) (comparedMount, error) {
+	fields := map[string][]string{}
+	resolve := func(text string) string {
+		text = mountLocalVariables(text, workspace)
+
+		return strings.NewReplacer("${containerWorkspaceFolder}", containerFolder,
+			"${containerWorkspaceFolderBasename}", path.Base(containerFolder)).Replace(text)
+	}
 
 	switch mount := value.(type) {
 	case string:
-		comparison = mountLocalVariables(mount, workspace)
-	case map[string]any:
-		object := map[string]any{}
+		reader := csv.NewReader(strings.NewReader(resolve(mount)))
+		reader.FieldsPerRecord = -1
+		reader.LazyQuotes = true
+		parts, err := reader.Read()
 
+		if err != nil {
+			return comparedMount{}, fmt.Errorf("cannot assess mount destination for safe composition")
+		}
+
+		if _, err := reader.Read(); err != io.EOF {
+			return comparedMount{}, fmt.Errorf("cannot assess multiple mount records for safe composition")
+		}
+
+		for _, part := range parts {
+			key, value, _ := strings.Cut(part, "=")
+
+			switch key {
+			case "src":
+				key = "source"
+			case "dst", "dest", "destination":
+				key = "target"
+			case "ro":
+				key = "readonly"
+			}
+
+			fields[key] = append(fields[key], value)
+		}
+	case map[string]any:
 		for key, value := range mount {
 			text, ok := value.(string)
 
 			if !ok {
-				return nil, fmt.Errorf("mount object fields must be strings")
+				return comparedMount{}, fmt.Errorf("cannot assess mount object for safe composition")
 			}
 
-			object[key] = mountLocalVariables(text, workspace)
+			fields[key] = []string{resolve(text)}
+		}
+	default:
+		return comparedMount{}, fmt.Errorf("cannot assess mount declaration for safe composition")
+	}
+
+	if len(fields["target"]) == 0 {
+		return comparedMount{}, fmt.Errorf("cannot assess mount without a destination for safe composition")
+	}
+
+	target := ""
+
+	for index, destination := range fields["target"] {
+		if !path.IsAbs(destination) || strings.Contains(destination, "${") {
+			return comparedMount{}, fmt.Errorf("cannot assess mount destination: require a resolved absolute container path for safe composition")
 		}
 
-		comparison = object
-	default:
-		comparison = value
+		destination = path.Clean(destination)
+
+		if target != "" && target != destination {
+			return comparedMount{}, fmt.Errorf("cannot assess differing repeated mount destinations for safe composition")
+		}
+
+		target = destination
+		fields["target"][index] = destination
 	}
 
-	fields, err := core.MountFields(comparison)
-
-	if err != nil {
-		return nil, err
-	}
-
-	target := fields["target"]
-
-	if !path.IsAbs(target) || strings.Contains(target, "${") {
-		return nil, fmt.Errorf("mount target must resolve to an absolute container path using native local variables")
-	}
-
-	fields["target"] = path.Clean(target)
-
-	return fields, nil
+	return comparedMount{target: target, options: fields}, nil
 }
 
 func applyProfileMounts(config map[string]any, selection core.Selection) error {
@@ -113,6 +162,13 @@ func applyProfileMounts(config map[string]any, selection core.Selection) error {
 	}
 
 	workspace := selection.Request.WorkspaceFolder
+	containerFolder, _ := config["workspaceFolder"].(string)
+
+	if containerFolder == "" {
+		containerFolder = "/workspaces/" + filepath.Base(workspace)
+	}
+
+	containerFolder = mountLocalVariables(containerFolder, workspace)
 	project, ok := config["mounts"].([]any)
 
 	if config["mounts"] != nil && !ok {
@@ -153,10 +209,10 @@ func applyProfileMounts(config map[string]any, selection core.Selection) error {
 		protected = append(protected, extra...)
 	}
 
-	known := make([]map[string]string, 0, len(protected)+len(profile))
+	known := make([]comparedMount, 0, len(protected)+len(profile))
 
 	for index, mount := range protected {
-		fields, err := mountComparison(mount, workspace)
+		fields, err := mountComparison(mount, workspace, containerFolder)
 
 		if err != nil {
 			return fmt.Errorf("declared project/workspace mount %d: %w", index, err)
@@ -169,7 +225,7 @@ func applyProfileMounts(config map[string]any, selection core.Selection) error {
 	merged := append([]any{}, project...)
 
 	for index, mount := range profile {
-		fields, err := mountComparison(mount, workspace)
+		fields, err := mountComparison(mount, workspace, containerFolder)
 
 		if err != nil {
 			return fmt.Errorf("profile mounts[%d]: %w", index, err)
@@ -178,7 +234,7 @@ func applyProfileMounts(config map[string]any, selection core.Selection) error {
 		duplicate := false
 
 		for previous, existing := range known {
-			target, destination := fields["target"], existing["target"]
+			target, destination := fields.target, existing.target
 
 			if target == destination {
 				if !reflect.DeepEqual(fields, existing) {

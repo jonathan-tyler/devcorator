@@ -45,6 +45,15 @@ option requests the runtime's ordinary writable behavior; object form does not
 imply read-only access. String options are forwarded intact, not converted to a
 lossy object or silently discarded.
 
+Profile validation checks the array and native object shape, not a second mount
+grammar. Native string syntax, option validity, source existence/permissions and
+runtime restrictions belong to the admitted CLI and engine. Destination inspection
+exists only to assess safe composition and compare declarations conservatively;
+an unassessable destination rejects rather than forwarding an unchecked overlay.
+Unknown or repeated options with an assessable destination are forwarded intact,
+so a successful `build` or configuration inspection need not imply a valid runtime
+mount. Native runtime failure is returned without fallback or option removal.
+
 Mounts behave as declarations in the selected ordinary definition. Absolute bind
 sources remain absolute; literal relative sources are **not** rebased against the
 profile, source config, selected workspace or disposable staging directory. The
@@ -60,9 +69,10 @@ without weakening access. A profile mount cannot replace a declared project,
 workspace or socket mount, or cover one from an ancestor destination. This also
 protects mounts declared in native runtime arguments. Independent nested
 destinations are retained: adding `/cache/nested` does not remove the project's
-`/cache` mount. Targets must resolve to absolute container paths using native local
-variables so the application can check collisions without exposing source values.
-Errors identify the declaration index, not mounted contents or environment values.
+`/cache` mount. Targets must resolve to absolute container paths using native
+environment/workspace variables so the application can check collisions without
+exposing source values. Errors identify the declaration index, not mounted
+contents or environment values.
 
 Mounted source bytes are not read or copied into Feature payloads, build contexts
 or images by profile application. `build` and `read-configuration` expose the
