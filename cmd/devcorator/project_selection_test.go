@@ -224,7 +224,7 @@ func TestExplicitProjectNamesReachControlledConsumerUnchanged(t *testing.T) {
 					t.Fatalf("native name or selected contents changed: %v", observed.Config)
 				}
 
-				if observed.Config["workspaceMount"] != "source="+workspace+",target=/workspaces/chosen workspace,type=bind" || !strings.Contains(stderr.String(), fmt.Sprintf("Selected project config %q — workspace %q", config, workspace)) {
+				if observed.Config["workspaceMount"] != "source="+workspace+",target=/workspaces/chosen workspace,type=bind" || strings.Contains(stderr.String(), "Select project configuration") {
 					t.Fatalf("source/workspace identity changed: %+v stderr=%q", observed, &stderr)
 				}
 

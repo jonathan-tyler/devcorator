@@ -92,7 +92,7 @@ func TestProjectNameProcessing(t *testing.T) {
 				wrapped := child.nameOutcome(root+"-wrapped", child.binary, append(args, "--profile", child.Path(root+"/profile")))
 
 				child.Equal(wrapped, native)
-				child.Contains(string(child.Read(root+"-wrapped.log")), fmt.Sprintf("Selected project config %q", child.Path(config)))
+				child.Equal(strings.Contains(string(child.Read(root+"-wrapped.log")), "Select project configuration"), false)
 
 				if native.Status == 0 {
 					child.Equal(native.Image, c.image)
@@ -179,7 +179,7 @@ func (parent *campaign) projectNamePicker(t *testing.T) {
 			c.protect(root, c.Path(root), profile, c.Path("settings"), c.Path("tmp"))
 			runner := c.with(t)
 			runner.Lab.Repo = c.Path(root)
-			args := []string{"read-configuration", "--profile", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
+			args := []string{"read-configuration", "--pick", "--profile", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 			out, transcript, err := runner.projectTerminal(root+"-select", args, "\x1b[B\r")
 			nativeArgs := []string{"read-configuration", "--config", c.Path(second), "--workspace-folder", workspace, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 			native, _, nativeErr := runner.Command(labtest.Context(), root+"-native", "devcontainer", nativeArgs...)

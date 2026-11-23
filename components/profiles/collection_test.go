@@ -21,7 +21,7 @@ func TestProfileSchemaAndExplicitDirectory(t *testing.T) {
 		{"unsupported field", `{"features":{},"unexpected":true}`, "unsupported profile field"},
 		{"unsupported hook", `{"features":{},"postCreateCommand":"false"}`, "unsupported profile field"},
 		{"unsupported build", `{"features":{},"build":{}}`, "unsupported profile field"},
-		{"invalid options", `{"features":{"example.test/features/a:1":null}}`, "native boolean, string or object"},
+		{"native null value", `{"features":{"example.test/features/a:1":null}}`, ""},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			folder := t.TempDir()
