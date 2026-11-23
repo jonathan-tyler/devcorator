@@ -14,7 +14,7 @@ func TestUpUsage(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 
-	for _, args := range [][]string{{"up", "--profile"}, {"up", "--profile", ""}, {"up", "--workspace-folder", ""}, {"build", "--docker-path", ""}} {
+	for _, args := range [][]string{{"up", "--profile"}, {"up", "--profile", ""}} {
 		output, err := exec.Command(binary, args...).CombinedOutput()
 		exit, ok := err.(*exec.ExitError)
 

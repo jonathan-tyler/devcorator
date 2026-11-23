@@ -437,7 +437,7 @@ func TestExecChildArgumentsAreOpaque(t *testing.T) {
 	for _, options := range [][]string{
 		{"--remote-env", "VALUE=with spaces", "--container-id=selected"},
 		{"--mount-workspace-git-root", "false"},
-		{"--no-mount-workspace-git-root"},
+		{"--mount-workspace-git-root=true"},
 		{"--"},
 	} {
 		args := append([]string{"exec"}, options...)
