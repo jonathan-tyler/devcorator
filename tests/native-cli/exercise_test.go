@@ -18,8 +18,8 @@ type campaign struct {
 	root   string
 }
 
-func TestNativeCLI(t *testing.T) {
-	l := labtest.Open(t, filepath.Join(os.Getenv("FEATURE_OUTPUT"), "native-cli"), os.Getenv("FEATURE_OWNER"))
+func openCampaign(t *testing.T, directory string) *campaign {
+	l := labtest.Open(t, filepath.Join(os.Getenv("FEATURE_OUTPUT"), directory), os.Getenv("FEATURE_OWNER"))
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 	l.ProtectRepository()
 
@@ -72,7 +72,14 @@ func TestNativeCLI(t *testing.T) {
 		}
 	})
 
+	return c
+}
+
+func TestNativeCLI(t *testing.T) {
+	c := openCampaign(t, "native-cli")
+
 	c.publishMarkers()
+	t.Run("NativeReferences", c.nativeReferences)
 	t.Run("Reuse", c.reuse)
 	t.Run("CommandEffects", c.commandEffects)
 	t.Run("MonorepoParentBuilds", c.monorepoParentBuilds)

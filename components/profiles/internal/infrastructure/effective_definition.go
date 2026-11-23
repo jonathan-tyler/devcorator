@@ -173,8 +173,6 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 				}
 
 				localFeatures[reference] = key
-			} else if strings.HasPrefix(reference, "/") || !strings.Contains(reference, "/") || strings.Contains(reference, "://") {
-				return core.Effective{}, fmt.Errorf("Feature %q must be a native relative local source or OCI reference", reference)
 			}
 
 			if _, collision := features[key]; collision {

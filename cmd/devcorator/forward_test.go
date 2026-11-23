@@ -155,7 +155,7 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
 			profile := t.TempDir()
-			command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", `{"example.test/features/extra:1":{}}`)
+			command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", `{"https://example.test/extra.tgz?version=1":true,"./extra":{}}`)
 			bin := strings.TrimPrefix(command.Env[0], "PATH=")
 			podman, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
 
@@ -181,16 +181,17 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 				command.Args = append(command.Args, "--docker-path", "./caller tools/engine", "--docker-compose-path", "./absent compose provider")
 			}
 
-			project := `{"build":{"dockerfile":"Containerfile","context":"."},"initializeCommand":["printf","hello"],"features":{"./project-support":{}},"overrideFeatureInstallOrder":["./project-support","example.test/features/extra:1"]}`
+			project := `{"build":{"dockerfile":"Containerfile","context":"."},"initializeCommand":["printf","hello"],"features":{"https://example.test/project.tgz":{},"./project":{}},"overrideFeatureInstallOrder":["./project","https://example.test/extra.tgz?version=1"]}`
 			config := filepath.Join(command.Dir, ".devcontainer.json")
-			fragment := `{"features":{"./ordered":{},"./support":{}}}`
+			fragment := `{"features":{"./ordered":{},"./support":{},"https://example.test/profile.tgz":false,"opaque-native-reference":{}}}`
 			sources := map[string]string{
 				config: project,
-				filepath.Join(command.Dir, "project-support", "devcontainer-feature.json"): `{"id":"project-support"}`,
-				filepath.Join(command.Dir, ".devcontainer-lock.json"):                      `{"features":{}}`,
-				filepath.Join(profile, "devcontainer.json"):                                fragment,
-				filepath.Join(profile, "ordered", "devcontainer-feature.json"):             `{"id":"ordered","installsAfter":["./support"]}`,
-				filepath.Join(profile, "support", "devcontainer-feature.json"):             `{"id":"support"}`,
+				filepath.Join(command.Dir, ".devcontainer-lock.json"):              `{"features":{}}`,
+				filepath.Join(command.Dir, "project", "devcontainer-feature.json"): `{"id":"project"}`,
+				filepath.Join(command.Dir, "extra", "devcontainer-feature.json"):   `{"id":"additional"}`,
+				filepath.Join(profile, "devcontainer.json"):                        fragment,
+				filepath.Join(profile, "ordered", "devcontainer-feature.json"):     `{"id":"ordered","installsAfter":["./support","https://example.test/profile.tgz"],"dependsOn":{"https://example.test/dependency.tgz":{}}}`,
+				filepath.Join(profile, "support", "devcontainer-feature.json"):     `{"id":"support"}`,
 			}
 
 			for source, data := range sources {
@@ -234,7 +235,7 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 			var ordered, support string
 
 			for reference, metadata := range observed.Metadata {
-				if metadata["id"] == "project-support" && !reflect.DeepEqual(observed.Config["overrideFeatureInstallOrder"], []any{reference, "example.test/features/extra:1"}) {
+				if metadata["id"] == "project" && !reflect.DeepEqual(observed.Config["overrideFeatureInstallOrder"], []any{reference, "https://example.test/extra.tgz?version=1"}) {
 					t.Fatalf("native project ordering lost: %v", observed.Config)
 				}
 
@@ -245,8 +246,35 @@ func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 				}
 			}
 
-			if ordered == "" || support == "" || !reflect.DeepEqual(observed.Metadata[ordered]["installsAfter"], []any{support}) {
+			if ordered == "" || support == "" || !reflect.DeepEqual(observed.Metadata[ordered]["installsAfter"], []any{support, "https://example.test/profile.tgz"}) {
 				t.Fatalf("local Feature roots/order lost: %v", observed.Metadata)
+			}
+
+			if !reflect.DeepEqual(observed.Metadata[ordered]["dependsOn"], map[string]any{"https://example.test/dependency.tgz": map[string]any{}}) {
+				t.Fatalf("native dependency identity changed: %v", observed.Metadata[ordered])
+			}
+
+			features := observed.Config["features"].(map[string]any)
+
+			for reference, options := range map[string]any{
+				"https://example.test/project.tgz":         map[string]any{},
+				"https://example.test/profile.tgz":         false,
+				"https://example.test/extra.tgz?version=1": true,
+				"opaque-native-reference":                  map[string]any{},
+			} {
+				if value, present := features[reference]; !present || !reflect.DeepEqual(value, options) {
+					t.Fatalf("native Feature reference/options changed: %q: %v", reference, features)
+				}
+			}
+
+			identities := map[string]bool{}
+
+			for _, metadata := range observed.Metadata {
+				identities[fmt.Sprint(metadata["id"])] = true
+			}
+
+			if len(features) != 8 || !identities["project"] || !identities["additional"] {
+				t.Fatalf("local resource roots lost: %v %v", features, observed.Metadata)
 			}
 
 			for source, original := range sources {
@@ -275,6 +303,44 @@ func forwardingBinary(t *testing.T) string {
 	}
 
 	return binary
+}
+
+func TestProfileNativeReferenceFailurePreservesStreamsAndStatus(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, operation := range []string{"build", "read-configuration"} {
+		t.Run(operation, func(t *testing.T) {
+			profile := t.TempDir()
+			command, path := controlledCommand(t, binary, operation, "--profile", profile,
+				"--native-option=unchanged", "--additional-features", `{"https://example.test/not-an-archive":{}}`)
+			project := `{"image":"example.test/project:1"}`
+			config := filepath.Join(command.Dir, ".devcontainer.json")
+
+			if err := os.WriteFile(config, []byte(project), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(profile, "devcontainer.json"), []byte(`{"features":{}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			command.Env = append(command.Env, "ENDPOINT_EXIT=37", "ENDPOINT_STDOUT=native output\n")
+			var stdout, stderr bytes.Buffer
+			command.Stdout, command.Stderr = &stdout, &stderr
+			err := command.Run()
+			exit, ok := err.(*exec.ExitError)
+
+			if !ok || exit.ExitCode() != 37 || stdout.String() != "native output\n" || !strings.HasSuffix(stderr.String(), "native diagnostics\n") {
+				t.Fatalf("delegated failure changed: %v stdout=%q stderr=%q", err, &stdout, &stderr)
+			}
+
+			observed := observe(t, path)
+
+			if _, present := observed.Config["features"].(map[string]any)["https://example.test/not-an-archive"]; !present || !strings.Contains(strings.Join(observed.Args, "|"), "--native-option=unchanged") {
+				t.Fatalf("native consumer did not receive original reference/argument: %+v", observed)
+			}
+		})
+	}
 }
 
 func controlledCommand(t *testing.T, binary string, args ...string) (*exec.Cmd, string) {
@@ -446,72 +512,74 @@ func assertForwardedSignal(t *testing.T, command *exec.Cmd) {
 func TestFeatureNormalizationAndProjectPrecedence(t *testing.T) {
 	binary := forwardingBinary(t)
 
-	for _, operation := range []string{"build", "read-configuration"} {
-		for _, conflicting := range []bool{false, true} {
-			t.Run(fmt.Sprint(operation, conflicting), func(t *testing.T) {
-				profile := t.TempDir()
-				fragment := `{"name":"selected","features":{"example.test/features/shared:1":{"mode":"additional"}}}`
+	for _, shared := range []string{"example.test/features/shared:1", "https://example.test/shared.tgz"} {
+		for _, operation := range []string{"build", "read-configuration"} {
+			for _, conflicting := range []bool{false, true} {
+				t.Run(fmt.Sprint(shared, operation, conflicting), func(t *testing.T) {
+					profile := t.TempDir()
+					fragment := fmt.Sprintf(`{"name":"selected","features":{%q:{"mode":"additional"}}}`, shared)
 
-				if err := os.WriteFile(filepath.Join(profile, "devcontainer.json"), []byte(fragment), 0600); err != nil {
-					t.Fatal(err)
-				}
-
-				input := `{"example.test/features/shared:1":{"mode":"additional"},"example.test/features/other:2":true}`
-
-				if conflicting {
-					input = `{"example.test/features/shared:1":{"mode":"conflict"}}`
-				}
-
-				command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
-				config := filepath.Join(command.Dir, ".devcontainer.json")
-				project := `{"image":"example.test/image:1","features":{"example.test/features/shared:1":{"mode":"project"}}}`
-
-				if err := os.WriteFile(config, []byte(project), 0600); err != nil {
-					t.Fatal(err)
-				}
-
-				var stdout, stderr bytes.Buffer
-				command.Stdout, command.Stderr = &stdout, &stderr
-				err := command.Run()
-
-				if conflicting {
-					if err == nil || !strings.Contains(stderr.String(), "conflicting additional") {
-						t.Fatalf("ambiguous additional set accepted: %v %s", err, &stderr)
+					if err := os.WriteFile(filepath.Join(profile, "devcontainer.json"), []byte(fragment), 0600); err != nil {
+						t.Fatal(err)
 					}
 
-					if _, err := os.Stat(path); !os.IsNotExist(err) {
-						t.Fatal("conflict delegated effects")
+					input := fmt.Sprintf(`{%q:{"mode":"additional"},"example.test/features/other:2":true}`, shared)
+
+					if conflicting {
+						input = fmt.Sprintf(`{%q:{"mode":"conflict"}}`, shared)
 					}
 
-					return
-				}
+					command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
+					config := filepath.Join(command.Dir, ".devcontainer.json")
+					project := fmt.Sprintf(`{"image":"example.test/image:1","features":{%q:{"mode":"project"}}}`, shared)
 
-				if err != nil || !strings.Contains(stderr.String(), "Warning: project options win") || strings.Contains(stderr.String(), "\x1b") || strings.Contains(stdout.String(), "Warning") {
-					t.Fatalf("precedence diagnostic: %v stdout=%s stderr=%s", err, &stdout, &stderr)
-				}
+					if err := os.WriteFile(config, []byte(project), 0600); err != nil {
+						t.Fatal(err)
+					}
 
-				observed := observe(t, path)
-				count := 0
+					var stdout, stderr bytes.Buffer
+					command.Stdout, command.Stderr = &stdout, &stderr
+					err := command.Run()
 
-				for index, argument := range observed.Args {
-					if argument == "--additional-features" {
-						count++
-						var features map[string]any
+					if conflicting {
+						if err == nil || !strings.Contains(stderr.String(), "conflicting additional") {
+							t.Fatalf("ambiguous additional set accepted: %v %s", err, &stderr)
+						}
 
-						if err := json.Unmarshal([]byte(observed.Args[index+1]), &features); err != nil || len(features) != 2 || features["example.test/features/shared:1"].(map[string]any)["mode"] != "project" {
-							t.Fatalf("incorrect normalized Features: %s", observed.Args[index+1])
+						if _, err := os.Stat(path); !os.IsNotExist(err) {
+							t.Fatal("conflict delegated effects")
+						}
+
+						return
+					}
+
+					if err != nil || !strings.Contains(stderr.String(), "Warning: project options win") || strings.Contains(stderr.String(), "\x1b") || strings.Contains(stdout.String(), "Warning") {
+						t.Fatalf("precedence diagnostic: %v stdout=%s stderr=%s", err, &stdout, &stderr)
+					}
+
+					observed := observe(t, path)
+					count := 0
+
+					for index, argument := range observed.Args {
+						if argument == "--additional-features" {
+							count++
+							var features map[string]any
+
+							if err := json.Unmarshal([]byte(observed.Args[index+1]), &features); err != nil || len(features) != 2 || features[shared].(map[string]any)["mode"] != "project" {
+								t.Fatalf("incorrect normalized Features: %s", observed.Args[index+1])
+							}
 						}
 					}
-				}
 
-				if count != 1 {
-					t.Fatalf("upstream received %d additional flags: %q", count, observed.Args)
-				}
+					if count != 1 {
+						t.Fatalf("upstream received %d additional flags: %q", count, observed.Args)
+					}
 
-				if data, err := os.ReadFile(config); err != nil || string(data) != project {
-					t.Fatal("project source changed")
-				}
-			})
+					if data, err := os.ReadFile(config); err != nil || string(data) != project {
+						t.Fatal("project source changed")
+					}
+				})
+			}
 		}
 	}
 }
