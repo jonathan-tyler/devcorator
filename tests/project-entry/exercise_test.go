@@ -23,6 +23,10 @@ type route struct {
 }
 
 func TestLocalProjectEntry(t *testing.T) {
+	if os.Getenv("LOCAL_PROJECT_ENTRY_LIVE") != "1" {
+		t.Skip("requires an exclusively owned local-entry fixture and host shutdown")
+	}
+
 	l := labtest.Open(t, os.Getenv("FEATURE_OUTPUT"), os.Getenv("FEATURE_OWNER"))
 
 	l.ProtectRepository()
