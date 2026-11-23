@@ -53,6 +53,12 @@ The campaign checks:
 - Explicit profiles and repeated additional Features on `up`, `build` and
   `read-configuration`, project option precedence, conflict rejection, plain
   redirected warnings and a real stderr-only Linux PTY with separate JSON stdout.
+- Direct-native, profile and repeated-additional value comparisons using a local
+  synthetic Feature. Default and explicit string/boolean options have independent
+  installed-byte assertions. Scalar, null, array, nested and large numeric values
+  record native acceptance or rejection and require wrapper parity, not universal
+  native support. Rejected cases must leave no target and preserve source,
+  settings and lockfile bytes just like positive cases.
 - Native dependency deduplication, different option/version installations,
   hard/soft ordering and cycle outcomes, compared with independently read installed
   marker lines. Restart reuse preserves the exact target and installed markers.
@@ -85,6 +91,14 @@ the preservation sentinel. `ProjectConfigurations` compares native and wrapped
 image/build operations; `ProjectDiscovery` observes filesystem and terminal
 selection without building or starting a project. Keep the full campaign when
 changing forwarding, settings or additional-Feature composition as well.
+
+For the independently selectable value slice, append
+`-test.run '^TestNativeCLI/FeatureValues$'`. It uses local Feature source copies,
+not the published markers, while retaining the shared canonical lab, tool identity,
+preservation sentinel and exact-ID cleanup. Each `value-*-observation.json` records
+the literal input, native status/outcome and independently read installed bytes;
+per-command streams retain the native rejection details. These observations do not
+replace controlled process tests for lossless raw forwarding before native parsing.
 
 For the reuse and command-effect slice, append
 `-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel
