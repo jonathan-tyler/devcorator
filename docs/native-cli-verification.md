@@ -147,8 +147,11 @@ independent metadata schema. Public preparation checks retain exact metadata
 bytes and unknown fields. The installed-order case selects identically named
 local Features from both roots, reads independent resource markers inside the
 target, checks each support-before-ordered edge, and verifies that staging changed
-only the selected ordering-reference token. Unselected local/OCI ordering entries
-and unrelated metadata remain unchanged.
+only the selected ordering-reference token. Unselected local ordering entries and
+unrelated metadata remain unchanged. The component/process tests separately check
+preservation of unselected OCI entries without native resolution; the admitted CLI
+may contact their registries even for soft ordering, so the registry-free live
+case does not use them.
 
 Ignored output contains separate argv, streams, status/timing records, comparison
 JSON, staged bytes, source/settings/lockfile hashes, target inspections and the

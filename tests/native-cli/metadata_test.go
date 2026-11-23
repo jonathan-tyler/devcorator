@@ -104,8 +104,8 @@ func (parent *campaign) untouchedMetadata(t *testing.T) {
 						// Native local references resolve at the native definition's resource root.
 						definition := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
 						definition["features"] = features
-						c.JSON(folder+"/native.json", definition)
-						config = filepath.Join(profile, "native.json")
+						c.JSON(folder+"/.devcontainer.json", definition)
+						config = filepath.Join(profile, ".devcontainer.json")
 					} else {
 						definition := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
 						definition["features"] = features
@@ -140,6 +140,7 @@ func (parent *campaign) untouchedMetadata(t *testing.T) {
 					c.Equal(results[0].Code, 0)
 				} else if scenario.name == "malformed" {
 					c.Equal(results[0].Code != 0, true)
+					c.Contains(results[0].Description, "Legacy feature '.' not supported")
 				}
 
 				c.JSON(root+"-"+scenario.name+"-comparison.json", results)
@@ -186,6 +187,7 @@ func (c *campaign) metadataUp(name, program, project string, options ...string) 
 		c.Equal(result.Outcome, "error")
 		c.Equal(result.ContainerID, "")
 		c.Equal(result.Description != "", true)
+		c.Contains(diagnostics, result.Description)
 		c.Equal(strings.TrimSpace(c.Run(name+"-no-target", "podman", "ps", "-aq", "--filter", "label=devcontainer.local_folder="+project)), "")
 	}
 
@@ -205,7 +207,7 @@ func (parent *campaign) localInstalledOrder(t *testing.T) {
 	} {
 		originals[source.name+"-support\n"] = c.localMarker(source.folder+"/z-support", "z-support", source.name+"-support", "")
 		originals[source.name+"-ordered\n"] = c.localMarker(source.folder+"/a-ordered", "a-ordered", source.name+"-ordered",
-			`, "installsAfter": [ "./z-supp\u006frt", "./unselected", "example.invalid/features/unselected:1" ]`)
+			`, "installsAfter": [ "./z-supp\u006frt", "./unselected" ]`)
 	}
 
 	c.protect("ordered", project, profile)
