@@ -30,8 +30,9 @@ Prepare a trusted profile using separately published tools and dotfiles Features
 see [profile application](profile-application.md) and
 [Feature publication](feature-publication.md). Use registry digest references in
 the profile's `features` map when reproducible consumer identity matters. Keep the
-tools reference unchanged for a dotfiles-only update. The profile adds Features;
-the project's Containerfile, development target, user, workspace and declared
+tools reference unchanged for a dotfiles-only update. The profile adds Features
+and optional explicit runtime mounts; the project's Containerfile, development
+target, user, workspace and declared
 engine facilities remain the project definition.
 
 From the bootstrap environment, use absolute paths and the canonical config:

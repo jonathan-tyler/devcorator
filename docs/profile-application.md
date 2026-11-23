@@ -16,7 +16,8 @@ facility-independent. [Registry management](local-registry.md) does not use CLI 
 See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
 
 The profile directory contains one JSONC `devcontainer.json` with required native
-`features` object and optional `name`. Other top-level properties are rejected.
+`features` object, optional `name` and optional native `mounts`. Other top-level
+properties are rejected.
 Each Feature reference's JSON value is preserved for native processing; the wrapper
 does not impose an inner-value type schema or coerce values. Wrapper preparation
 of null, numbers or arrays does not establish that the installed CLI accepts them
@@ -25,6 +26,64 @@ outcomes, not a consequence of successful composition. Local references start
 with `./` or `../` and resolve from the profile directory; OCI references are
 resolved by the Dev Container CLI. There is no profile lookup, combination,
 publication, generic configuration merge, shell command or credential synchronization.
+
+## Optional runtime mounts
+
+A profile can add explicit runtime bindings without changing the source project's
+definition or using Feature metadata for runtime data:
+
+```jsonc
+{
+  "features": {},
+  "mounts": [
+    "type=bind,source=${localEnv:HOME}/shared-data,target=/shared-data,readonly",
+    { "type": "volume", "source": "tool-cache", "target": "/tool-cache" }
+  ]
+}
+```
+
+Omitting `mounts` or using `[]` adds none. Entries are native Dev Container mount
+strings or objects. Objects accept only `type` (`bind` or `volume`), optional
+`source`, and required `target`; they have no `readonly` or `readOnly` field.
+Use a native string with explicit `readonly` for a read-only binding. Omitting that
+option requests the runtime's ordinary writable behavior; object form does not
+imply read-only access. String options are forwarded intact, not converted to a
+lossy object or silently discarded.
+
+Profile validation checks the array and native object shape, not a second mount
+grammar. Native string syntax, option validity, source existence/permissions and
+runtime restrictions belong to the admitted CLI and engine. Destination inspection
+exists only to assess safe composition and compare declarations conservatively;
+an unassessable destination rejects rather than forwarding an unchecked overlay.
+Unknown or repeated options with an assessable destination are forwarded intact,
+so a successful `build` or configuration inspection need not imply a valid runtime
+mount. Native runtime failure is returned without fallback or option removal.
+
+Mounts behave as declarations in the selected ordinary definition. Absolute bind
+sources remain absolute; literal relative sources are **not** rebased against the
+profile, source config, selected workspace or disposable staging directory. The
+native CLI is invoked from the original caller cwd, leaving relative-source
+acceptance or failure to the native CLI/runtime. `${localWorkspaceFolder}` denotes
+the selected original workspace, not staging; `${localEnv:NAME}` and its native
+default syntax retain local-environment substitution. Volume names remain names.
+No shell evaluation or alternative path/template language is applied.
+
+Different declarations or access options for the same normalized destination
+reject before native creation/start/replacement. Equivalent duplicates can coalesce
+without weakening access. A profile mount cannot replace a declared project,
+workspace or socket mount, or cover one from an ancestor destination. This also
+protects mounts declared in native runtime arguments. Independent nested
+destinations are retained: adding `/cache/nested` does not remove the project's
+`/cache` mount. Targets must resolve to absolute container paths using native
+environment/workspace variables so the application can check collisions without
+exposing source values. Errors identify the declaration index, not mounted
+contents or environment values.
+
+Mounted source bytes are not read or copied into Feature payloads, build contexts
+or images by profile application. `build` and `read-configuration` expose the
+effective mount declarations but do not install runtime data or prove mounted
+payload availability, permissions or readiness. Use synthetic data when separately
+verifying read-only read/write denial or writable host updates.
 
 ## Commands and settings
 
@@ -154,11 +213,13 @@ wrapper metadata alone is not a conflict. Explicit labels do not acquire an infe
 source-config constraint.
 
 A stopped match starts; a running match is reused without automatically rebuilding
-its image or installing the selected profile's Features anew. Changes at the same
-config/profile path are not an update operation. On established reuse, stderr names
+its image, installing the selected profile's Features anew or applying changed
+runtime mounts. Changes at the same config/profile path are not an update operation.
+On established reuse, stderr names
 the actual returned container and warns that installed customization may differ,
 without claiming its origin or profile equality. Fresh creation stages the selected
-Features and has no reuse warning. Incomplete, drifting or uncorrelated engine
+Features and runtime mount declarations and has no reuse warning; this alone does
+not prove runtime permissions or readiness. Incomplete, drifting or uncorrelated engine
 observations produce an uncertainty advisory instead of an installation claim.
 Observations are not atomic against external engine changes.
 

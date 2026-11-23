@@ -50,6 +50,7 @@ type Existing struct {
 
 type Sources interface {
 	Select(ApplyRequest) (Selection, error)
+	ValidateMounts(Selection) error
 	PrepareDefinition(context.Context, Selection) (Effective, error)
 }
 
@@ -73,6 +74,10 @@ func (application ProfilesComponentApplication) Apply(ctx context.Context, reque
 	}
 
 	if err := validateProfile(selection.Profile); err != nil {
+		return Environment{}, err
+	}
+
+	if err := application.Sources.ValidateMounts(selection); err != nil {
 		return Environment{}, err
 	}
 
@@ -152,8 +157,12 @@ func validateProfile(profile map[string]json.RawMessage) error {
 			if json.Unmarshal(value, &features) != nil || features == nil {
 				return fmt.Errorf("profile features must be an object")
 			}
+		case "mounts":
+			if _, err := ProfileMounts(value); err != nil {
+				return err
+			}
 		default:
-			return fmt.Errorf("unsupported profile field %q; only name and features are allowed", field)
+			return fmt.Errorf("unsupported profile field %q; only name, features and mounts are allowed", field)
 		}
 	}
 

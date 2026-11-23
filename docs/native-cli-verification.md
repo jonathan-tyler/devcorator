@@ -93,8 +93,8 @@ selection without building or starting a project. Keep the full campaign when
 changing forwarding, settings or additional-Feature composition as well.
 
 For the independently selectable value slice, append
-`-test.run '^TestNativeCLI/FeatureValues$'`. It uses local Feature source copies,
-not the published markers, while retaining the shared canonical lab, tool identity,
+`-test.run '^TestNativeCLI/FeatureValues$'`. It uses local Feature source copies
+without publishing markers or requiring a registry, while retaining the canonical lab, tool identity,
 preservation sentinel and exact-ID cleanup. Each `value-*-observation.json` records
 the literal input, native status/outcome and independently read installed bytes;
 per-command streams retain the native rejection details. These observations do not
@@ -103,6 +103,10 @@ The configuration comparator matches wrapped `up`'s native configuration entry.
 A separate `native-additional` observation exercises the native JSON flag parser;
 its handling of nested objects can differ from the native configuration parser.
 Do not coerce values or require those distinct native entry paths to agree.
+The value probes also compare a profile-provided read-only runtime binding with
+the equivalent project binding on the native and additional-input routes. Exact
+mount inspection and independent payload reads establish runtime availability
+without including that payload in the installed Feature values.
 
 For the reuse and command-effect slice, append
 `-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel

@@ -66,6 +66,20 @@ func (parent *campaign) featureValues(t *testing.T) {
 
 				project := c.project(name, features)
 				profile := c.profile(name, map[string]any{"./value": json.RawMessage(test.raw)})
+				mounts := []string{"source=${localWorkspaceFolder}/mounted-data,target=/value-data,type=bind,readonly"}
+
+				c.Write(name+" project/mounted-data/payload", []byte("synthetic runtime value data\n"), 0600)
+
+				if mode == "profile" {
+					c.JSON(name+" profile/devcontainer.json", map[string]any{
+						"features": map[string]any{"./value": json.RawMessage(test.raw)}, "mounts": mounts,
+					})
+				} else {
+					config := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
+					config["mounts"] = mounts
+					c.JSON(name+" project/.devcontainer/devcontainer.json", config)
+				}
+
 				c.Copy(c.Path("value-sources/probe"), filepath.Join(project, ".devcontainer/value"))
 				c.Copy(c.Path("value-sources/probe"), filepath.Join(profile, "value"))
 				c.protect(name, project, profile, c.Path("settings"), c.Path("registry-auth.json"))
@@ -123,6 +137,23 @@ func (parent *campaign) featureValues(t *testing.T) {
 					c.Target(name+"-independent", result.ContainerID, project)
 					observation.Installed = c.Run(name+"-installed", "podman", "exec", result.ContainerID,
 						"sh", "-c", "if [ -f /usr/local/share/native-feature-values ]; then cat /usr/local/share/native-feature-values; fi")
+					c.Equal(c.Run(name+"-mounted-bytes", "podman", "exec", result.ContainerID,
+						"cat", "/value-data/payload"), "synthetic runtime value data\n")
+					mounted := labtest.Decode[[]struct {
+						Source, Destination string
+						RW                  bool
+					}](t, []byte(c.Run(name+"-mounts", "podman", "inspect", "--format", "{{json .Mounts}}", result.ContainerID)))
+
+					c.Equal(len(mounted), 2)
+					found := false
+
+					for _, mount := range mounted {
+						if mount.Destination == "/value-data" {
+							found = mount.Source == filepath.Join(project, "mounted-data") && !mount.RW
+						}
+					}
+
+					c.Equal(found, true)
 				}
 
 				c.JSON(name+"-observation.json", observation)

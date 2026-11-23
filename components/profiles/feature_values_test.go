@@ -15,7 +15,7 @@ import (
 func TestPrepareCommandPreservesFeatureValues(t *testing.T) {
 	values := `{"example.test/features/boolean:1":false,"example.test/features/string:1":"native string","example.test/features/object:1":{"nested":[null,9007199254740993]},"example.test/features/null:1":null,"example.test/features/number:1":1e400,"example.test/features/array:1":[false,"value",{"number":42}]}`
 
-	for _, source := range []string{"profile", "additional"} {
+	for _, source := range []string{"profile", "additional", "profile with mounts"} {
 		t.Run(source, func(t *testing.T) {
 			workspace, profile, temporary := t.TempDir(), t.TempDir(), t.TempDir()
 
@@ -24,10 +24,15 @@ func TestPrepareCommandPreservesFeatureValues(t *testing.T) {
 			fragment := `{"features":{}}`
 			request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile}
 
-			if source == "profile" {
+			if source != "additional" {
 				fragment = `{"features":` + values + `}`
 			} else {
 				request.AdditionalInputs = []string{values}
+			}
+
+			if source == "profile with mounts" {
+				fragment = `{"features":` + values + `,"mounts":["source=/synthetic,target=/data,type=bind,readonly"]}`
+				request.AdditionalInputs = []string{values, values}
 			}
 
 			config := filepath.Join(workspace, ".devcontainer.json")
@@ -54,6 +59,10 @@ func TestPrepareCommandPreservesFeatureValues(t *testing.T) {
 
 			if err := json.Unmarshal(data, &object); err != nil {
 				t.Fatal(err)
+			}
+
+			if source == "profile with mounts" && string(object["mounts"]) != `["source=/synthetic,target=/data,type=bind,readonly"]` {
+				t.Fatalf("mount declaration changed while composing raw values: %s", object["mounts"])
 			}
 
 			for name, raw := range map[string]string{"effective": string(object["features"]), "additional": additional} {
