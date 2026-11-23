@@ -23,19 +23,20 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.JSON("settings/devcorator/config.jsonc", map[string]any{"profilesDirectory": "../../profiles"})
 	child.Copy(p.profile, p.Path("profiles/zz second"))
 	child.protect("selection-profiles", child.Path("profiles"), child.Path("settings"))
-	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc")
-	images := child.Run("selection-images-before", "podman", "images", "-aq", "--no-trunc")
-	started := time.Now().UTC().Format(time.RFC3339Nano)
+	child.Write("selection-engine.argv", nil, 0600)
+	child.Setenv("APPLICATION_ENGINE_TRACE", child.Path("selection-engine.argv"))
+	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner)
+	image := child.Run("selection-image-before", "podman", "image", "inspect", "--format", "{{.Id}}", p.image)
+	workspaces := child.Snapshot(child.Path("caller"))
 	args := []string{"up", "--pick", "--docker-path", p.engine}
 
 	child.Reject("nonterminal", "terminal", p.binary, args...)
 	child.terminal("cancel-config", args, []string{"Select project configuration"}, []string{"\x03"}, false)
 	child.terminal("cancel-profile", append(args, "--config", p.Path("caller/image/.devcontainer/devcontainer.json")), []string{"Select profile"}, []string{"\x03"}, false)
-	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc"), before)
-	child.Equal(child.Run("selection-images-after", "podman", "images", "-aq", "--no-trunc"), images)
-	events := child.Run("selection-no-effect-events", "podman", "events", "--stream=false", "--since", started, "--until", time.Now().UTC().Format(time.RFC3339Nano), "--format", "json")
-
-	child.Equal(strings.TrimSpace(events), "")
+	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner), before)
+	child.Equal(child.Run("selection-image-after", "podman", "image", "inspect", "--format", "{{.Id}}", p.image), image)
+	child.Equal(child.Snapshot(child.Path("caller")), workspaces)
+	child.Equal(len(child.Read("selection-engine.argv")), 0)
 
 	for _, field := range []string{"image", "build", "customizations", "workspaceFolder"} {
 		child.JSON("rejected/"+field+"/devcontainer.json", map[string]any{"features": map[string]any{}, field: "unsupported"})
@@ -83,6 +84,7 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.Equal(strings.Contains(transcript, "/linked/"), false)
 	child.Equal(strings.Index(transcript, "Select project configuration") < strings.Index(transcript, "Select profile"), true)
 	child.observe(chosen, launched.ContainerID)
+	child.Equal(len(child.Read("selection-engine.argv")) > 0, true)
 
 	// One candidate selects without a UI; zero candidates fails without delegating.
 	child.Repo = p.Path("one-project")
