@@ -142,7 +142,10 @@ Feature registry is involved.
 
 The untouched-metadata matrix compares direct and wrapped `up` for absent, valid,
 null and scalar-malformed `installsAfter` at both project and profile resource
-roots. Native outcomes, including failure, are the comparator rather than an
+roots. The direct profile comparator selects the same profile-owned tree beneath
+the project's `.devcontainer/`, as required for native local Features; the wrapper
+selects its Features-only profile fragment without changing its outer shape.
+Native outcomes, including failure, are the comparator rather than an
 independent metadata schema. Public preparation checks retain exact metadata
 bytes and unknown fields. The installed-order case selects identically named
 local Features from both roots, reads independent resource markers inside the

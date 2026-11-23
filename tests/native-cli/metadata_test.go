@@ -93,25 +93,28 @@ func (parent *campaign) untouchedMetadata(t *testing.T) {
 				for _, mode := range []string{"direct", "wrapped"} {
 					name := root + "-" + scenario.name + "-" + mode
 					features := map[string]any{"./proof": map[string]any{}}
-					project := c.project(name, map[string]any{})
-					profile := c.profile(name, map[string]any{})
+					projectFeatures := features
+					profileFeatures := map[string]any{}
+					profileFolder := name + " profile"
 					folder := name + " project/.devcontainer"
-					config := filepath.Join(project, ".devcontainer/devcontainer.json")
 
 					if root == "profile" {
-						folder = name + " profile"
-						c.JSON(folder+"/devcontainer.json", map[string]any{"features": features})
-						// Native local references resolve at the native definition's resource root.
-						definition := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
-						definition["features"] = features
-						c.JSON(folder+"/.devcontainer.json", definition)
-						config = filepath.Join(profile, ".devcontainer.json")
-					} else {
-						definition := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
-						definition["features"] = features
-						c.JSON(name+" project/.devcontainer/devcontainer.json", definition)
+						// Native local Features must stay beneath the workspace's .devcontainer root.
+						// Both selectors point at the same profile-owned bytes, without metadata edits.
+						profileFolder = name + " project/.devcontainer/profile"
+						folder = profileFolder
+						profileFeatures = features
+						projectFeatures = map[string]any{}
+
+						if mode == "direct" {
+							projectFeatures = map[string]any{"./profile/proof": map[string]any{}}
+						}
 					}
 
+					project := c.project(name, projectFeatures)
+					profile := c.Path(profileFolder)
+					config := filepath.Join(project, ".devcontainer/devcontainer.json")
+					c.JSON(profileFolder+"/devcontainer.json", map[string]any{"features": profileFeatures})
 					metadata := c.localMarker(folder+"/proof", "proof", root+"-proof", scenario.ordering)
 					c.protect(name, project, profile)
 					program := "devcontainer"
@@ -119,7 +122,7 @@ func (parent *campaign) untouchedMetadata(t *testing.T) {
 
 					if mode == "wrapped" {
 						program = c.binary
-						options = []string{"--profile", profile}
+						options = []string{"--profile", profile, "--config", config}
 						c.preparedMetadata(name, project, profile, map[string]string{root + "-proof\n": metadata}, nil)
 					}
 
