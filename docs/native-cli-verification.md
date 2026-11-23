@@ -120,6 +120,40 @@ The direct native `up` baseline uses `--no-lockfile` to avoid an intentional
 authoring write. Wrapped automatic overlays run without that opt-out and must
 preserve the source lockfile. Both retain the same native Feature graph semantics.
 
+## Local Feature metadata without publication
+
+For local metadata delegation and installed-order checks without a Feature registry,
+run the independent host entrypoint from a clean committed checkout:
+
+```bash
+DEV_COORDINATION_FILE=/absolute/path/to/existing-file \
+  bash tests/native-cli/host/verify-metadata.sh
+```
+
+This bootstraps the canonical development configuration with only a unique subject
+name, retains its existing same-path workspace and read-only socket mounts, and
+holds the existing scheduling file open read-only through checks and shutdown.
+Go formatting, vet, component/process/architecture tests and the live
+`TestNativeMetadata` run inside that tooling environment. The targets have no
+socket access and use synthetic local Features; no publication or operational
+Feature registry is involved.
+
+The untouched-metadata matrix compares direct and wrapped `up` for absent, valid,
+null and scalar-malformed `installsAfter` at both project and profile resource
+roots. Native outcomes, including failure, are the comparator rather than an
+independent metadata schema. Public preparation checks retain exact metadata
+bytes and unknown fields. The installed-order case selects identically named
+local Features from both roots, reads independent resource markers inside the
+target, checks each support-before-ordered edge, and verifies that staging changed
+only the selected ordering-reference token. Unselected local/OCI ordering entries
+and unrelated metadata remain unchanged.
+
+Ignored output contains separate argv, streams, status/timing records, comparison
+JSON, staged bytes, source/settings/lockfile hashes, target inspections and the
+host's exact-ID development shutdown observation. The subject is stopped and
+retained; reusable images and caches are not pruned. This focused check does not
+replace the published native dependency-graph campaign above.
+
 ## Lifecycle disposition
 
 Go cleanup removes only targets selected by this invocation's unique owner label
