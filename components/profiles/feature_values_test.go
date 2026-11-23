@@ -61,8 +61,16 @@ func TestPrepareCommandPreservesFeatureValues(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if source == "profile with mounts" && string(object["mounts"]) != `["source=/synthetic,target=/data,type=bind,readonly"]` {
-				t.Fatalf("mount declaration changed while composing raw values: %s", object["mounts"])
+			if source == "profile with mounts" {
+				var mounts bytes.Buffer
+
+				if err := json.Compact(&mounts, object["mounts"]); err != nil {
+					t.Fatal(err)
+				}
+
+				if mounts.String() != `["source=/synthetic,target=/data,type=bind,readonly"]` {
+					t.Fatalf("mount declaration changed while composing raw values: %s", object["mounts"])
+				}
 			}
 
 			for name, raw := range map[string]string{"effective": string(object["features"]), "additional": additional} {
