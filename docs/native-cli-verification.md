@@ -59,10 +59,10 @@ installed CLI; it neither imports the bundle nor replaces its parser. Cases cove
 native booleans, aliases, explicit false, scalar and nargs consumption, invalid
 inputs, separators, selector-looking values, genuine wrapper selection and opaque
 exec tails. Successful configuration/build/packaging and child execution are distinct
-from parser rejection. Only native log timestamp prefixes are normalized; stdout,
-diagnostics, argv and statuses otherwise compare exactly. Build comparisons use an
-image-only definition without customization metadata, avoiding generated layers and
-cache-progress differences.
+from parser rejection. Only native log timestamp prefixes and the generated build
+directory's timestamp suffix are normalized; stdout, diagnostics, argv and statuses
+otherwise compare exactly. Build comparisons use an image-only definition without
+customization metadata to avoid customization-dependent layers and cache progress.
 
 The check builds the existing small runtime fixture and uses one uniquely labelled
 disposable target, without publishing or installing Features. Cleanup removes that

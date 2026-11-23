@@ -97,9 +97,11 @@ type nativeOutcome struct {
 	Code   int
 }
 
-// Native text logs include UTC timestamps or elapsed milliseconds. Only that prefix varies;
-// JSON stdout, diagnostics, order, values and exit status otherwise remain exact.
+// Native text logs include UTC timestamps or elapsed milliseconds. Build paths also contain
+// a generated timestamp. JSON stdout, diagnostics, order, values and status remain exact.
 var nativeElapsed = regexp.MustCompile(`\[(?:[0-9]+ ms|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)\]`)
+
+var nativeBuildTimestamp = regexp.MustCompile(`(/container-features/[0-9]+\.[0-9]+\.[0-9]+-)[0-9]+/`)
 
 func (c *nativeOptions) outcome(name, program string, args []string) nativeOutcome {
 	c.T.Helper()
@@ -117,7 +119,13 @@ func (c *nativeOptions) outcome(name, program string, args []string) nativeOutco
 		code = exit.ExitCode()
 	}
 
-	return nativeOutcome{out, nativeElapsed.ReplaceAllString(log, "[elapsed ms]"), code}
+	log = nativeElapsed.ReplaceAllString(log, "[elapsed ms]")
+
+	if len(args) > 0 && args[0] == "build" {
+		log = nativeBuildTimestamp.ReplaceAllString(log, "${1}generated/")
+	}
+
+	return nativeOutcome{out, log, code}
 }
 
 func (c *nativeOptions) compare(t *testing.T, name string, args []string, code int, diagnostic string) {
@@ -191,7 +199,7 @@ func (c *nativeOptions) commandForms(t *testing.T) {
 	c.compare(t, "form-outdated", []string{"outdated", "--workspace-folder", c.project, "--not-a-native-option"}, 1, "Unknown argument")
 	c.compare(t, "form-features", []string{"features", "package", c.project, "--not-a-native-option"}, 1, "Unknown argument")
 	c.compare(t, "form-templates", []string{"templates", "apply", "--template-id", "example.test/not-used:1", "--not-a-native-option"}, 1, "Unknown argument")
-	// Image-only configuration avoids generating a metadata layer and cache-progress differences.
+	// Image-only configuration keeps the generated build free of customization/cache differences.
 	c.JSON("build configuration/devcontainer.json", map[string]any{"image": c.image})
 	c.compare(t, "build-image", append(c.base("build"), "--config", c.Path("build configuration/devcontainer.json"), "--no-cache=false", "--buildkit=never", "--no-lockfile"), 0, "")
 	c.JSON("package source/devcontainer-feature.json", map[string]any{"id": "marker", "version": "1.0.0", "name": "Synthetic marker"})
