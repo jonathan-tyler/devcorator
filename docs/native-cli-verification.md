@@ -133,6 +133,8 @@ DEV_COORDINATION_FILE=/absolute/path/to/existing-file \
 This bootstraps the canonical development configuration with only a unique subject
 name, retains its existing same-path workspace and read-only socket mounts, and
 holds the existing scheduling file open read-only through checks and shutdown.
+Contention returns 73 after 60 seconds; set `DEV_COORDINATION_WAIT` to another
+bounded wait in seconds when coordinating longer campaigns.
 Go formatting, vet, component/process/architecture tests and the live
 `TestNativeMetadata` run inside that tooling environment. The targets have no
 socket access and use synthetic local Features; no publication or operational

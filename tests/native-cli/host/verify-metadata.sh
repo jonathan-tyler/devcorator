@@ -9,7 +9,7 @@ source .devcontainer/host/setup.sh
 lock=${DEV_COORDINATION_FILE:?Supply the existing shared scheduling file}
 [[ -f "$lock" && ! -L "$lock" ]]
 exec 9< "$lock"
-flock -w 60 -E 73 9
+flock -w "${DEV_COORDINATION_WAIT:-60}" -E 73 9
 lock_identity=$(stat -Lc '%d:%i %a %u:%g %s %Y' "$lock")
 revision=$(git rev-parse HEAD)
 [[ -z $(git status --porcelain=v1 --untracked-files=all) ]]
