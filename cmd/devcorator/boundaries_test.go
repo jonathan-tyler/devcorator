@@ -1,0 +1,180 @@
+package main_test
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestExecOptionBoundariesPreserveOpaqueChild(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, options := range [][]string{
+		{"--skip-feature-auto-mapping"},
+		{"--mountWorkspaceGitRoot"},
+		{"--mount-workspace-git-root=false"},
+		{"--mount-workspace-git-root", "false"},
+		{"--remote-env", "VALUE=with spaces", "--remote-env=--profile=not-selected"},
+		{"--allow-cross-origin-auth-host", "registry.test=auth.test"},
+		{"--allow-cross-origin-auth-host=registry.test=auth.test"},
+		{"--remote-env", "-1"},
+		{"--"},
+	} {
+		t.Run(strings.Join(options, " "), func(t *testing.T) {
+			args := append([]string{"exec"}, options...)
+			args = append(args, "child", "--help", "--docker-path", "--auth-secret", "", "--", "false")
+			command, path := controlledCommand(t, binary, args...)
+			command.Env = append(command.Env, "ENDPOINT_EXIT=37")
+			var stdout, stderr bytes.Buffer
+			command.Stdout, command.Stderr = &stdout, &stderr
+			err := command.Run()
+			exit, ok := err.(*exec.ExitError)
+
+			if !ok || exit.ExitCode() != 37 || stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" || stderr.String() != "native diagnostics\n" {
+				t.Fatalf("child boundary/streams/status changed: %v stdout=%q stderr=%q", err, &stdout, &stderr)
+			}
+
+			want := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, args[1:]...)
+
+			if got := observe(t, path); !reflect.DeepEqual(got.Args, want) || got.Cwd != command.Dir {
+				t.Fatalf("argv/cwd changed: %+v want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestOfflineExecHelpDistinguishesValuesFromChildren(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, test := range []struct {
+		args []string
+		help bool
+	}{
+		{[]string{"exec", "--remote-env", "child", "--help"}, true},
+		{[]string{"exec", "--mount-workspace-git-root", "child", "--help"}, false},
+		{[]string{"exec", "--mount-workspace-git-root", "false", "--help"}, true},
+		{[]string{"exec", "--skip-feature-auto-mapping", "child", "--help"}, false},
+		{[]string{"exec", "--allow-cross-origin-auth-host", "child", "--help"}, true},
+		{[]string{"exec", "--", "child", "--help"}, false},
+	} {
+		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
+			command, _ := controlledCommand(t, binary, test.args...)
+			command.Env = []string{"PATH=" + t.TempDir(), "HOME=" + t.TempDir(), "XDG_CONFIG_HOME=" + t.TempDir()}
+			var stdout, stderr bytes.Buffer
+			command.Stdout, command.Stderr = &stdout, &stderr
+			err := command.Run()
+
+			if test.help {
+				if err != nil || !strings.Contains(stdout.String(), "Usage: devcorator exec") || stderr.Len() != 0 {
+					t.Fatalf("offline wrapper help: %v stdout=%q stderr=%q", err, &stdout, &stderr)
+				}
+			} else if err == nil || stdout.Len() != 0 || !strings.Contains(stderr.String(), "Dev Container CLI admission: required") {
+				t.Fatalf("child help did not reach native admission: %v stdout=%q stderr=%q", err, &stdout, &stderr)
+			}
+		})
+	}
+}
+
+func TestNativeInvalidOptionsRemainDelegated(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, options := range [][]string{
+		{"--no-no-mount-workspace-git-root", "false"},
+		{"--mount-workspace-git-root=not-a-boolean"},
+		{"--remote-env=invalid"},
+		{"--future-native-option", "value"},
+		{"--docker-path=", "--config=", "--workspace-folder="},
+	} {
+		command, path := controlledCommand(t, binary, append([]string{"exec"}, options...)...)
+		command.Env = append(command.Env, "ENDPOINT_EXIT=41", "ENDPOINT_STDOUT=native rejection\n")
+		output, err := command.CombinedOutput()
+		exit, ok := err.(*exec.ExitError)
+
+		if !ok || exit.ExitCode() != 41 || string(output) != "native rejection\nnative diagnostics\n" {
+			t.Fatalf("native failure replaced: %v %s", err, output)
+		}
+
+		want := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, options...)
+
+		if slices.Contains(options, "--docker-path=") {
+			want = append([]string{"exec", "--docker-compose-path", "podman-compose"}, options...)
+		}
+
+		if got := observe(t, path); !reflect.DeepEqual(got.Args, want) {
+			t.Fatalf("native input changed: %q want %q", got.Args, want)
+		}
+	}
+
+	// No endpoint observation is a distinct oracle from a native failure status.
+	command, path := controlledCommand(t, binary, "build", "--profile")
+
+	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "--profile requires a value") {
+		t.Fatalf("missing wrapper value accepted: %v %s", err, output)
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("missing wrapper value reached native execution")
+	}
+}
+
+func TestNativeSelectorValuesAndGenuineProfileEffects(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, selected := range []bool{false, true} {
+		t.Run(map[bool]string{false: "native values only", true: "genuine selector"}[selected], func(t *testing.T) {
+			args := []string{"read-configuration", "--user-data-folder=--profile=not-selected", "--remote-env=--additional-features=not-json"}
+			profile := t.TempDir()
+
+			if selected {
+				args = append(args, "--profile", profile)
+			}
+
+			command, path := controlledCommand(t, binary, args...)
+			project := []byte(`{"image":"example.test/image:1","features":{}}`)
+			fragment := []byte(`{"features":{"example.test/features/selected:1":{}}}`)
+
+			if err := os.WriteFile(filepath.Join(command.Dir, ".devcontainer.json"), project, 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(profile, "devcontainer.json"), fragment, 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			if output, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("selector boundary: %v %s", err, output)
+			}
+
+			got := observe(t, path)
+
+			for _, value := range args[1:3] {
+				if !slices.Contains(got.Args, value) {
+					t.Fatalf("native selector-looking value lost: %q", got.Args)
+				}
+			}
+
+			if slices.Contains(got.Args, "--profile") {
+				t.Fatalf("genuine selector was not extracted: %q", got.Args)
+			}
+
+			if selected {
+				features, ok := got.Config["features"].(map[string]any)
+
+				if !ok || features["example.test/features/selected:1"] == nil {
+					t.Fatalf("profile did not affect effective configuration: %+v", got)
+				}
+			} else {
+				want := append([]string{"read-configuration", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, args[1:]...)
+
+				if !reflect.DeepEqual(got.Args, want) {
+					t.Fatalf("native-only argv changed: %q want %q", got.Args, want)
+				}
+			}
+		})
+	}
+}

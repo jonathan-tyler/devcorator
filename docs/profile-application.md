@@ -32,6 +32,30 @@ Arguments after an `exec` child command are opaque to the wrapper. Top-level and
 command help provide wrapper usage without reading settings or requiring tools;
 use `devcontainer <command> --help` for detailed native options.
 
+Native option/value validity and boolean negation belong to the installed CLI.
+The wrapper does not certify native input or retry native failures through another
+parser. Its boundary adapter in `cmd/devcorator/native_boundary.go` only locates
+wrapper selectors, help and the opaque `exec` child; it does not coerce or rebuild
+native values. Thus `exec --remote-env child --help` shows wrapper usage offline,
+but `exec --mount-workspace-git-root child --help` leaves `child --help` opaque and
+requires native admission. A selector-looking inline native value, e.g.
+`--remote-env=--profile=not-selected`, does not select a profile.
+
+The adapter's boundary facts come from the admitted `@devcontainers/cli` 0.90.0
+implementation (`dist/spec-node/devContainersSpecCLI.js` in the installed package):
+command builders, including hidden booleans, and bundled yargs-parser token
+consumption. Dashed native boolean keys have camel-case aliases; explicit separate
+`true`/`false` values consume one token. Other long options consume a following
+non-option or negative numeric token; the global `allow-cross-origin-auth-host`
+array has `nargs: 1`, not greedy consumption. Generic boolean negation is disabled;
+literal options such as `--no-cache` remain distinct boundary facts. Only those
+arity exceptions are retained, not native choices, defaults, validation or a
+fallback grammar. The sole admission pin remains
+`components/profiles/internal/core/devcontainer-version.txt`; changing it requires
+rechecking these facts. Static provenance and controlled external-process tests
+establish extraction behavior, not actual admitted-native acceptance or parity.
+Authoring subcommand grammars and native outcomes remain delegated to the CLI.
+
 Explicit `--profile DIR` is translated only for `up`, `build` and
 `read-configuration`. Those commands also combine repeated `--additional-features`
 JSON objects with the profile into one upstream object. Equal duplicate options
