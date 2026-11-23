@@ -53,6 +53,12 @@ The campaign checks:
 - Explicit profiles and repeated additional Features on `up`, `build` and
   `read-configuration`, project option precedence, conflict rejection, plain
   redirected warnings and a real stderr-only Linux PTY with separate JSON stdout.
+- HTTPS tarball installation through project, profile and additional selections,
+  compared with direct-native installed marker and resource bytes. Relative-local
+  project/profile/additional resources retain their original roots, including
+  colliding local reference text and profile-local ordering. Native-invalid and
+  missing tarball references remain errors; conflicting additional options do not
+  contact the fixture or create subjects/images.
 - Native dependency deduplication, different option/version installations,
   hard/soft ordering and cycle outcomes, compared with independently read installed
   marker lines. Restart reuse preserves the exact target and installed markers.
@@ -85,6 +91,16 @@ the preservation sentinel. `ProjectConfigurations` compares native and wrapped
 image/build operations; `ProjectDiscovery` observes filesystem and terminal
 selection without building or starting a project. Keep the full campaign when
 changing forwarding, settings or additional-Feature composition as well.
+
+For the HTTPS and local-origin slice, append
+`-test.run '^TestNativeCLI/NativeReferences$'`. Its HTTPS server runs only inside
+the test process in the development lab, binds an available loopback port, and
+serves a generated harmless Feature archive. Only test child processes receive
+its certificate through `NODE_EXTRA_CA_CERTS`; no host or system trust store is
+changed. The server is closed during test cleanup. Endpoint identity, archive
+digest, request paths, separate native/wrapped streams/status and installed
+resource reads remain in the campaign output. Recognizing HTTPS syntax does not
+promise that arbitrary URLs are valid Features or reachable.
 
 For the reuse and command-effect slice, append
 `-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel
