@@ -17,6 +17,7 @@ type nativeOptions struct {
 	binary  string
 	native  string
 	project string
+	image   string
 }
 
 // TestNativeOptions is independent of the registry/Feature installation campaign. Every
@@ -53,7 +54,7 @@ func TestNativeOptions(t *testing.T) {
 	l.Run("fixture-image", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
 	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image) })
 
-	c := &nativeOptions{Lab: l, native: native, binary: l.Binary(""), project: l.Path("project with spaces")}
+	c := &nativeOptions{Lab: l, native: native, binary: l.Binary(""), project: l.Path("project with spaces"), image: image}
 	observer, err := os.ReadFile(filepath.Join(l.Repo, "tests/native-cli/fixture/observe-native.sh"))
 
 	labtest.Must(t, err)
@@ -190,7 +191,9 @@ func (c *nativeOptions) commandForms(t *testing.T) {
 	c.compare(t, "form-outdated", []string{"outdated", "--workspace-folder", c.project, "--not-a-native-option"}, 1, "Unknown argument")
 	c.compare(t, "form-features", []string{"features", "package", c.project, "--not-a-native-option"}, 1, "Unknown argument")
 	c.compare(t, "form-templates", []string{"templates", "apply", "--template-id", "example.test/not-used:1", "--not-a-native-option"}, 1, "Unknown argument")
-	c.compare(t, "build-image", append(c.base("build"), "--no-cache=false", "--buildkit=never", "--no-lockfile", "--log-level=error"), 0, "")
+	// Image-only configuration avoids generating a metadata layer and cache-progress differences.
+	c.JSON("build configuration/devcontainer.json", map[string]any{"image": c.image})
+	c.compare(t, "build-image", append(c.base("build"), "--config", c.Path("build configuration/devcontainer.json"), "--no-cache=false", "--buildkit=never", "--no-lockfile"), 0, "")
 	c.JSON("package source/devcontainer-feature.json", map[string]any{"id": "marker", "version": "1.0.0", "name": "Synthetic marker"})
 	c.Write("package source/install.sh", []byte("#!/bin/sh\nexit 0\n"), 0700)
 	c.compare(t, "feature-package", []string{"features", "package", c.Path("package source"), "-o", c.Path("packages"), "--force-clean-output-folder"}, 0, "")
