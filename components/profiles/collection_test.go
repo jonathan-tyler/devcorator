@@ -13,6 +13,7 @@ func TestProfileSchemaAndExplicitDirectory(t *testing.T) {
 		name, definition, failure string
 	}{
 		{"features only", `{"features":{}}`, ""},
+		{"runtime mounts", `{"features":{},"mounts":["type=bind,source=/synthetic,target=/data,readonly"]}`, ""},
 		{"native JSONC", "{/* comment */\"features\":{},\"name\":\"spaces and quotes\",}", ""},
 		{"required features", `{"name":"empty"}`, "requires native features"},
 		{"null features", `{"features":null}`, "features must be an object"},
@@ -44,7 +45,7 @@ func TestProfileCollectionIsImmediateAndIsolatesInvalidEntries(t *testing.T) {
 	writeFile(t, filepath.Join(collection, "invalid", "devcontainer.json"), `{"features":null}`, 0600)
 	writeFile(t, filepath.Join(collection, "devcontainer.json"), `{"features":{}}`, 0600)
 	writeFile(t, filepath.Join(collection, "one", "devcontainer.json"), `{"name":"same name","features":{}}`, 0600)
-	writeFile(t, filepath.Join(collection, "two", "devcontainer.json"), `{"name":"same name","features":{}}`, 0600)
+	writeFile(t, filepath.Join(collection, "two", "devcontainer.json"), `{"name":"same name","features":{},"mounts":[{"type":"volume","target":"/data"}]}`, 0600)
 	selected, issues, err := profiles.DiscoverProfiles(collection)
 
 	if err != nil || len(selected) != 2 || len(issues) != 1 || selected[0].Folder == selected[1].Folder || selected[0].Name != selected[1].Name {

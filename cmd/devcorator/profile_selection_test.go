@@ -53,7 +53,7 @@ func TestCollectionSelectionPathsAndNativeDefinition(t *testing.T) {
 				}
 
 				settingsPath := projectFile(t, base, "config.jsonc", settings)
-				fragment := `{"name":"Feature customization","features":{"example.test/features/proof:1":true}}`
+				fragment := `{"name":"Feature customization","features":{"example.test/features/proof:1":true},"mounts":["type=bind,source=${localWorkspaceFolder}/data,target=/profile-data,readonly"]}`
 				profilePath := projectFile(t, collection, "one profile/devcontainer.json", fragment)
 				projectFile(t, command.Dir, ".devcontainer.json", `{"image":"selected-native-image","remoteUser":"developer","postCreateCommand":"./setup"}`)
 				var stdout bytes.Buffer
@@ -68,6 +68,12 @@ func TestCollectionSelectionPathsAndNativeDefinition(t *testing.T) {
 
 				if observed.Config["image"] != "selected-native-image" || observed.Config["remoteUser"] != "developer" || observed.Config["postCreateCommand"] != "./setup" || observed.Config["workspaceMount"] != "source="+command.Dir+",target=/workspaces/"+filepath.Base(command.Dir)+",type=bind" {
 					t.Fatalf("ordinary definition/workspace lost: %v", observed.Config)
+				}
+
+				mounts, ok := observed.Config["mounts"].([]any)
+
+				if !ok || len(mounts) != 1 || mounts[0] != "type=bind,source="+command.Dir+"/data,target=/profile-data,readonly" {
+					t.Fatalf("selected profile mounts/workspace lost: %v", observed.Config["mounts"])
 				}
 
 				if stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" || strings.Contains(strings.Join(observed.Args, "|"), "--pick") || !strings.Contains(strings.Join(observed.Args, "|"), "VALUE=with spaces") {

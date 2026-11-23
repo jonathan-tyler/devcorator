@@ -107,6 +107,10 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 		config["workspaceMount"] = "source=" + request.WorkspaceFolder + ",target=" + fmt.Sprint(workspaceFolder) + ",type=bind"
 	}
 
+	if err := applyProfileMounts(config, selection); err != nil {
+		return core.Effective{}, err
+	}
+
 	effectiveDirectory, err := os.MkdirTemp("", "devcorator-effective-")
 
 	if err != nil {
