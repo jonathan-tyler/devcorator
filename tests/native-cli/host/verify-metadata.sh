@@ -95,7 +95,7 @@ entry=(devcontainer exec "${provider[@]}" --container-id "$lab")
 
 date -u +%FT%TZ > "$run/checks-start.txt"
 "${entry[@]}" bash tests/container-checks.sh > "$run/checks.log" 2>&1 9<&-
-"${entry[@]}" shellcheck tests/native-cli/host/verify-metadata.sh tests/native-cli/fixture/local-metadata/install.sh \
+"${entry[@]}" shellcheck -x tests/native-cli/host/verify-metadata.sh tests/native-cli/fixture/local-metadata/install.sh \
   > "$run/shellcheck.log" 2>&1 9<&-
 date -u +%FT%TZ > "$run/checks-finish.txt"
 date -u +%FT%TZ > "$run/native-start.txt"
