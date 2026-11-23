@@ -35,12 +35,29 @@ func TestProfileValidationPrecedesFacilities(t *testing.T) {
 		{"null profile name", `{"name":null,"features":{}}`, "profile name must be a string"},
 		{"numeric profile name", `{"name":42,"features":{}}`, "profile name must be a string"},
 		{"image override", `{"features":{},"image":"unexpected"}`, "unsupported profile field"},
+		{"null mounts", `{"features":{},"mounts":null}`, "mounts must be an array"},
+		{"object mounts", `{"features":{},"mounts":{}}`, "mounts must be an array"},
+		{"scalar entry", `{"features":{},"mounts":[42]}`, "mounts[0]"},
+		{"array entry", `{"features":{},"mounts":[[]]}`, "native string or object"},
+		{"null entry", `{"features":{},"mounts":[null]}`, "native string or object"},
+		{"empty string", `{"features":{},"mounts":[""]}`, "mount string"},
+		{"unassessable destination", `{"features":{},"mounts":["type=bind,source=/synthetic"]}`, "cannot assess mount without a destination"},
+		{"ambiguous destinations", `{"features":{},"mounts":["type=bind,target=/one,dst=/two"]}`, "cannot assess differing repeated mount destinations"},
+		{"object missing type", `{"features":{},"mounts":[{"target":"/data"}]}`, "type must be bind or volume"},
+		{"object bad type", `{"features":{},"mounts":[{"type":"tmpfs","target":"/data"}]}`, "type must be bind or volume"},
+		{"object missing target", `{"features":{},"mounts":[{"type":"bind"}]}`, "nonempty native target"},
+		{"object nonstring source", `{"features":{},"mounts":[{"type":"bind","source":false,"target":"/data"}]}`, "fields must be strings"},
+		{"object readonly", `{"features":{},"mounts":[{"type":"bind","target":"/data","readonly":true}]}`, "only type, source and target"},
+		{"object readOnly", `{"features":{},"mounts":[{"type":"bind","target":"/data","readOnly":true}]}`, "only type, source and target"},
+		{"empty mounts", `{"features":{},"mounts":[]}`, "required @devcontainers/cli 0.90.0"},
+		{"anonymous volume", `{"features":{},"mounts":[{"type":"volume","target":"/data"}]}`, "required @devcontainers/cli 0.90.0"},
 		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "required @devcontainers/cli 0.90.0"},
 		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "required @devcontainers/cli 0.90.0"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile := t.TempDir(), t.TempDir()
 			writeFile(t, filepath.Join(profile, "devcontainer.json"), scenario.fragment, 0600)
+			writeFile(t, filepath.Join(workspace, ".devcontainer.json"), `{"image":"synthetic"}`, 0600)
 			_, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
 				WorkspaceFolder: workspace, ProfileFolder: profile,
 			})

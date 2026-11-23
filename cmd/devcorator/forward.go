@@ -223,7 +223,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		var effective profiles.ProfilesDefinition
 		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
 			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
-			AdditionalInputs: invocation.additional,
+			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}, featureDiagnostics{stderr})
 
 		if err != nil {
@@ -258,9 +258,9 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			switch result.Reuse {
 			case "reused":
-				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected profile's Features are not installed anew and installed customization may differ.\n", result.ContainerID)
+				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected profile's Features are not installed anew, runtime mounts are not updated and installed customization may differ.\n", result.ContainerID)
 			case "unknown":
-				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected profile's Features were installed anew.")
+				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected profile's Features were installed anew or runtime mounts were applied.")
 			}
 		}
 
