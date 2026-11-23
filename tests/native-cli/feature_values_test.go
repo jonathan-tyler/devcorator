@@ -75,8 +75,11 @@ func (parent *campaign) featureValues(t *testing.T) {
 						"features": map[string]any{"./value": json.RawMessage(test.raw)}, "mounts": mounts,
 					})
 				} else {
-					config := labtest.Decode[map[string]any](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
-					config["mounts"] = mounts
+					config := labtest.Decode[map[string]json.RawMessage](t, c.Read(name+" project/.devcontainer/devcontainer.json"))
+					encodedMounts, err := json.Marshal(mounts)
+
+					labtest.Must(t, err)
+					config["mounts"] = encodedMounts
 					c.JSON(name+" project/.devcontainer/devcontainer.json", config)
 				}
 
