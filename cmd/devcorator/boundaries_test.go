@@ -85,6 +85,7 @@ func TestNativeInvalidOptionsRemainDelegated(t *testing.T) {
 
 	for _, options := range [][]string{
 		{"--no-no-mount-workspace-git-root", "false"},
+		{"--no-mount-workspace-git-root", "child", "--native-option=value"},
 		{"--mount-workspace-git-root=not-a-boolean"},
 		{"--remote-env=invalid"},
 		{"--future-native-option", "value"},
@@ -119,6 +120,35 @@ func TestNativeInvalidOptionsRemainDelegated(t *testing.T) {
 
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("missing wrapper value reached native execution")
+	}
+}
+
+func TestNativeEmptyPathValuesReachNative(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, test := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"up", "--workspace-folder", ""}, []string{"up", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--workspace-folder", ""}},
+		{[]string{"build", "--docker-path", ""}, []string{"build", "--docker-compose-path", "podman-compose", "--docker-path", ""}},
+	} {
+		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
+			command, path := controlledCommand(t, binary, test.args...)
+			command.Env = append(command.Env, "ENDPOINT_EXIT=41", "ENDPOINT_STDOUT=native rejection\n")
+			var stdout, stderr bytes.Buffer
+			command.Stdout, command.Stderr = &stdout, &stderr
+			err := command.Run()
+			exit, ok := err.(*exec.ExitError)
+
+			if !ok || exit.ExitCode() != 41 || stdout.String() != "native rejection\n" || stderr.String() != "native diagnostics\n" {
+				t.Fatalf("native failure replaced: %v stdout=%q stderr=%q", err, &stdout, &stderr)
+			}
+
+			if got := observe(t, path); !reflect.DeepEqual(got.Args, test.want) {
+				t.Fatalf("native value changed: %q want %q", got.Args, test.want)
+			}
+		})
 	}
 }
 
