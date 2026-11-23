@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // Project keeps the source definition associated with its local workspace, not its container path.
@@ -44,14 +45,14 @@ func ProjectWorkspace(config string) string {
 	return ""
 }
 
-// ProjectName admits native single-container definitions without applying the profile allowlist.
+// ProjectName extracts an optional display label from supported single-container definitions.
+// Label usability does not establish native validity or apply the profile name policy.
 func ProjectName(object map[string]json.RawMessage) (string, error) {
 	var name string
+	_ = json.Unmarshal(object["name"], &name)
 
-	if raw, present := object["name"]; present {
-		if json.Unmarshal(raw, &name) != nil || string(raw) == "null" {
-			return "", fmt.Errorf("project name must be a string")
-		}
+	if strings.TrimSpace(name) == "" {
+		name = ""
 	}
 
 	if _, compose := object["dockerComposeFile"]; compose {

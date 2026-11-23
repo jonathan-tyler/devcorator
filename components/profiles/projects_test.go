@@ -102,3 +102,52 @@ func TestNonstandardConfigRequiresExplicitWorkspace(t *testing.T) {
 		t.Fatalf("explicit workspace association: %+v %v", project, err)
 	}
 }
+
+func TestProjectLabelsFallBackWithoutChangingSourceIdentity(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		member string
+		label  string
+	}{
+		{name: "absent", label: "workspace"},
+		{name: "null", member: `,"name":null`, label: "workspace"},
+		{name: "number", member: `,"name":42`, label: "workspace"},
+		{name: "boolean", member: `,"name":false`, label: "workspace"},
+		{name: "object", member: `,"name":{}`, label: "workspace"},
+		{name: "array", member: `,"name":["label"]`, label: "workspace"},
+		{name: "empty", member: `,"name":""`, label: "workspace"},
+		{name: "blank", member: `,"name":" \t\n"`, label: "workspace"},
+		{name: "usable", member: `,"name":"  Project name  "`, label: "  Project name  "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			workspace := filepath.Join(root, "workspace")
+			config := filepath.Join(workspace, ".devcontainer.json")
+			original := "{ // native JSONC\n\"image\":\"native\"" + test.member + ",}"
+
+			if err := os.Mkdir(workspace, 0700); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(config, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+
+			project, err := profiles.ResolveProject(config, "")
+
+			if err != nil || project.Config != config || project.Workspace != workspace || project.Name != test.label {
+				t.Fatalf("label or identity: %+v %v", project, err)
+			}
+
+			projects, issues, err := profiles.DiscoverProjects(root)
+
+			if err != nil || len(issues) != 0 || !reflect.DeepEqual(projects, []profiles.Project{project}) {
+				t.Fatalf("discovery differs from explicit resolution: %+v %v %v", projects, issues, err)
+			}
+
+			if data, err := os.ReadFile(config); err != nil || string(data) != original {
+				t.Fatalf("source changed: %v", err)
+			}
+		})
+	}
+}

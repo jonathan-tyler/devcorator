@@ -163,6 +163,89 @@ func TestExplicitConfigBypassesPickerAndWorkspaceOverridesLayout(t *testing.T) {
 	}
 }
 
+func TestExplicitProjectNamesReachControlledConsumerUnchanged(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, selection := range []string{"config", "override-config", "config-and-override"} {
+		for _, name := range []struct {
+			label  string
+			member string
+			value  any
+		}{
+			{label: "absent"},
+			{label: "null", member: `,"name":null`},
+			{label: "number", member: `,"name":42`, value: float64(42)},
+			{label: "boolean", member: `,"name":false`, value: false},
+			{label: "object", member: `,"name":{}`, value: map[string]any{}},
+			{label: "array", member: `,"name":["label"]`, value: []any{"label"}},
+			{label: "blank", member: `,"name":" \t"`, value: " \t"},
+			{label: "usable", member: `,"name":"  Usable name  "`, value: "  Usable name  "},
+		} {
+			t.Run(selection+"/"+name.label, func(t *testing.T) {
+				command, observation := controlledCommand(t, binary, "read-configuration", "--profile", "./profile", "--workspace-folder", "./chosen workspace")
+				temporary := t.TempDir()
+				command.Env = append(command.Env, "TMPDIR="+temporary, "ENDPOINT_EXIT=37", "ENDPOINT_STDOUT=controlled response\n")
+				workspace := filepath.Join(command.Dir, "chosen workspace")
+
+				if err := os.Mkdir(workspace, 0700); err != nil {
+					t.Fatal(err)
+				}
+
+				definition := "{ // native JSONC\n\"image\":\"selected-image\"" + name.member + ",}"
+				config := projectFile(t, command.Dir, "selected/.devcontainer.json", definition)
+				profile := projectFile(t, command.Dir, "profile/devcontainer.json", `{"name":"Profile label","features":{}}`)
+				lock := projectFile(t, command.Dir, "selected/.devcontainer-lock.json", `{"features":{}}`)
+				projectFile(t, command.Dir, "other/.devcontainer.json", `{"image":"must-not-select"}`)
+				sources := map[string]string{config: definition, profile: `{"name":"Profile label","features":{}}`, lock: `{"features":{}}`}
+
+				if selection == "config-and-override" {
+					override := projectFile(t, command.Dir, "override.json", definition)
+					sources[override] = definition
+					sources[config] = `{"image":"identity-only","name":null}`
+					projectFile(t, command.Dir, "selected/.devcontainer.json", sources[config])
+					command.Args = append(command.Args, "--config", config, "--override-config", override)
+				} else {
+					command.Args = append(command.Args, "--"+selection, config)
+				}
+
+				var stdout, stderr bytes.Buffer
+				command.Stdout, command.Stderr = &stdout, &stderr
+				err := command.Run()
+				exit, ok := err.(*exec.ExitError)
+
+				if !ok || exit.ExitCode() != 37 || stdout.String() != "controlled response\n" || !strings.Contains(stderr.String(), "native diagnostics\n") {
+					t.Fatalf("consumer status/streams: %v stdout=%q stderr=%q", err, &stdout, &stderr)
+				}
+
+				observed := observe(t, observation)
+				_, present := observed.Config["name"]
+
+				if present != (name.member != "") || !reflect.DeepEqual(observed.Config["name"], name.value) || observed.Config["image"] != "selected-image" {
+					t.Fatalf("native name or selected contents changed: %v", observed.Config)
+				}
+
+				if observed.Config["workspaceMount"] != "source="+workspace+",target=/workspaces/chosen workspace,type=bind" || !strings.Contains(stderr.String(), fmt.Sprintf("Selected project config %q — workspace %q", config, workspace)) {
+					t.Fatalf("source/workspace identity changed: %+v stderr=%q", observed, &stderr)
+				}
+
+				for source, original := range sources {
+					if data, err := os.ReadFile(source); err != nil || string(data) != original {
+						t.Fatalf("source changed: %s: %v", source, err)
+					}
+				}
+
+				for _, directory := range []string{temporary, strings.TrimPrefix(command.Env[1], "HOME=")} {
+					entries, err := os.ReadDir(directory)
+
+					if err != nil || len(entries) != 0 {
+						t.Fatalf("left staged/settings state in %s: %v %v", directory, entries, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, error) {
 	t.Helper()
 	return terminalChoices(t, command, []terminalInput{{"Select project configuration", keys}})
@@ -234,60 +317,76 @@ func terminalChoices(t *testing.T, command *exec.Cmd, inputs []terminalInput) (s
 func TestIntegratedTerminalPickerSelectsOpaqueIdentityAndCancelsSafely(t *testing.T) {
 	binary := forwardingBinary(t)
 
-	for _, cancel := range []bool{false, true} {
-		t.Run(fmt.Sprint(cancel), func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--profile", "./profile")
-			temporary := t.TempDir()
-			command.Env = append(command.Env, "TMPDIR="+temporary)
-			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
-			first := projectFile(t, command.Dir, "project one/.devcontainer/first/devcontainer.json", `{"name":"same name","image":"first-image"}`)
-			second := projectFile(t, command.Dir, "project two/.devcontainer/second/devcontainer.json", `{"name":"same name","image":"second-image"}`)
-			var stdout bytes.Buffer
-			command.Stdout = &stdout
-			keys := "\x1b[B\r"
+	for _, labels := range []struct {
+		name, firstRoot, secondRoot, firstName, secondName, label string
+	}{
+		{"usable", "project one", "project two", `"same name"`, `"same name"`, "same name"},
+		{"fallback same workspace", "shared project", "shared project", `null`, `42`, "shared project"},
+		{"fallback same basename", "left/shared", "right/shared", `{}`, `false`, "shared"},
+	} {
+		for _, cancel := range []bool{false, true} {
+			t.Run(labels.name+"/"+fmt.Sprint(cancel), func(t *testing.T) {
+				command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--profile", "./profile")
+				temporary := t.TempDir()
+				command.Env = append(command.Env, "TMPDIR="+temporary)
+				projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
+				firstDefinition := `{"name":` + labels.firstName + `,"image":"first-image"}`
+				secondDefinition := `{"name":` + labels.secondName + `,"image":"second-image"}`
+				first := projectFile(t, command.Dir, labels.firstRoot+"/.devcontainer/first/devcontainer.json", firstDefinition)
+				second := projectFile(t, command.Dir, labels.secondRoot+"/.devcontainer/second/devcontainer.json", secondDefinition)
+				var stdout bytes.Buffer
+				command.Stdout = &stdout
+				keys := "\x1b[B\r"
 
-			if cancel {
-				keys = "\x03"
-			}
-
-			transcript, err := terminalSelection(t, command, keys)
-
-			if cancel {
-				if err == nil || stdout.Len() != 0 {
-					t.Fatalf("cancellation: %v stdout=%s", err, &stdout)
+				if cancel {
+					keys = "\x03"
 				}
 
-				if _, err := os.Stat(observation); !os.IsNotExist(err) {
-					t.Fatal("cancellation delegated native effects")
+				transcript, err := terminalSelection(t, command, keys)
+
+				if cancel {
+					if err == nil || stdout.Len() != 0 {
+						t.Fatalf("cancellation: %v stdout=%s", err, &stdout)
+					}
+
+					if _, err := os.Stat(observation); !os.IsNotExist(err) {
+						t.Fatal("cancellation delegated native effects")
+					}
+				} else {
+					if err != nil {
+						t.Fatalf("terminal picker: %v transcript=%q", err, transcript)
+					}
+
+					observed := observe(t, observation)
+
+					if observed.Config["image"] != "second-image" || stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" {
+						t.Fatalf("selected identity/stdout: %v %q", observed.Config, stdout.String())
+					}
+
+					if !strings.Contains(transcript, first) || !strings.Contains(transcript, second) || !strings.Contains(transcript, labels.label) || !strings.Contains(transcript, filepath.Join(command.Dir, labels.firstRoot)) || !strings.Contains(transcript, filepath.Join(command.Dir, labels.secondRoot)) {
+						t.Fatalf("ambiguous presentation: %q", transcript)
+					}
 				}
-			} else {
-				if err != nil {
-					t.Fatalf("terminal picker: %v transcript=%q", err, transcript)
+
+				for source, original := range map[string]string{first: firstDefinition, second: secondDefinition} {
+					if data, err := os.ReadFile(source); err != nil || string(data) != original {
+						t.Fatalf("picker changed source: %s: %v", source, err)
+					}
 				}
 
-				observed := observe(t, observation)
+				home := strings.TrimPrefix(command.Env[1], "HOME=")
+				entries, err := os.ReadDir(home)
 
-				if observed.Config["image"] != "second-image" || stdout.String() != "{\"outcome\":\"success\",\"containerId\":\"controlled-container\"}\n" {
-					t.Fatalf("selected identity/stdout: %v %q", observed.Config, stdout.String())
+				if err != nil || len(entries) != 0 {
+					t.Fatalf("picker persisted a last choice: %v %v", entries, err)
 				}
 
-				if !strings.Contains(transcript, first) || !strings.Contains(transcript, second) || !strings.Contains(transcript, "same name") {
-					t.Fatalf("ambiguous presentation: %q", transcript)
+				staged, err := os.ReadDir(temporary)
+
+				if err != nil || len(staged) != 0 {
+					t.Fatalf("picker left staged state: %v %v", staged, err)
 				}
-			}
-
-			home := strings.TrimPrefix(command.Env[1], "HOME=")
-			entries, err := os.ReadDir(home)
-
-			if err != nil || len(entries) != 0 {
-				t.Fatalf("picker persisted a last choice: %v %v", entries, err)
-			}
-
-			staged, err := os.ReadDir(temporary)
-
-			if err != nil || len(staged) != 0 {
-				t.Fatalf("picker left staged state: %v %v", staged, err)
-			}
-		})
+			})
+		}
 	}
 }

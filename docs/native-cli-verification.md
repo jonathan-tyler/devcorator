@@ -147,6 +147,39 @@ and synthetic auth error paths. The live campaign is representative interoperabi
 proof, not every upstream flag, Docker/Compose support, private authentication or
 agent usefulness. Source-only tests cannot replace it.
 
+## Project-name processing without installation
+
+For optional project-name validity, run the independent process comparison inside
+the canonical development environment. It does not need a registry, installed
+Feature, built project image, or target container. Hold the existing shared
+coordination slot on the host around entry and execution, as for the campaign
+above, and stop the owned development subject from the host afterward.
+
+From the repository root inside the development environment:
+
+```bash
+set -euo pipefail
+export FEATURE_OUTPUT
+FEATURE_OUTPUT=$(mktemp -d "$PWD/tests/output/project-names.XXXXXX")
+export FEATURE_OWNER
+FEATURE_OWNER=$(basename "$FEATURE_OUTPUT")
+DEVCORATOR_LIVE=1 go test -count=1 -v -timeout=10m ./tests/native-cli \
+  -run '^TestProjectNameProcessing$'
+```
+
+This compares direct admitted CLI and explicit-profile wrapper inspection for
+omitted, string, null, numeric, boolean, object, array, empty and blank project
+names. Config-only, override-only and combined selections use JSONC source and
+explicit workspace paths; the combined case distinguishes config identity from
+effective override content. Native failure is an observed outcome, not a test
+assumption that every name is valid. Status and native error diagnostics, or the
+successful name, image and workspace substitution, must agree.
+
+The same check uses real PTYs to select duplicate usable labels and fallback
+workspace labels, then cancels startup before delegation. It retains separate
+stdout, terminal transcripts, source/settings/staging snapshots and engine-event
+observations under its output directory. Presentation is not a runtime identity.
+
 The direct native `up` baseline uses `--no-lockfile` to avoid an intentional
 authoring write. Wrapped automatic overlays run without that opt-out and must
 preserve the source lockfile. Both retain the same native Feature graph semantics.

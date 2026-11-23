@@ -34,6 +34,8 @@ func TestProfileValidationPrecedesFacilities(t *testing.T) {
 		{"null features", `{"features":null}`, "features must be an object"},
 		{"wrong options", `{"features":{"./proof":42}}`, "native boolean, string or object"},
 		{"unsupported build", `{"features":{},"build":{}}`, "unsupported profile field"},
+		{"null profile name", `{"name":null,"features":{}}`, "profile name must be a string"},
+		{"numeric profile name", `{"name":42,"features":{}}`, "profile name must be a string"},
 		{"image override", `{"features":{},"image":"unexpected"}`, "unsupported profile field"},
 		{"null mounts", `{"features":{},"mounts":null}`, "mounts must be an array"},
 		{"object mounts", `{"features":{},"mounts":{}}`, "mounts must be an array"},
