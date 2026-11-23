@@ -202,6 +202,14 @@ func (parent *campaign) localInstalledOrder(t *testing.T) {
 	features := map[string]any{"./a-ordered": map[string]any{}, "./z-support": map[string]any{}}
 	project := c.project("ordered", features)
 	profile := c.profile("ordered", features)
+	mountSource := c.Path("ordered mount")
+
+	c.Write("ordered mount/payload", []byte("profile runtime bytes\n"), 0600)
+	c.JSON("ordered profile/devcontainer.json", map[string]any{
+		"features": features,
+		"mounts":   []string{"source=" + mountSource + ",target=/metadata-runtime-proof,type=bind,readonly"},
+	})
+
 	originals := map[string]string{}
 	edges := map[string]string{"project-ordered\n": "project-support\n", "profile-ordered\n": "profile-support\n"}
 
@@ -213,7 +221,7 @@ func (parent *campaign) localInstalledOrder(t *testing.T) {
 			`, "installsAfter": [ "./z-supp\u006frt", "./unselected" ]`)
 	}
 
-	c.protect("ordered", project, profile)
+	c.protect("ordered", project, profile, mountSource)
 	c.preparedMetadata("ordered", project, profile, originals, edges)
 	id := c.start("ordered", c.binary, project, "--profile", profile)
 	installed := strings.Fields(c.Run("ordered-installed", "podman", "exec", id, "cat", "/usr/local/share/local-feature-markers"))
@@ -229,6 +237,14 @@ func (parent *campaign) localInstalledOrder(t *testing.T) {
 
 	config := strings.TrimSpace(c.Run("ordered-effective-config", "podman", "inspect", "--format", `{{index .Config.Labels "devcorator.effective-config"}}`, id))
 	c.assertStagedMetadata("ordered-installed", config, originals, edges)
+	c.Equal(c.Run("ordered-mounted-bytes", "podman", "exec", id, "cat", "/metadata-runtime-proof/payload"), "profile runtime bytes\n")
+	c.Equal(strings.TrimSpace(c.Run("ordered-mount-identity", "podman", "inspect", "--format",
+		`{{range .Mounts}}{{if eq .Destination "/metadata-runtime-proof"}}{{.Type}} {{.Source}} {{.RW}}{{end}}{{end}}`, id)), "bind "+mountSource+" false")
+	_, diagnostic, err := c.Command(labtest.Context(), "ordered-readonly-denial", "podman", "exec", id,
+		"sh", "-c", "printf changed > /metadata-runtime-proof/payload")
+
+	c.Equal(err != nil, true)
+	c.Contains(diagnostic, "Read-only file system")
 }
 
 func (c *campaign) preparedMetadata(name, project, profile string, originals, edges map[string]string) {
