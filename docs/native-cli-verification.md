@@ -53,7 +53,7 @@ The campaign checks:
 - Explicit profiles and repeated additional Features on `up`, `build` and
   `read-configuration`, project option precedence, conflict rejection, plain
   redirected warnings and a real stderr-only Linux PTY with separate JSON stdout.
-- Direct-native, profile and repeated-additional value comparisons using a local
+- Direct-native configuration, profile and repeated-additional value comparisons using a local
   synthetic Feature. Default and explicit string/boolean options have independent
   installed-byte assertions. Scalar, null, array, nested and large numeric values
   record native acceptance or rejection and require wrapper parity, not universal
@@ -99,6 +99,10 @@ preservation sentinel and exact-ID cleanup. Each `value-*-observation.json` reco
 the literal input, native status/outcome and independently read installed bytes;
 per-command streams retain the native rejection details. These observations do not
 replace controlled process tests for lossless raw forwarding before native parsing.
+The configuration comparator matches wrapped `up`'s native configuration entry.
+A separate `native-additional` observation exercises the native JSON flag parser;
+its handling of nested objects can differ from the native configuration parser.
+Do not coerce values or require those distinct native entry paths to agree.
 
 For the reuse and command-effect slice, append
 `-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel

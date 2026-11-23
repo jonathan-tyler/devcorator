@@ -16,6 +16,7 @@ type valueObservation struct {
 	Input     json.RawMessage `json:"input"`
 	ExitCode  int             `json:"exitCode"`
 	Outcome   string          `json:"outcome"`
+	Message   string          `json:"message,omitempty"`
 	Installed string          `json:"installed"`
 }
 
@@ -55,18 +56,26 @@ func (parent *campaign) featureValues(t *testing.T) {
 			c := c.with(t)
 			var baseline valueObservation
 
-			for _, mode := range []string{"direct", "profile", "additional"} {
+			for _, mode := range []string{"direct", "profile", "additional", "native-additional"} {
 				name := "value-" + test.name + "-" + mode
-				project := c.project(name, map[string]any{})
+				features := map[string]any{}
+
+				if mode == "direct" {
+					features["./value"] = json.RawMessage(test.raw)
+				}
+
+				project := c.project(name, features)
 				profile := c.profile(name, map[string]any{"./value": json.RawMessage(test.raw)})
 				c.Copy(c.Path("value-sources/probe"), filepath.Join(project, ".devcontainer/value"))
 				c.Copy(c.Path("value-sources/probe"), filepath.Join(profile, "value"))
 				c.protect(name, project, profile, c.Path("settings"), c.Path("registry-auth.json"))
 				selection := `{"./value":` + test.raw + `}`
 				program := "devcontainer"
-				options := []string{"--additional-features", selection, "--no-lockfile"}
+				options := []string{"--no-lockfile"}
 
-				if mode != "direct" {
+				if mode == "native-additional" {
+					options = append(options, "--additional-features", selection)
+				} else if mode != "direct" {
 					program = c.binary
 					options = []string{"--profile", profile}
 
@@ -84,6 +93,7 @@ func (parent *campaign) featureValues(t *testing.T) {
 				result := labtest.Decode[struct {
 					Outcome     string `json:"outcome"`
 					ContainerID string `json:"containerId"`
+					Message     string `json:"message"`
 				}](t, []byte(out))
 
 				observation := valueObservation{Input: json.RawMessage(test.raw), Outcome: result.Outcome}
@@ -96,7 +106,14 @@ func (parent *campaign) featureValues(t *testing.T) {
 					}
 
 					observation.ExitCode = exit.ExitCode()
+					observation.Message = result.Message
 					c.Equal(result.Outcome, "error")
+
+					if result.Message == "" {
+						t.Fatal("native rejection omitted its cause")
+					}
+
+					c.Contains(diagnostics, result.Message)
 					c.Contains(diagnostics, "devcontainer")
 					c.Equal(strings.TrimSpace(c.Run(name+"-no-target", "podman", "ps", "-aq", "--no-trunc",
 						"--filter", "label=devcontainer.local_folder="+project)), "")
@@ -117,7 +134,7 @@ func (parent *campaign) featureValues(t *testing.T) {
 
 				if mode == "direct" {
 					baseline = observation
-				} else {
+				} else if mode != "native-additional" {
 					c.Equal(observation, baseline)
 				}
 
