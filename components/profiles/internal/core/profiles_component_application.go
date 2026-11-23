@@ -157,17 +157,6 @@ func validateProfile(profile map[string]json.RawMessage) error {
 			if json.Unmarshal(value, &features) != nil || features == nil {
 				return fmt.Errorf("profile features must be an object")
 			}
-
-			for reference, options := range features {
-				var value any
-				_ = json.Unmarshal(options, &value)
-
-				switch value.(type) {
-				case bool, string, map[string]any:
-				default:
-					return fmt.Errorf("profile Feature %q must have native boolean, string or object options", reference)
-				}
-			}
 		case "mounts":
 			if _, err := ProfileMounts(value); err != nil {
 				return err

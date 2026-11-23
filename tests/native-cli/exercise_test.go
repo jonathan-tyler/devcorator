@@ -78,17 +78,34 @@ func openCampaign(t *testing.T, directory string) *campaign {
 func TestNativeCLI(t *testing.T) {
 	c := openCampaign(t, "native-cli")
 
-	c.publishMarkers()
 	t.Run("NativeReferences", c.nativeReferences)
-	t.Run("Reuse", c.reuse)
-	t.Run("CommandEffects", c.commandEffects)
-	t.Run("MonorepoParentBuilds", c.monorepoParentBuilds)
-	t.Run("ProjectConfigurations", c.projectConfigurations)
-	t.Run("ProjectDiscovery", c.projectDiscovery)
-	t.Run("Forwarding", c.forwarding)
-	t.Run("Settings", c.settings)
-	t.Run("AdditionalFeatures", c.additional)
-	t.Run("NativeGraph", c.graph)
+	t.Run("FeatureValues", c.featureValues)
+	published := false
+
+	for _, scenario := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"Reuse", c.reuse},
+		{"CommandEffects", c.commandEffects},
+		{"MonorepoParentBuilds", c.monorepoParentBuilds},
+		{"ProjectConfigurations", c.projectConfigurations},
+		{"ProjectDiscovery", c.projectDiscovery},
+		{"Forwarding", c.forwarding},
+		{"Settings", c.settings},
+		{"AdditionalFeatures", c.additional},
+		{"NativeGraph", c.graph},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			// Local value probes need no registry; publish only for a selected consumer.
+			if !published {
+				c.with(t).publishMarkers()
+				published = true
+			}
+
+			scenario.run(t)
+		})
+	}
 }
 
 func (c *campaign) with(t *testing.T) *campaign {

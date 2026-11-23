@@ -59,6 +59,12 @@ The campaign checks:
   colliding local reference text and profile-local ordering. Native-invalid and
   missing tarball references remain errors; conflicting additional options do not
   contact the fixture or create subjects/images.
+- Direct-native configuration, profile and repeated-additional value comparisons using a local
+  synthetic Feature. Default and explicit string/boolean options have independent
+  installed-byte assertions. Scalar, null, array, nested and large numeric values
+  record native acceptance or rejection and require wrapper parity, not universal
+  native support. Rejected cases must leave no target and preserve source,
+  settings and lockfile bytes just like positive cases.
 - Native dependency deduplication, different option/version installations,
   hard/soft ordering and cycle outcomes, compared with independently read installed
   marker lines. Restart reuse preserves the exact target and installed markers.
@@ -116,6 +122,22 @@ The output parent must exist; the test refuses an existing `native-references` c
 Both entry points also compare a profile read-only runtime binding with its native
 equivalent alongside HTTPS and local Feature installation. Exact-ID inspection and
 target reads establish the source, destination, access mode and mounted bytes.
+
+For the independently selectable value slice, append
+`-test.run '^TestNativeCLI/FeatureValues$'`. It uses local Feature source copies
+without publishing markers or requiring a registry, while retaining the canonical lab, tool identity,
+preservation sentinel and exact-ID cleanup. Each `value-*-observation.json` records
+the literal input, native status/outcome and independently read installed bytes;
+per-command streams retain the native rejection details. These observations do not
+replace controlled process tests for lossless raw forwarding before native parsing.
+The configuration comparator matches wrapped `up`'s native configuration entry.
+A separate `native-additional` observation exercises the native JSON flag parser;
+its handling of nested objects can differ from the native configuration parser.
+Do not coerce values or require those distinct native entry paths to agree.
+The value probes also compare a profile-provided read-only runtime binding with
+the equivalent project binding on the native and additional-input routes. Exact
+mount inspection and independent payload reads establish runtime availability
+without including that payload in the installed Feature values.
 
 For the reuse and command-effect slice, append
 `-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel
