@@ -23,13 +23,16 @@ import (
 // The server lives in the lab process: native downloads use loopback, not an external service.
 func (c *campaign) referenceServer() (string, func() int) {
 	c.referenceFeature("https-feature", "https", "archive-source", nil)
+
 	var payload bytes.Buffer
 	compressed := gzip.NewWriter(&payload)
 	archive := tar.NewWriter(compressed)
 
 	for _, name := range []string{"devcontainer-feature.json", "install.sh", "resource.txt"} {
 		data := c.Read("https-feature/" + name)
+
 		labtest.Must(c.T, archive.WriteHeader(&tar.Header{Name: name, Mode: 0755, Size: int64(len(data))}))
+
 		_, err := archive.Write(data)
 
 		labtest.Must(c.T, err)
@@ -38,6 +41,7 @@ func (c *campaign) referenceServer() (string, func() int) {
 	labtest.Must(c.T, archive.Close())
 	labtest.Must(c.T, compressed.Close())
 	c.Write("https-feature.tgz", payload.Bytes(), 0600)
+
 	var mutex sync.Mutex
 	var requests []string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,13 +69,17 @@ func (c *campaign) referenceServer() (string, func() int) {
 	c.T.Cleanup(func() {
 		server.Close()
 		mutex.Lock()
+
 		defer mutex.Unlock()
+
 		c.JSON("reference-requests.json", requests)
 	})
 
 	return server.URL, func() int {
 		mutex.Lock()
+
 		defer mutex.Unlock()
+
 		return len(requests)
 	}
 }
@@ -97,6 +105,7 @@ func (c *campaign) referenceFeature(directory, marker, resource string, extra ma
 
 func featureJSON(t *testing.T, features map[string]any) string {
 	t.Helper()
+
 	data, err := json.Marshal(features)
 
 	labtest.Must(t, err)
@@ -112,6 +121,7 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 	for _, source := range []string{"project", "profile", "additional"} {
 		t.Run(source, func(t *testing.T) {
 			c := c.with(t)
+
 			var observed [][]string
 
 			for _, mode := range []string{"direct", "wrapped"} {
@@ -135,6 +145,7 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 				c.referenceFeature(configRoot+"additional", "additional-local", "additional-source", nil)
 				c.referenceFeature(profileRoot+"support", "support", "profile-support-source", nil)
 				c.referenceFeature(profileRoot+"local", "profile-local", "profile-source", map[string]any{"installsAfter": []string{"./support"}})
+
 				program := c.binary
 				options := []string{"--profile", relative(t, c.Repo, profile), "--additional-features", featureJSON(t, additionalFeatures)}
 
@@ -154,6 +165,7 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 				}
 
 				c.protect(name, project, profile)
+
 				before := requestCount()
 				id := c.start(name, program, project, options...)
 				installed := strings.Fields(c.Run(name+"-resources", "podman", "exec", id, "cat", "/usr/local/share/native-reference-markers"))
@@ -188,7 +200,7 @@ func (c *campaign) rejectReferences(origin string, requestCount func() int) {
 	beforeSubjects := c.Run("reference-rejection-subjects-before", "podman", "ps", "-aq", "--no-trunc")
 	beforeImages := c.Run("reference-rejection-images-before", "podman", "images", "-aq", "--no-trunc")
 
-	for index, reference := range []string{origin + "/not-an-archive", origin + "/missing.tgz"} {
+	for index, reference := range []string{origin + "/not-an-archive", origin + "/devcontainer-feature-missing.tgz"} {
 		var codes []int
 
 		for _, mode := range []string{"direct", "wrapped"} {
@@ -202,7 +214,9 @@ func (c *campaign) rejectReferences(origin string, requestCount func() int) {
 				args = append(args, "--profile", profile)
 			}
 
+			beforeRequests := requestCount()
 			out, diagnostics, err := c.Command(labtest.Context(), name, program, args...)
+
 			var exit *exec.ExitError
 
 			if !errors.As(err, &exit) {
@@ -213,6 +227,7 @@ func (c *campaign) rejectReferences(origin string, requestCount func() int) {
 			c.Equal(labtest.Decode[map[string]any](c.T, []byte(out))["outcome"], "error")
 			c.Contains(out+diagnostics, reference)
 			c.Equal(strings.Contains(out+diagnostics, "Warning: project options win"), false)
+			c.Equal(requestCount() > beforeRequests, index == 1)
 		}
 
 		c.Equal(codes[0], codes[1])
