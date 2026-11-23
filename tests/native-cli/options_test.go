@@ -216,7 +216,7 @@ func (c *nativeOptions) wrapperSelectors(t *testing.T) {
 
 	child.Equal(selected.Code, 0)
 	child.Contains(selected.Stdout, `"features":{}`)
-	child.Contains(selected.Stderr, "Selected project")
+	child.Equal(strings.Contains(selected.Stderr, "Select project configuration"), false)
 
 	observed := strings.Split(strings.TrimSuffix(string(child.Read("selected.argv")), "\x00"), "\x00")
 	joined := strings.Join(observed, "\n")
