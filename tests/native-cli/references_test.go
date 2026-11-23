@@ -20,6 +20,13 @@ import (
 	"github.com/jonathan-tyler/devcorator/tests/internal/labtest"
 )
 
+// HTTPS references need no registry service or published OCI fixture.
+func TestNativeReferences(t *testing.T) {
+	c := openCampaign(t, "native-references")
+
+	c.nativeReferences(t)
+}
+
 // The server lives in the lab process: native downloads use loopback, not an external service.
 func (c *campaign) referenceServer() (string, func() int) {
 	c.referenceFeature("https-feature", "https", "archive-source", nil)
@@ -145,6 +152,13 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 				c.referenceFeature(configRoot+"additional", "additional-local", "additional-source", nil)
 				c.referenceFeature(profileRoot+"support", "support", "profile-support-source", nil)
 				c.referenceFeature(profileRoot+"local", "profile-local", "profile-source", map[string]any{"installsAfter": []string{"./support"}})
+				c.Write(profileRoot+"runtime-input/payload", []byte("runtime-source\n"), 0600)
+
+				mounts := []string{"type=bind,source=" + profile + "/runtime-input,target=/reference-input,readonly"}
+
+				c.JSON(profileRoot+"devcontainer.json", map[string]any{
+					"features": profileFeatures, "mounts": mounts,
+				})
 
 				program := c.binary
 				options := []string{"--profile", relative(t, c.Repo, profile), "--additional-features", featureJSON(t, additionalFeatures)}
@@ -162,6 +176,10 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 
 					program = "devcontainer"
 					options = []string{"--additional-features", featureJSON(t, additionalFeatures)}
+					config := labtest.Decode[map[string]any](t, c.Read(configRoot+"devcontainer.json"))
+					config["mounts"] = mounts
+
+					c.JSON(configRoot+"devcontainer.json", config)
 				}
 
 				c.protect(name, project, profile)
@@ -178,12 +196,63 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 				slices.Sort(want)
 				c.Equal(installed, want)
 				observed = append(observed, installed)
+				c.Equal(strings.TrimSpace(c.Run(name+"-runtime-input", "podman", "exec", id, "cat", "/reference-input/payload")), "runtime-source")
+
+				inspected := labtest.Decode[[]struct {
+					Mounts []struct {
+						Source, Destination, Type string
+						RW                        bool
+					}
+				}](t, []byte(c.Run(name+"-mounts", "podman", "inspect", id)))
+
+				found := false
+
+				for _, mount := range inspected[0].Mounts {
+					if mount.Destination == "/reference-input" {
+						c.Equal(mount.Source, profile+"/runtime-input")
+						c.Equal(mount.Type, "bind")
+						c.Equal(mount.RW, false)
+						found = true
+					}
+				}
+
+				c.Equal(found, true)
+				_, denial, err := c.Command(labtest.Context(), name+"-runtime-readonly", "podman", "exec", id,
+					"sh", "-c", "printf changed > /reference-input/payload")
+
+				c.Equal(err != nil, true)
+				c.Contains(denial, "Read-only file system")
 
 				if source == "project" && mode == "wrapped" {
 					c.Contains(string(c.Read(name+".log")), "Warning: project options win")
 				}
 
 				c.Run(name+"-stop", "podman", "stop", id)
+
+				if source == "project" && mode == "wrapped" {
+					reusedProfile := c.Path(name + " reuse profile")
+
+					c.Copy(profile, reusedProfile)
+					c.JSON(name+" reuse profile/devcontainer.json", map[string]any{
+						"features": profileFeatures,
+						"mounts": append(append([]string{}, mounts...),
+							"type=bind,source="+profile+"/runtime-input,target=/reference-new,readonly"),
+					})
+					c.protect(name+"-reuse", reusedProfile)
+
+					reused := c.start(name+"-reuse", c.binary, project,
+						"--profile", reusedProfile, "--additional-features", featureJSON(t, additionalFeatures))
+
+					c.Equal(reused, id)
+					c.Contains(string(c.Read(name+"-reuse.log")), "runtime mounts are not updated")
+					c.Run(name+"-reuse-no-retrofit", "podman", "exec", id, "test", "!", "-e", "/reference-new/payload")
+
+					retained := strings.Fields(c.Run(name+"-reuse-resources", "podman", "exec", id, "cat", "/usr/local/share/native-reference-markers"))
+
+					slices.Sort(retained)
+					c.Equal(retained, want)
+					c.Run(name+"-reuse-stop", "podman", "stop", id)
+				}
 			}
 
 			c.Equal(observed[0], observed[1])

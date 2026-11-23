@@ -102,6 +102,21 @@ digest, request paths, separate native/wrapped streams/status and installed
 resource reads remain in the campaign output. Recognizing HTTPS syntax does not
 promise that arbitrary URLs are valid Features or reachable.
 
+The same HTTPS/local-origin checks can run independently inside an already bootstrapped
+canonical development lab, without starting a registry or publishing OCI fixtures.
+Hold the engine scheduling slot through the checks and owned development shutdown.
+Select a fresh output directory beneath ignored `tests/output/` and a unique owner:
+
+```sh
+DEVCORATOR_LIVE=1 FEATURE_OUTPUT=/absolute/owned/output FEATURE_OWNER=devcorator-reference-proof \
+  go test -count=1 -v -timeout=20m ./tests/native-cli -run '^TestNativeReferences$'
+```
+
+The output parent must exist; the test refuses an existing `native-references` child.
+Both entry points also compare a profile read-only runtime binding with its native
+equivalent alongside HTTPS and local Feature installation. Exact-ID inspection and
+target reads establish the source, destination, access mode and mounted bytes.
+
 For the reuse and command-effect slice, append
 `-test.run '^TestNativeCLI/(Reuse|CommandEffects)$'`. The shared setup and sentinel
 still run. Individual coherent subgroups can be selected with Go's slash-separated
