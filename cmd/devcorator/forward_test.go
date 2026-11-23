@@ -21,15 +21,16 @@ import (
 )
 
 type processObservation struct {
-	Args     []string
-	Cwd      string
-	Config   map[string]any
-	Metadata map[string]map[string]any
-	Engine   string
-	Payloads map[string]string
-	Terminal []bool
-	Input    string
-	Lock     string
+	Args          []string
+	Cwd           string
+	Config        map[string]any
+	Metadata      map[string]map[string]any
+	MetadataBytes map[string]string
+	Engine        string
+	Payloads      map[string]string
+	Terminal      []bool
+	Input         string
+	Lock          string
 }
 
 func TestMain(m *testing.M) {
@@ -44,7 +45,10 @@ func TestMain(m *testing.M) {
 		}
 
 		cwd, _ := os.Getwd()
-		observation := processObservation{Args: os.Args[1:], Cwd: cwd, Metadata: map[string]map[string]any{}, Payloads: map[string]string{}, Engine: os.Getenv("DEVCORATOR_DOCKER_PATH")}
+		observation := processObservation{
+			Args: os.Args[1:], Cwd: cwd, Metadata: map[string]map[string]any{},
+			MetadataBytes: map[string]string{}, Payloads: map[string]string{}, Engine: os.Getenv("DEVCORATOR_DOCKER_PATH"),
+		}
 
 		for _, stream := range []*os.File{os.Stdin, os.Stdout, os.Stderr} {
 			_, _, err := pty.Getsize(stream)
@@ -103,6 +107,8 @@ func TestMain(m *testing.M) {
 					for reference := range features {
 						if strings.HasPrefix(reference, "./") {
 							metadata, _ := os.ReadFile(filepath.Join(filepath.Dir(path), reference, "devcontainer-feature.json"))
+							observation.MetadataBytes[reference] = string(metadata)
+
 							var object map[string]any
 							_ = json.Unmarshal(metadata, &object)
 							observation.Metadata[reference] = object
