@@ -38,6 +38,43 @@ credentials, shared mutable volume or fixed published port is needed.
 
 ## Oracles and retained output
 
+### Focused native option and child boundaries
+
+For parser/extraction work, `tests/native-cli/options.sh` runs independently of the
+registry campaign. Bootstrap the canonical development lab using the
+[development environment](development-environment.md), retain its exact ID, and
+hold the existing host coordination file read-only while entering it and running
+this check. Inside that nonroot lab, from the repository root:
+
+```bash
+run=$(mktemp -d "$PWD/tests/output/devcorator-native-options-XXXXXX")
+FEATURE_OUTPUT="$run" FEATURE_OWNER="$(basename "$run")" \
+  bash tests/native-cli/options.sh
+```
+
+The check compares direct installed-native and public-wrapper processes, after
+verifying the installed version against the executable's admission pin. A small
+external launcher records NUL-delimited native argv and then executes the unchanged
+installed CLI; it neither imports the bundle nor replaces its parser. Cases cover
+native booleans, aliases, explicit false, scalar and nargs consumption, invalid
+inputs, separators, selector-looking values, genuine wrapper selection and opaque
+exec tails. Successful configuration/build/packaging and child execution are distinct
+from parser rejection. Only native log timestamp prefixes are normalized; stdout,
+diagnostics, argv and statuses otherwise compare exactly. Build comparisons select
+native error-level logging to avoid cache-progress differences.
+
+The check builds the existing small runtime fixture and uses one uniquely labelled
+disposable target, without publishing or installing Features. Cleanup removes that
+target by observed ID and untags the owned fixture alias, retaining reusable image
+and build caches. The host must separately stop and inspect the owned development
+lab by exact ID. Output includes per-process vectors, streams, timing, comparison
+results, source hashes and target identity. Ordinary Go tests skip this live proof;
+controlled command tests still cover settings, admission, offline help and wrapper
+composition more exhaustively. This focused comparison is not an upstream grammar
+certification or a replacement for broader Feature/runtime interoperability checks.
+
+### Full interoperability campaign
+
 Ignored `tests/output/` contains the effective lab configuration, exact subject ID,
 tool identities and per-command arguments, timing, streams and outcomes. The
 `native-cli/` child contains the built executable's revision/digest, Feature
