@@ -9,7 +9,7 @@ devcorator up --config /absolute/project/.devcontainer/devcontainer.json \
 ```
 
 Every forwarded operation admits only the exact Dev Container CLI version embedded in
-the executable from `components/profiles/internal/core/devcontainer-version.txt`.
+the executable from `components/profiles/internal/core/devcontainer-cli-version.txt`.
 Missing, unreadable, malformed and unequal installed versions fail before engine
 work or effective-state creation. Diagnostics name the required and observed
 versions and how to install/select the required executable on `PATH`. Help remains
@@ -119,7 +119,7 @@ array has `nargs: 1`, not greedy consumption. Generic boolean negation is disabl
 literal options such as `--no-cache` remain distinct boundary facts. Only those
 arity exceptions are retained, not native choices, defaults, validation or a
 fallback grammar. The sole admission pin remains
-`components/profiles/internal/core/devcontainer-version.txt`; changing it requires
+`components/profiles/internal/core/devcontainer-cli-version.txt`; changing it requires
 rechecking these facts. Static provenance and controlled external-process tests
 establish extraction behavior, not actual admitted-native acceptance or parity.
 Authoring subcommand grammars and native outcomes remain delegated to the CLI.

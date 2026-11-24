@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-//go:embed devcontainer-version.txt
+//go:embed devcontainer-cli-version.txt
 var supportedCLI string
 
 func SupportedDevContainerCLI() string {

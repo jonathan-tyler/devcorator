@@ -94,7 +94,9 @@ entry=(devcontainer exec "${provider[@]}" --container-id "$lab")
 "${engine[@]}" inspect "$lab" | jq '.[0] | {Id,Image,Mounts,User:.Config.User,WorkingDir:.Config.WorkingDir,
   Security:.HostConfig | {Privileged,SecurityOpt,CapAdd,Memory,NanoCpus,PidsLimit,UsernsMode}}' > "$run/lab-identity.json"
 jq -e --arg repo "$repo" --arg socket "$DEV_PODMAN_SOCKET" --arg lock "$lock" \
-  '(.Mounts | length) == 3 and
+  '(.Mounts | length) == 5 and
+   any(.Mounts[]; .Type == "volume" and .Name == "devcorator-go-modules" and .Destination == "/home/nonroot/go/pkg/mod" and .RW) and
+   any(.Mounts[]; .Type == "volume" and .Name == "devcorator-go-build-v1" and .Destination == "/home/nonroot/.cache/go-build" and .RW) and
   any(.Mounts[]; .Source == $repo and .Destination == $repo and .RW) and
   any(.Mounts[]; .Source == $socket and .Destination == "/run/podman/podman.sock" and .RW == false) and
   any(.Mounts[]; .Source == $lock and .Destination == "/run/dev-coordination.lock" and .RW == false) and

@@ -78,7 +78,9 @@ printf 'Development subject ID: %s\n' "$lab"
 [[ $(devcontainer exec "${provider[@]}" "${labels[@]}" id -g) == "$DEV_GID" ]]
 "${engine[@]}" inspect "$lab" | jq '.[0] | {Id,Image,Mounts,User:.Config.User}' > "$run/lab-identity.json"
 jq -e --arg repo "$repo" --arg socket "$DEV_PODMAN_SOCKET" \
-  '(.Mounts | length) == 2 and any(.Mounts[]; .Source == $repo and .Destination == $repo) and any(.Mounts[]; .Source == $socket and .Destination == "/run/podman/podman.sock" and .RW == false)' \
+  '(.Mounts | length) == 4 and any(.Mounts[]; .Source == $repo and .Destination == $repo) and any(.Mounts[]; .Source == $socket and .Destination == "/run/podman/podman.sock" and .RW == false) and
+   any(.Mounts[]; .Type == "volume" and .Name == "devcorator-go-modules" and .Destination == "/home/nonroot/go/pkg/mod" and .RW) and
+   any(.Mounts[]; .Type == "volume" and .Name == "devcorator-go-build-v1" and .Destination == "/home/nonroot/.cache/go-build" and .RW)' \
   "$run/lab-identity.json" >/dev/null
 
 before=$(stat -c '%a %u:%g' "$DEV_PODMAN_SOCKET")

@@ -2,7 +2,7 @@
 
 Use this procedure to collect technical compatibility evidence, not to approve a
 release or select a supported version. The supported baseline is owned by
-`components/profiles/internal/core/devcontainer-version.txt`; every delegated operation
+`components/profiles/internal/core/devcontainer-cli-version.txt`; every delegated operation
 rejects every other installed version. Help and registry management remain independent.
 The development-start notice only reports
 availability. Neither operation upgrades dependencies.
@@ -79,7 +79,7 @@ from a disposable source copy inside the lab:
 mkdir "$run/source"
 cp -R go.mod components cmd registry "$run/source/"
 printf '%s\n' "$CLI_CANDIDATE" \
-  > "$run/source/components/profiles/internal/core/devcontainer-version.txt"
+  > "$run/source/components/profiles/internal/core/devcontainer-cli-version.txt"
 (cd "$run/source" && CGO_ENABLED=0 go build -trimpath -o "$run/devcorator" ./cmd/devcorator)
 PROFILE_BINARY="$run/devcorator" PROFILE_PROOF_DIR="$run/local-profile" \
   bash tests/profile-runtime/exercise.sh
