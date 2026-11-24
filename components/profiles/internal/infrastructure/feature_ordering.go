@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/jonathan-tyler/devcorator/internal/jsonc"
 )
 
 func rewriteFeatureOrdering(directory string, references map[string]string) error {
@@ -22,7 +24,7 @@ func rewriteFeatureOrdering(directory string, references map[string]string) erro
 	parsed := bytes.Clone(data)
 
 	// Parsing locates edits only. Native handling owns metadata validity, including malformed values.
-	if stripJSONC(parsed) != nil || !json.Valid(parsed) {
+	if _, err := jsonc.Normalize(parsed); err != nil || !json.Valid(parsed) {
 		return nil
 	}
 

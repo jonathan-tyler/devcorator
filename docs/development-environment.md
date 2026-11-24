@@ -126,6 +126,131 @@ consumers to be stopped first. Coordinate any maintenance across the engine/acco
 never prune unrelated volumes. Runtime mounts do not enter Containerfile builds, and
 neither production build/runtime behavior nor image-build caches use these volumes.
 
+## Named profile workspaces
+
+Use `.devcontainer/profile-authoring/devcontainer.json` to edit selected host
+configuration, or `.devcontainer/profile-verification/devcontainer.json` to inspect
+it through a read-only data mount. Both reuse the default development image,
+tools, identity mapping, resource limits and rootless socket. They mount the same
+Go caches with explicit settings to satisfy the common readiness check.
+The default configuration does not need a personal configuration directory.
+
+Select the data directory **on the host before launching**. The host-only selector
+uses `DEV_CONFIG_SOURCE` when supplied, otherwise `$XDG_CONFIG_HOME/devcorator`,
+falling back to `$HOME/.config/devcorator`. An explicit argument overrides these
+choices. It must name an existing, readable absolute directory; spaces are supported,
+but commas and newlines are not supported in bind sources. Selection canonicalizes
+the path and never creates a missing directory. The named configurations repeat
+validation before container creation; an unset selection or missing source fails
+with instructions instead of silently creating a host directory.
+
+```bash
+source .devcontainer/host/setup.sh
+source .devcontainer/setup-profile-host.sh "/absolute/path/selected configuration"
+config="$PWD/.devcontainer/profile-authoring/devcontainer.json"
+export DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
+provider=(--workspace-folder "$PWD" --config "$config"
+  --docker-path "$PWD/.devcontainer/host/startup-podman.sh"
+  --docker-compose-path /usr/bin/false)
+devcontainer up "${provider[@]}" > tests/output/profile-session-up.json
+lab=$(jq -er '.containerId' tests/output/profile-session-up.json)
+devcontainer exec "${provider[@]}" --container-id "$lab" bash
+```
+
+For verification, change `config` to the verification definition and use it for
+both `up` and `exec`. Keep the selected source stable for the session and recreate
+the subject to change it. Save each returned container ID for exact-ID shutdown.
+
+The selected root, including `config.jsonc` and sibling `profiles/`, is mounted at
+`/home/nonroot/.config/devcorator` with `XDG_CONFIG_HOME=/home/nonroot/.config`.
+Mounting the whole selected root preserves profile-relative resources. Authoring
+writes there change the host source; verification writes through that mount fail.
+Neither mode copies configuration into its image, discovers or applies profiles,
+installs their Features, or renders their dotfiles into the worker's home. No
+broader home or dotfiles tree is mounted. The checkout remains writable in both
+modes, so keep verification inputs outside it when alternate writable access is
+undesirable.
+
+### Task entry points and direct checks
+
+The root `justfile` is an optional in-container task interface. Install `just`
+separately if desired; none of the maintained operations requires it. Runtime and
+Dev Container CLI commands live in the referenced `devcontainer.just` module.
+
+On the host, `just devcontainer authoring "/absolute/selected configuration"` and
+`just devcontainer verification "/absolute/selected configuration"` launch the
+named environments. Their direct equivalents are:
+
+```bash
+bash .devcontainer/host/profile.sh up authoring "/absolute/selected configuration"
+bash .devcontainer/host/profile.sh up verification "/absolute/selected configuration"
+```
+
+Save the returned full `containerId`. Enter it with
+`just devcontainer enter authoring "$lab"` (or `verification`), directly equivalent
+to `bash .devcontainer/host/profile.sh enter authoring "$lab"`. Entry verifies the
+checkout and configuration labels before using the exact ID. These launch commands
+use the canonical build by default. Both launch recipes accept an optional second
+path to a complete CLI override configuration (the direct helper accepts a fourth
+argument), e.g., the coordination-file override above. Keep named security, user
+and mount properties intact when supplying one.
+Stop and retain owned labs from the host as described under scoped cleanup.
+
+Inside authoring, `just profile-setup` delegates to
+`bash examples/profiles/agent/setup.sh /home/nonroot/.config/devcorator`. It seeds
+missing synthetic resources without replacing existing settings or conflicts.
+Use synthetic input, not personal settings or authentication, for automated proof.
+Inside either compatible development environment:
+
+```bash
+# Direct equivalents of just test and just build.
+go test -count=1 ./tests/agent-profile/...
+mkdir -p tests/output
+go build -o tests/output/devcorator ./cmd/devcorator
+CGO_ENABLED=0 go build -o tests/output/agent-capabilities ./tests/agent-profile/capabilities
+```
+
+Inside verification, after building the CLI and selecting an unused absolute proof
+directory under this checkout's `tests/output/`, run:
+
+```bash
+AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator \
+AGENT_PROOF_DIR="$PWD/tests/output/devcorator-agent-proof-unique" \
+PROFILE_BINARY="$PWD/tests/output/devcorator" bash tests/agent-profile/exercise.sh
+```
+
+`just devcontainer profile-check "$proof" "$binary"` is the same operation. It
+applies the mounted synthetic profile to a disposable sibling, runs the portable
+checker there as `nonroot`, compares source/project hashes and removes only its
+owned disposable resources. Serialize engine-heavy work and retain the emitted
+IDs/logs; this operation does not shut down the development lab. Verification data
+must already be populated; this operation never seeds or changes it.
+
+For focused diagnosis in an already prepared disposable target, copy the compiled
+checker into its workspace and run `./agent-capabilities -check all`, or select
+`zsh`, `opencode`, `imagemagick`, `tesseract`, `git`, `delta`, `vim` or
+`configuration`. The optional target-side recipe is
+`just capabilities /absolute/path/agent-capabilities configuration`; the direct
+binary needs neither Go nor `just`. Checks operate on real tools and temporary
+data, not package-manager/install traces. Missing tools, failed assertions and
+unknown/skipped check requests fail nonzero with the check name. `all` requires
+every capability; a selected check proves only that capability. The configuration
+oracle is the synthetic example's exact home-file bytes, modes and UID/GID.
+These checks do not log in to a provider or prove usefulness with private settings.
+The profile exercise also runs a separately compiled target test executable. To
+repeat its negative cases without provisioning another target, compile it in the
+development environment with `CGO_ENABLED=0 go test -c -tags=target -o
+tests/output/capability-failures ./tests/agent-profile/capabilities`, copy it into
+the disposable target and run `./capability-failures -test.v`. It proves missing
+tools, execution/version failures and rejected rendered bytes/modes, restoring
+target home-file bytes and modes afterward. Do not run this target-only suite in
+the development lab or against personal home files.
+
+**Read-only data is not read-only engine authority.** Both named environments have
+the same approved rootless engine socket and host-user-equivalent API authority
+as the default environment. They are trusted workspaces, not isolation boundaries
+for untrusted agents; a process can use the engine to bypass filesystem restrictions.
+
 ## Sharing one existing coordination file
 
 When trusted host and lab operations need advisory file locking, bind only the
@@ -220,6 +345,9 @@ Inside it, the verifier explicitly runs
 The Go suite checks tools, compiles/runs a temporary fixture, and uses the installed
 CLI to build/start/execute a uniquely owned sibling. It correlates the host engine's
 ID and canonical mount with fresh workspace content and tests missing socket failure.
+The sibling checks also delay remote event subscription establishment to verify
+startup completion, not merely that a container is running. Trace logs beside each
+workspace retain the startup event and subsequent CLI progress.
 The host also tests inaccessible-socket rejection and verifies final shutdown.
 Do not run container-scoped probes or Go tests on the host.
 
@@ -242,6 +370,25 @@ refusal without mutation, overlaps two fresh setup calls, and proves nonroot Go 
 before removing only its own temporary probe and volumes. The canonical setup always
 uses the two persistent default names.
 
+For focused named-environment proof, supply a unique owner and run the host-only
+verifier (serialize engine-heavy work with other users of the engine):
+
+```bash
+DEV_TEST_OWNER="devcorator-profile-proof-$(date +%s)-$$" bash .devcontainer/tests/host-profile-verify.sh
+```
+
+It creates only synthetic configuration under ignored `tests/output/profiles.*`,
+tests explicit/XDG/fallback selection and missing-source launch rejection, then
+builds/starts/enters both named configurations. Host observations assert mount
+scope, access modes, UID/GID, security settings and limits; an authoring marker
+and unchanged hashes after verification write refusal establish data behavior.
+Unmounted image probes and worker checks establish that profile data is not baked
+in or applied. Each invocation stops and retains its owned development subjects,
+removes only disposable image probes and verifies sentinel/socket preservation.
+Run with `--selection-only` for the inexpensive host source-selection checks without
+launching containers. Run the default verifier separately for ordinary default and
+sibling composition; the named verifier does not replace that coverage.
+
 Run expensive builds serially after checking current host capacity (`free -h`,
 `df -h`, `podman stats --no-stream`). Build/runtime limits are authoritative in
 the configuration, not capacity reservations. Allow room for both development lab and sibling
@@ -251,6 +398,9 @@ Ignored `tests/output/environment.*` holds logs and fixtures. On failure inspect
 `lab-up.log` and the sibling build log there. For socket errors check the selected
 user service, socket owner/mode, and UID mapping; **do not chmod the socket**. A
 missing CLI is a host prerequisite, not a reason to install it inside a launcher.
+
+The default verifier generates an invocation owner automatically; set a unique
+`DEV_TEST_OWNER` to supply one explicitly, as required by the named verifier.
 
 ## Scoped cleanup
 

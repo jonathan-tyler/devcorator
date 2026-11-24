@@ -6,7 +6,7 @@ set -euo pipefail
 go version
 gopls version
 devcontainer --version
-[[ -z $(gofmt -l cmd components architecture registry tests .devcontainer/cli-notice) ]]
+[[ -z $(gofmt -l cmd components architecture registry internal tests .devcontainer/cli-notice) ]]
 node --check tests/registry/manifest.mjs
 go vet ./... ./.devcontainer/cli-notice
 go test -count=1 -v ./... ./.devcontainer/cli-notice

@@ -15,7 +15,7 @@ See [profile application](profile-application.md) for supported inputs and runti
   explicitly as a driving adapter, not a business component. Static help needs
   neither a separate component nor configuration access.
 - `components/profiles` owns profile collection/schema and path policy,
-  profile validation, environment selection and the
+  customization-only validation, environment selection and the
   invariant that reuse is not an update. Its public `ProfilesComponent.Apply`
   returns the selected container and effective-state identities; the native command
   streams upstream JSON instead. The public preparation surface stages disposable
@@ -39,6 +39,12 @@ See [profile application](profile-application.md) for supported inputs and runti
   It has no dependency on Go management. An embedded resource package delivers
   that same build context to the native executable; the registry adapter consumes
   it without discovering a source checkout.
+- `internal/jsonc` owns only comment, string/escape and trailing-comma mechanics.
+  It is a standard-library-only syntax module, not a component or shared kernel.
+  Callers own I/O, object decoding, validation and diagnostics. Settings rejects
+  commas without preceding values and redacts decoder diagnostics; profile loading
+  retains its existing comma interpretation and contextual decoder errors. Do not
+  use shared normalization to unify those distinct acceptance or diagnostic policies.
 
 Keep one module. Consumers use component root packages, never sibling internals.
 Core must not depend on infrastructure; components must not depend on commands.

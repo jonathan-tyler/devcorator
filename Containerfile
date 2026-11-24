@@ -34,6 +34,7 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/c
 
 COPY go.mod go.sum /tmp/cli-notice/
 COPY components/ /tmp/cli-notice/components/
+COPY internal/ /tmp/cli-notice/internal/
 COPY .devcontainer/cli-notice/ /tmp/cli-notice/.devcontainer/cli-notice/
 RUN cd /tmp/cli-notice && \
     GOCACHE=/tmp/cli-notice-build-cache GOPATH=/tmp/cli-notice-gopath \
@@ -54,6 +55,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY components/ ./components/
 COPY registry/ ./registry/
+COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
 RUN go build -trimpath -ldflags=-s -o /out/devcorator ./cmd/devcorator
