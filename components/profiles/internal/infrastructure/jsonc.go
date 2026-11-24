@@ -14,6 +14,21 @@ func readObject(path string) (map[string]json.RawMessage, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
+	if err := stripJSONC(data); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+
+	var object map[string]json.RawMessage
+
+	if err := json.Unmarshal(data, &object); err != nil || object == nil {
+		return nil, fmt.Errorf("parse %s: expected a JSONC object: %v", path, err)
+	}
+
+	return object, nil
+}
+
+// Replace JSONC syntax with spaces so token offsets still address the original bytes.
+func stripJSONC(data []byte) error {
 	inString := false
 	escaped := false
 
@@ -57,7 +72,7 @@ func readObject(path string) (map[string]json.RawMessage, error) {
 			}
 
 			if index+1 >= len(data) {
-				return nil, fmt.Errorf("parse %s: unclosed JSONC comment", path)
+				return fmt.Errorf("unclosed JSONC comment")
 			}
 
 			data[index], data[index+1] = ' ', ' '
@@ -91,11 +106,5 @@ func readObject(path string) (map[string]json.RawMessage, error) {
 		}
 	}
 
-	var object map[string]json.RawMessage
-
-	if err := json.Unmarshal(data, &object); err != nil || object == nil {
-		return nil, fmt.Errorf("parse %s: expected a JSONC object: %v", path, err)
-	}
-
-	return object, nil
+	return nil
 }

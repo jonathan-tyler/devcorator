@@ -162,6 +162,11 @@ Another participant can also win an acquisition between the release checks; exit
 
 ## Verification and troubleshooting
 
+For independent bootstrap followed by a published profile, readiness checks and
+exact-ID entry into this project's customized development environment, use
+[the project development entry route](project-development-entry.md). Native reuse
+alone does not establish installed profile readiness.
+
 On the **physical host**, run the host-only bootstrap:
 
 ```bash

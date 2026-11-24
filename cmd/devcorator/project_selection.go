@@ -9,21 +9,34 @@ import (
 )
 
 func selectProject(invocation *invocation, diagnostics io.Writer) error {
-	workspace := ""
+	if invocation.config != "" || invocation.override != "" {
+		if invocation.profile == "" && !invocation.pick && len(invocation.additional) == 0 {
+			return nil
+		}
 
-	if invocation.workspaceExplicit || invocation.buildPath >= 0 {
-		workspace = invocation.workspace
-	}
+		path := invocation.config
 
-	if invocation.config != "" {
-		project, err := profiles.ResolveProject(invocation.config, workspace)
+		if path == "" {
+			path = invocation.override
+		}
+
+		workspace := ""
+
+		if invocation.workspaceExplicit || invocation.buildPath >= 0 {
+			workspace = invocation.workspace
+		}
+
+		project, err := profiles.ResolveProject(path, workspace)
 
 		if err != nil {
 			return err
 		}
 
-		invocation.config, invocation.workspace = project.Config, project.Workspace
-		fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
+		invocation.workspace = project.Workspace
+		return nil
+	}
+
+	if !invocation.pick {
 		return nil
 	}
 
@@ -38,7 +51,7 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 	}
 
 	if len(projects) == 0 {
-		return fmt.Errorf("no eligible project configuration beneath %s; portable mode is not available", invocation.workspace)
+		return fmt.Errorf("no eligible project configurations in %s; supply --config FILE or create an ordinary Dev Container definition", invocation.workspace)
 	}
 
 	selected := 0
@@ -65,19 +78,17 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 
 	project := projects[selected]
 	invocation.config = project.Config
-	invocation.workspace = project.Workspace
 
-	if workspace != "" {
-		// The search root and an explicit native workspace share syntax, not inferred identity.
-		resolved, err := profiles.ResolveProject(project.Config, workspace)
-
-		if err != nil {
-			return err
-		}
-
-		invocation.workspace = resolved.Workspace
+	if !invocation.workspaceExplicit && invocation.buildPath < 0 {
+		invocation.workspace = project.Workspace
 	}
 
+	// Selection is explicit native input, even when no profile overlay is requested.
+	if invocation.buildPath >= 0 {
+		invocation.args[invocation.buildPath] = invocation.workspace
+	}
+
+	invocation.args = append(invocation.args, "--config", invocation.config, "--workspace-folder", invocation.workspace)
 	fmt.Fprintf(diagnostics, "Selected project config %q — workspace %q\n", invocation.config, invocation.workspace)
 	return nil
 }

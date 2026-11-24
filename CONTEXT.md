@@ -20,3 +20,16 @@ _Avoid_: Nested container engine
 The same checkout as seen by the developer, outer environment, and host engine;
 its identity must remain consistent when creating siblings.
 _Avoid_: Interchangeable workspace alias
+
+**Project workspace folder**:
+The host project directory associated with a selected definition and supplied as
+the workspace folder. It is distinct from the caller's current directory, the
+configuration directory and the in-container workspace.
+
+**Dev Container definition**:
+A configuration and the adjacent resources needed to materialize it. It is distinct
+from the effective configuration and the resulting container.
+
+**Overlay profile**:
+Selectable personal customization expressed as native Features. A separate ordinary
+Dev Container definition supplies the environment.

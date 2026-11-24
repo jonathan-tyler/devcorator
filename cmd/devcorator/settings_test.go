@@ -96,7 +96,7 @@ case "$1" in
 esac
 `, 0700)
 
-			args := []string{"up", "--workspace-folder", workspace, "--profile", profile}
+			args := []string{"up", "--workspace-folder", workspace, "--config", filepath.Join(workspace, ".devcontainer.json"), "--profile", profile}
 			command := exec.Command(binary, args...)
 			command.Env = []string{"HOME=" + home, "PATH=" + bin}
 

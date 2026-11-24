@@ -89,11 +89,7 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 
 				if mode == "wrapped" {
 					program = c.binary
-					options = []string{"--profile", relative(t, caller, profile)}
-
-					if scenario.name == "named" {
-						options = append(options, "--config", relative(t, caller, fixture.config))
-					}
+					options = []string{"--profile", relative(t, caller, profile), "--config", relative(t, caller, fixture.config), "--workspace-folder", relative(t, caller, fixture.project)}
 				}
 
 				c.protect(name, caller, profile)
@@ -111,8 +107,7 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 				c.Equal(configuration.Configuration["remoteUser"], "nonroot")
 
 				if mode == "wrapped" {
-					c.Contains(diagnostics, fixture.config)
-					c.Contains(diagnostics, fixture.project)
+					c.Equal(strings.Contains(diagnostics, "Select project"), false)
 				} else {
 					// Inspection has no lockfile flag; native authoring operations do.
 					options = append(options, "--no-lockfile")
@@ -185,22 +180,26 @@ func (parent *campaign) projectDiscovery(t *testing.T) {
 	runner := c.with(t)
 	runner.Lab.Repo = c.Path(root)
 	args := []string{"read-configuration", "--profile", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
+	pickArgs := append(append([]string{}, args...), "--pick")
 	before := c.Run("discovery-containers-before", "podman", "ps", "-aq", "--no-trunc")
 	images := c.Run("discovery-images-before", "podman", "images", "-aq", "--no-trunc")
 	settings := c.Snapshot(c.Path("settings"))
 	started := time.Now().UTC().Format(time.RFC3339Nano)
-	out, diagnostics, err := runner.Command(labtest.Context(), "discovery-hidden", c.binary, args...)
+	out, diagnostics, err := runner.projectTerminal("discovery-hidden", pickArgs, "")
 
 	labtest.Must(t, err)
 	c.Contains(out, c.image)
 	c.Contains(diagnostics, c.Path(root+"/.hidden/project/.devcontainer.json"))
 	c.Contains(diagnostics, "ignored project candidate")
 	c.JSON(root+"/second/.devcontainer.json", map[string]any{"name": "hidden choice", "image": c.image})
-	runner.Reject("discovery-multiple", "multiple project configurations require a terminal", c.binary, args...)
+	runner.Reject("discovery-nonterminal", "terminal", c.binary, pickArgs...)
 	c.JSON("empty discovery/profile/devcontainer.json", map[string]any{"features": map[string]any{}})
 	empty := c.with(t)
 	empty.Lab.Repo = c.Path("empty discovery")
-	empty.Reject("discovery-zero", "no eligible project configuration", c.binary, args...)
+	_, emptyDiagnostics, emptyErr := empty.projectTerminal("discovery-zero", pickArgs, "")
+
+	c.Equal(emptyErr != nil, true)
+	c.Contains(emptyDiagnostics, "no eligible project configuration")
 	runner.Reject("discovery-invalid", "expected a JSONC object", c.binary, append(args, "--config", "bad/.devcontainer.json")...)
 	c.JSON(root+"/compose/.devcontainer.json", map[string]any{"dockerComposeFile": "compose.yml", "service": "app"})
 	runner.Reject("discovery-compose", "Compose", c.binary, append(args, "--config", "compose/.devcontainer.json")...)
@@ -216,14 +215,14 @@ func (parent *campaign) projectDiscovery(t *testing.T) {
 	native := runner.Run("discovery-native-explicit", c.binary, "read-configuration", "--config", "second/.devcontainer.json", "--workspace-folder", "second", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false")
 
 	c.Contains(native, c.image)
-	selected, transcript, selectionErr := runner.projectTerminal("discovery-picker", args, "\x1b[B\r")
+	selected, transcript, selectionErr := runner.projectTerminal("discovery-picker", pickArgs, "\x1b[B\r")
 
 	labtest.Must(t, selectionErr)
 	c.Contains(selected, c.Path(root+"/second"))
 	c.Contains(transcript, c.Path(root+"/.hidden/project/.devcontainer.json"))
 	c.Contains(transcript, c.Path(root+"/second/.devcontainer.json"))
 	c.Equal(strings.Contains(selected, "Select project"), false)
-	canceled, _, cancelErr := runner.projectTerminal("discovery-cancel", append([]string{"up"}, args[1:]...), "\x03")
+	canceled, _, cancelErr := runner.projectTerminal("discovery-cancel", append([]string{"up"}, pickArgs[1:]...), "\x03")
 
 	if cancelErr == nil {
 		t.Fatal("terminal cancellation unexpectedly succeeded")

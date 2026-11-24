@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,30 +29,45 @@ func projectConfig(workspace string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("project requires .devcontainer/devcontainer.json or .devcontainer.json")
+	return "", fmt.Errorf("project requires .devcontainer/devcontainer.json or .devcontainer.json: %w", os.ErrNotExist)
+}
+
+func sourceConfig(request core.ApplyRequest) (string, error) {
+	if request.Config != "" {
+		return request.Config, nil
+	}
+
+	path, err := projectConfig(request.WorkspaceFolder)
+
+	if errors.Is(err, os.ErrNotExist) && request.OverrideConfig != "" {
+		return filepath.Join(request.WorkspaceFolder, ".devcontainer", "devcontainer.json"), nil
+	}
+
+	return path, err
 }
 
 func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection core.Selection) (core.Effective, error) {
 	request := selection.Request
-	original := request.Config
-	var err error
-
-	if original == "" {
-		original, err = projectConfig(request.WorkspaceFolder)
-	}
+	original, err := sourceConfig(request)
 
 	if err != nil {
-		return core.Effective{}, err
+		return core.Effective{}, native.definitionError(ctx, request, err)
 	}
 
-	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, request.AdditionalInputs, native.Diagnostics)
+	contents := original
+
+	if request.OverrideConfig != "" {
+		contents = request.OverrideConfig
+	}
+
+	object, err := readObject(contents)
+
+	if err != nil {
+		return core.Effective{}, native.definitionError(ctx, request, err)
+	}
+
+	additionalFeatures, release, err := AdditionalFeatures(request.ProfileFolder, request.WorkspaceFolder, original, contents, request.AdditionalInputs, native.Diagnostics)
 	defer release()
-
-	if err != nil {
-		return core.Effective{}, err
-	}
-
-	object, err := readObject(original)
 
 	if err != nil {
 		return core.Effective{}, err
@@ -89,6 +105,10 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 
 	if _, present := config["workspaceMount"]; !present {
 		config["workspaceMount"] = "source=" + request.WorkspaceFolder + ",target=" + fmt.Sprint(workspaceFolder) + ",type=bind"
+	}
+
+	if err := applyProfileMounts(config, selection); err != nil {
+		return core.Effective{}, err
 	}
 
 	effectiveDirectory, err := os.MkdirTemp("", "devcorator-effective-")
@@ -153,8 +173,6 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 				}
 
 				localFeatures[reference] = key
-			} else if strings.HasPrefix(reference, "/") || !strings.Contains(reference, "/") || strings.Contains(reference, "://") {
-				return core.Effective{}, fmt.Errorf("Feature %q must be a native relative local source or OCI reference", reference)
 			}
 
 			if _, collision := features[key]; collision {
@@ -181,6 +199,22 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 			if err := rewriteFeatureOrdering(filepath.Join(directory, key), localFeatures); err != nil {
 				return core.Effective{}, fmt.Errorf("stage local Feature ordering: %w", err)
 			}
+		}
+
+		if order, present := config["overrideFeatureInstallOrder"]; index == 0 && present {
+			references, err := stringArray(order)
+
+			if err != nil {
+				return core.Effective{}, fmt.Errorf("project overrideFeatureInstallOrder: %w", err)
+			}
+
+			for index, reference := range references {
+				if staged, present := localFeatures[reference]; present {
+					references[index] = staged
+				}
+			}
+
+			config["overrideFeatureInstallOrder"] = references
 		}
 	}
 
@@ -257,6 +291,28 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	return core.Effective{Workspace: effectiveDirectory, Config: path}, nil
 }
 
+// Let the admitted CLI diagnose a missing or unreadable ordinary definition. Discovery
+// alternatives must not turn native lookup failure into a different selection.
+func (native NativeEnvironment) definitionError(ctx context.Context, request core.ApplyRequest, sourceError error) error {
+	args := []string{"read-configuration", "--workspace-folder", request.WorkspaceFolder}
+
+	if request.Config != "" {
+		args = append(args, "--config", request.Config)
+	}
+
+	if request.OverrideConfig != "" {
+		args = append(args, "--override-config", request.OverrideConfig)
+	}
+
+	native.Output = nil
+
+	if _, err := native.command(ctx, "devcontainer", args...); err != nil {
+		return core.DelegatedFailure{Err: err}
+	}
+
+	return sourceError
+}
+
 func rebaseBuildInputs(config map[string]any, directory string) {
 	absolute := func(value string) string {
 		if filepath.IsAbs(value) || strings.Contains(value, "://") {
@@ -306,64 +362,6 @@ func rebaseBuildInputs(config map[string]any, directory string) {
 			}
 		}
 	}
-}
-
-func rewriteFeatureOrdering(directory string, references map[string]string) error {
-	path := filepath.Join(directory, "devcontainer-feature.json")
-	metadata, err := readObject(path)
-
-	if err != nil {
-		return err
-	}
-
-	raw, present := metadata["installsAfter"]
-
-	if !present {
-		return nil
-	}
-
-	var value any
-
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return fmt.Errorf("local Feature installsAfter: %w", err)
-	}
-
-	if value == nil {
-		return fmt.Errorf("local Feature installsAfter must be an array of strings")
-	}
-
-	dependencies, err := stringArray(value)
-
-	if err != nil {
-		return fmt.Errorf("local Feature installsAfter: %w", err)
-	}
-
-	changed := false
-
-	for index, dependency := range dependencies {
-		if staged, selected := references[dependency]; selected {
-			dependencies[index] = staged
-			changed = true
-		}
-	}
-
-	if !changed {
-		return nil
-	}
-
-	metadata["installsAfter"], err = json.Marshal(dependencies)
-
-	if err != nil {
-		return err
-	}
-
-	data, err := json.MarshalIndent(metadata, "", "  ")
-
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(path, data, 0600)
 }
 
 func stringArray(value any) ([]string, error) {

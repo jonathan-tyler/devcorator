@@ -60,9 +60,10 @@ esac
 `), 0700)
 	l.Write("tools/native", []byte(`#!/bin/sh
 set -eu
-[ "$#" -eq 5 ] && [ "$1" = up ] || exit 87
+[ "$#" -eq 7 ] && [ "$1" = up ] || exit 87
 [ "$2" = --workspace-folder ] && [ "$3" = "$PROJECT" ] || exit 88
-[ "$4" = --profile ] && [ "$5" = "$PROFILE" ] || exit 89
+[ "$4" = --config ] && [ "$5" = "$PROJECT/.devcontainer/devcontainer.json" ] || exit 89
+[ "$6" = --profile ] && [ "$7" = "$PROFILE" ] || exit 90
 printf after > "$OBSERVATIONS/state"
 exec /bin/cat "$OBSERVATIONS/native-output"
 `), 0700)

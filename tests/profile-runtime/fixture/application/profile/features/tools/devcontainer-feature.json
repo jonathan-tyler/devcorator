@@ -1,0 +1,6 @@
+{
+  "id": "tools-agent",
+  "version": "1.0.0",
+  "name": "Synthetic tools",
+  "options": {"message": {"type": "string", "default": "profile-tools"}}
+}

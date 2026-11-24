@@ -27,6 +27,9 @@ type invocation struct {
 	help              bool
 	buildPath         int
 	workspaceExplicit bool
+	pick              bool
+	engineExplicit    bool
+	composeExplicit   bool
 }
 
 func supportsFeatures(command string) bool {
@@ -56,11 +59,25 @@ func parseInvocation(args []string) (invocation, error) {
 		}
 
 		key, value, inline := strings.Cut(argument, "=")
+		end := nativeOptionEnd(command, args, index)
+
+		if key == "--pick" {
+			if !supportsFeatures(command) {
+				return result, fmt.Errorf("--pick is supported only on up, build and read-configuration")
+			}
+
+			if inline {
+				return result, fmt.Errorf("--pick does not take a value")
+			}
+
+			result.pick = true
+			continue
+		}
 
 		if key == "--help" || key == "-h" {
 			result.help = !inline || value == "true"
 
-			if !inline && index+1 < len(args) && args[index+1] == "false" {
+			if !inline && end == index+2 && args[index+1] == "false" {
 				result.help = false
 			}
 		}
@@ -74,16 +91,20 @@ func parseInvocation(args []string) (invocation, error) {
 
 		if owned || observed {
 			if !inline {
-				index++
-
-				if index == len(args) {
+				if owned && index+1 == len(args) {
 					return result, fmt.Errorf("%s requires a value", key)
 				}
 
-				value = args[index]
+				if owned {
+					end = index + 2
+				}
+
+				if end == index+2 {
+					value = args[index+1]
+				}
 			}
 
-			if !validPath(value) {
+			if owned && !validPath(value) {
 				return result, fmt.Errorf("%s requires a nonempty value", key)
 			}
 
@@ -117,18 +138,23 @@ func parseInvocation(args []string) (invocation, error) {
 				result.override = value
 			case "--docker-path":
 				result.engine = value
+				result.engineExplicit = true
 			case "--docker-compose-path":
 				result.compose = value
+				result.composeExplicit = true
 			}
 
 			if !owned {
 				if inline {
 					result.args = append(result.args, argument)
-				} else {
+				} else if end == index+2 {
 					result.args = append(result.args, argument, value)
+				} else {
+					result.args = append(result.args, argument)
 				}
 			}
 
+			index = end - 1
 			continue
 		}
 
@@ -142,42 +168,11 @@ func parseInvocation(args []string) (invocation, error) {
 			result.buildPath = len(result.args) - 1
 		}
 
-		// Preserve the admitted native grammar while finding exec's opaque child boundary.
-		if (usesRuntime(command) || supportsFeatures(command)) && strings.HasPrefix(argument, "--") && !inline {
-			if !nativeBoolean(key) {
-				if index+1 < len(args) {
-					index++
-					result.args = append(result.args, args[index])
-				}
-			} else if index+1 < len(args) && (args[index+1] == "true" || args[index+1] == "false") {
-				index++
-				result.args = append(result.args, args[index])
-			}
-		}
-	}
-
-	if result.override != "" {
-		result.config = result.override
+		result.args = append(result.args, args[index+1:end]...)
+		index = end - 1
 	}
 
 	return result, nil
-}
-
-func nativeBoolean(key string) bool {
-	switch key {
-	case "--help", "--version", "--oci-auth-hardening", "--mount-workspace-git-root", "--mount-git-worktree-common-dir",
-		"--no-cache", "--push", "--no-lockfile", "--frozen-lockfile", "--include-features-configuration",
-		"--include-merged-configuration", "--include-configuration", "--remove-existing-container",
-		"--build-no-cache", "--expect-existing-container", "--skip-post-create", "--skip-non-blocking-commands",
-		"--prebuild", "--skip-post-attach", "--dry-run":
-		return true
-	}
-
-	if strings.HasPrefix(key, "--no-") {
-		return nativeBoolean("--" + strings.TrimPrefix(key, "--no-"))
-	}
-
-	return false
 }
 
 func forward(args []string, stdout, stderr io.Writer) int {
@@ -193,13 +188,19 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	if invocation.pick {
+		if err := requirePickerTerminal(); err != nil {
+			return reportProcessError(err, stderr)
+		}
+	}
+
 	settings, err := readSettings()
 
 	if err != nil {
 		return reportProcessError(err, stderr)
 	}
 
-	explicitEngine, explicitCompose := invocation.engine != "", invocation.compose != ""
+	explicitEngine, explicitCompose := invocation.engineExplicit, invocation.composeExplicit
 
 	if !explicitEngine {
 		invocation.engine = settings.DockerPath
@@ -214,8 +215,12 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if supportsFeatures(args[0]) && invocation.profile != "" {
+	if supportsFeatures(args[0]) {
 		if err := selectProject(&invocation, stderr); err != nil {
+			return reportProcessError(err, stderr)
+		}
+
+		if err := selectProfile(&invocation, settings.ProfilesDirectory, stderr); err != nil {
 			return reportProcessError(err, stderr)
 		}
 	}
@@ -226,8 +231,8 @@ func forward(args []string, stdout, stderr io.Writer) int {
 	if args[0] != "up" && (invocation.profile != "" || len(invocation.additional) > 0) {
 		var effective profiles.ProfilesDefinition
 		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
-			AdditionalInputs: invocation.additional,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
+			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}, featureDiagnostics{stderr})
 
 		if err != nil {
@@ -238,25 +243,34 @@ func forward(args []string, stdout, stderr io.Writer) int {
 			invocation.args = append(invocation.args[:invocation.buildPath], invocation.args[invocation.buildPath+1:]...)
 		}
 
-		invocation.args = append([]string{args[0], "--workspace-folder", effective.Workspace, "--config", effective.Config}, overlayArguments(invocation.args[1:])...)
+		invocation.args = append([]string{args[0], "--workspace-folder", effective.Workspace, "--config", effective.Config}, overlayArguments(args[0], invocation.args[1:])...)
 		explicitEngine, explicitCompose = false, false
 	}
 
 	defer releaseFeatures()
 
-	if args[0] == "up" && (invocation.profile != "" || len(invocation.additional) > 0 || settings.AuthSecret != "") {
+	if args[0] == "up" {
 		request := profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config,
+			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
-			AdditionalInputs: invocation.additional, Arguments: overlayArguments(invocation.args[1:]),
+			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}
 
-		err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
+		result, err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
 		var delegated profiles.DelegatedFailure
 
 		if err != nil && !errors.As(err, &delegated) {
 			fmt.Fprintf(stderr, "devcorator: %v\n", err)
 			return 1
+		}
+
+		if err == nil {
+			switch result.Reuse {
+			case "reused":
+				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected profile's Features are not installed anew, runtime mounts are not updated and installed customization may differ.\n", result.ContainerID)
+			case "unknown":
+				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected profile's Features were installed anew or runtime mounts were applied.")
+			}
 		}
 
 		return reportProcessError(err, stderr)
@@ -284,8 +298,8 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 		boundary := len(forwarded)
 
-		for index, argument := range forwarded {
-			if argument == "--" {
+		for index := 1; index < len(forwarded); index = nativeOptionEnd(args[0], forwarded, index) {
+			if forwarded[index] == "--" {
 				boundary = index
 				break
 			}
@@ -319,20 +333,24 @@ func (diagnostics featureDiagnostics) Write(data []byte) (int, error) {
 	return diagnostics.Writer.Write(data)
 }
 
-func overlayArguments(args []string) []string {
+func overlayArguments(command string, args []string) []string {
 	var result []string
 
-	for index := 0; index < len(args); index++ {
-		key, _, inline := strings.Cut(args[index], "=")
+	for index := 0; index < len(args); {
+		if args[index] == "--" {
+			return append(result, args[index:]...)
+		}
+
+		key, _, _ := strings.Cut(args[index], "=")
+		end := nativeOptionEnd(command, args, index)
 
 		switch key {
 		case "--workspace-folder", "--config", "--override-config", "--docker-path", "--docker-compose-path":
-			if !inline {
-				index++
-			}
 		default:
-			result = append(result, args[index])
+			result = append(result, args[index:end]...)
 		}
+
+		index = end
 	}
 
 	return result

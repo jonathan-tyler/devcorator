@@ -1,0 +1,6 @@
+{
+  "id": "dotfiles-agent",
+  "version": "1.0.0",
+  "name": "Synthetic home payload",
+  "installsAfter": ["./features/tools"]
+}

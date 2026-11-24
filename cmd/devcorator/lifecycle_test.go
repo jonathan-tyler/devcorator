@@ -150,6 +150,10 @@ func runtimeEffects(t *testing.T, log string) [][]string {
 	t.Helper()
 	data, err := os.ReadFile(log)
 
+	if os.IsNotExist(err) {
+		return [][]string{}
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +299,10 @@ func TestLifecycleActionsAndSelectorIntersection(t *testing.T) {
 		{name: "exec stopped", action: "exec", state: "exited", args: []string{"--container-id", "selected", "printf"}, fails: true},
 		{name: "exec contradictory", action: "exec", state: "running", args: []string{"--container-id", "selected", "--workspace-folder", "/different", "printf"}, fails: true},
 		{name: "exec missing", action: "exec", state: "running", args: []string{"--container-id", "missing", "printf"}, fails: true},
+		{name: "exec changed after discovery", action: "exec", state: "running", stale: "changed", args: []string{"printf"}, fails: true},
+		{name: "exec disappeared after discovery", action: "exec", state: "running", stale: "missing", args: []string{"--container-id", "selected", "printf"}, fails: true},
+		{name: "exec unknown config excluded", action: "exec", state: "running", config: "absent", args: []string{"printf"}, fails: true},
+		{name: "exec unknown config cannot match", action: "exec", state: "running", config: "absent", args: []string{"--container-id", "selected", "--config", "/requested.json", "printf"}, fails: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			command, native := controlledCommand(t, binary, append([]string{scenario.action}, scenario.args...)...)
@@ -359,21 +367,31 @@ func TestDuplicateInstancesPickerAndScriptDisambiguation(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, action := range []string{"stop", "down", "exec"} {
-		for _, mode := range []string{"script rejection", "explicit", "picker", "cancel", "stale picker"} {
+		for _, mode := range []string{"script rejection", "terminal rejection", "nonterminal opt-in", "explicit", "explicit terminal", "single", "single opt-in", "picker", "cancel", "stale picker"} {
 			t.Run(action+"/"+mode, func(t *testing.T) {
 				args := []string{action}
 
-				if mode == "explicit" {
+				if mode == "explicit" || mode == "explicit terminal" {
 					args = append(args, "--container-id", "second")
 				}
 
+				if mode == "picker" || mode == "cancel" || mode == "stale picker" || mode == "nonterminal opt-in" || mode == "single opt-in" || mode == "explicit terminal" {
+					args = append(args, "--pick")
+				}
+
 				if action == "exec" {
-					args = append(args, "printf", "--config", "child flag")
+					args = append(args, "printf", "--pick", "--config", "child flag")
 				}
 
 				command, native := controlledCommand(t, binary, args...)
 				workspace := command.Dir
-				_, log := installLifecycleRuntime(t, command, []runtimeSubject{subject("first", workspace, workspace+"/config.json", "running"), subject("second", workspace, workspace+"/config.json", "running")})
+				subjects := []runtimeSubject{subject("first", workspace, workspace+"/config.json", "running"), subject("second", workspace, workspace+"/config.json", "running")}
+
+				if mode == "single" || mode == "single opt-in" {
+					subjects = subjects[1:]
+				}
+
+				_, log := installLifecycleRuntime(t, command, subjects)
 				var stdout, stderr bytes.Buffer
 				command.Stdout, command.Stderr = &stdout, &stderr
 
@@ -384,7 +402,7 @@ func TestDuplicateInstancesPickerAndScriptDisambiguation(t *testing.T) {
 				var err error
 				transcript := ""
 
-				if mode == "picker" || mode == "cancel" || mode == "stale picker" {
+				if mode == "picker" || mode == "cancel" || mode == "stale picker" || mode == "terminal rejection" || mode == "single opt-in" || mode == "explicit terminal" {
 					keys := "\x1b[B\r"
 
 					if mode == "cancel" {
@@ -396,7 +414,7 @@ func TestDuplicateInstancesPickerAndScriptDisambiguation(t *testing.T) {
 					err = command.Run()
 				}
 
-				success := mode == "explicit" || mode == "picker"
+				success := mode == "explicit" || mode == "explicit terminal" || mode == "picker" || mode == "single" || mode == "single opt-in"
 
 				if (err == nil) != success {
 					t.Fatalf("selection: %v stdout=%s stderr=%s terminal=%s", err, &stdout, &stderr, transcript)
@@ -404,6 +422,26 @@ func TestDuplicateInstancesPickerAndScriptDisambiguation(t *testing.T) {
 
 				if mode == "picker" && (!strings.Contains(transcript, "first") || !strings.Contains(transcript, "second") || !strings.Contains(transcript, workspace) || !strings.Contains(transcript, "config.json") || !strings.Contains(transcript, "running")) {
 					t.Fatalf("instance identity missing from picker: %s", transcript)
+				}
+
+				if mode == "script rejection" || mode == "terminal rejection" {
+					diagnostic := stderr.String() + transcript
+
+					if !strings.Contains(diagnostic, "multiple eligible containers") || !strings.Contains(diagnostic, "--pick") || !strings.Contains(diagnostic, "--container-id") || strings.Contains(diagnostic, "Select workspace container") || stdout.Len() != 0 {
+						t.Fatalf("ambiguity opened UI or unclear rejection: %q stdout=%q", diagnostic, &stdout)
+					}
+				}
+
+				if mode == "nonterminal opt-in" && (!strings.Contains(stderr.String(), "--pick requires stdin and stderr terminals") || stdout.Len() != 0) {
+					t.Fatalf("nonterminal opt-in: stdout=%q stderr=%q", &stdout, &stderr)
+				}
+
+				if (mode == "single opt-in" || mode == "explicit terminal") && strings.Contains(transcript, "Select workspace container") {
+					t.Fatalf("resolved selection opened UI: %s", transcript)
+				}
+
+				if mode == "cancel" && (!strings.Contains(transcript, "Select workspace container") || !strings.Contains(transcript, "selection cancelled")) {
+					t.Fatalf("cancellation did not reach picker: %s", transcript)
 				}
 
 				expected := [][]string{}
@@ -421,7 +459,7 @@ func TestDuplicateInstancesPickerAndScriptDisambiguation(t *testing.T) {
 				}
 
 				if success && action == "exec" {
-					if observed := observe(t, native); !reflect.DeepEqual(observed.Args, []string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--container-id", "second", "printf", "--config", "child flag"}) {
+					if observed := observe(t, native); !reflect.DeepEqual(observed.Args, []string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--container-id", "second", "printf", "--pick", "--config", "child flag"}) {
 						t.Fatalf("wrong exec instance or argv: %q", observed.Args)
 					}
 				} else if _, err := os.Stat(native); !os.IsNotExist(err) {

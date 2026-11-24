@@ -54,7 +54,8 @@ func TestLocalProfileRuntime(t *testing.T) {
 		probe := *l
 		probe.T = t
 		probe.Setenv("CONTAINER_HOST", "unix://"+l.Path("absent.sock"))
-		probe.Reject("missing-engine", "accessible rootless linux/amd64 Podman engine", binary, "up", "--workspace-folder", project, "--profile", profile)
+		probe.Reject("missing-engine", "accessible rootless linux/amd64 Podman engine", binary, "up", "--workspace-folder", project,
+			"--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--profile", profile)
 	})
 
 	fresh := l.Up(binary, "fresh", project, profile)

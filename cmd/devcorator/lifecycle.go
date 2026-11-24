@@ -18,6 +18,7 @@ type lifecycleInvocation struct {
 	engine, compose string
 	all, json, help bool
 	hasCommand      bool
+	pick            bool
 	native          []string
 }
 
@@ -45,6 +46,12 @@ func parseLifecycle(args []string) (lifecycleInvocation, error) {
 		key, value, inline := strings.Cut(argument, "=")
 
 		switch key {
+		case "--pick":
+			if action == "list" || inline {
+				return result, fmt.Errorf("--pick is a valueless stop, down or exec option")
+			}
+
+			result.pick = true
 		case "--help", "-h":
 			if !inline && index+1 < len(args) && (args[index+1] == "true" || args[index+1] == "false") {
 				index++
@@ -132,21 +139,9 @@ func parseLifecycle(args []string) (lifecycleInvocation, error) {
 			}
 
 			result.native = append(result.native, argument)
-
-			if !inline && strings.HasPrefix(key, "--") {
-				if !nativeBoolean(key) {
-					index++
-
-					if index >= len(args) {
-						return result, fmt.Errorf("%s requires a value", key)
-					}
-
-					result.native = append(result.native, args[index])
-				} else if index+1 < len(args) && (args[index+1] == "true" || args[index+1] == "false") {
-					index++
-					result.native = append(result.native, args[index])
-				}
-			}
+			end := nativeOptionEnd(action, args, index)
+			result.native = append(result.native, args[index+1:end]...)
+			index = end - 1
 		}
 	}
 
@@ -187,12 +182,27 @@ func runLifecycle(args []string, stdout, stderr io.Writer) int {
 
 		if action == "list" {
 			fmt.Fprint(stdout, " [--all] [--json] (list uses only the workspace selector)")
-		} else if action == "exec" {
-			fmt.Fprint(stdout, " [native options] [--] COMMAND [ARGS...]")
+		} else {
+			fmt.Fprint(stdout, " [--pick]")
+
+			if action == "exec" {
+				fmt.Fprint(stdout, " [native options] [--] COMMAND [ARGS...]")
+			}
 		}
 
 		fmt.Fprintln(stdout)
+
+		if action != "list" {
+			fmt.Fprintln(stdout, "Multiple eligible containers require --pick (stdin/stderr terminals) or explicit selectors such as --container-id for scripts.")
+		}
+
 		return 0
+	}
+
+	if invocation.pick {
+		if err := requirePickerTerminal(); err != nil {
+			return reportProcessError(err, stderr)
+		}
 	}
 
 	settings, err := readSettings()
@@ -262,6 +272,10 @@ func runLifecycle(args []string, stdout, stderr io.Writer) int {
 	selected := targets[0]
 
 	if len(targets) > 1 {
+		if !invocation.pick {
+			return reportProcessError(fmt.Errorf("multiple eligible containers; use --pick for terminal selection or --container-id for scripts"), stderr)
+		}
+
 		choices := make([]pickerChoice, 0, len(targets))
 
 		for _, target := range targets {

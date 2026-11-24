@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,19 +42,30 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			projectFile(t, home, "private profiles/selected/devcontainer.json", `{"features":{}}`)
+
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("settings: %v %s", err, output)
 			}
 
-			want := []string{"build", "--docker-path", filepath.Join(settingsDirectory, "configured tools", "engine"), "--docker-compose-path", "compose-on-path", "--image-name", "example.test/result:1"}
+			engine := filepath.Join(settingsDirectory, "configured tools", "engine")
+			compose := "compose-on-path"
 
 			if explicit {
-				want = []string{"build", "--image-name", "example.test/result:1", "--docker-path",
-					filepath.Join(command.Dir, "caller tools/engine"), "--docker-compose-path=" + filepath.Join(command.Dir, "caller tools/compose")}
+				engine = filepath.Join(command.Dir, "caller tools/engine")
+				compose = filepath.Join(command.Dir, "caller tools/compose")
 			}
 
-			if observed := observe(t, path); !reflect.DeepEqual(observed.Args, want) || observed.Cwd != command.Dir {
-				t.Fatalf("incorrect settings precedence/path bases: %+v want %q", observed, want)
+			observed := observe(t, path)
+
+			expected := []string{"build", "--docker-path", engine, "--docker-compose-path", compose, "--image-name", "example.test/result:1"}
+
+			if explicit {
+				expected = []string{"build", "--image-name", "example.test/result:1", "--docker-path", engine, "--docker-compose-path=" + compose}
+			}
+
+			if !slices.Equal(observed.Args, expected) || observed.Cwd != command.Dir {
+				t.Fatalf("incorrect settings precedence/path bases: %+v", observed)
 			}
 
 			if data, err := os.ReadFile(config); err != nil || string(data) != settings {

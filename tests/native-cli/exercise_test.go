@@ -18,8 +18,8 @@ type campaign struct {
 	root   string
 }
 
-func TestNativeCLI(t *testing.T) {
-	l := labtest.Open(t, filepath.Join(os.Getenv("FEATURE_OUTPUT"), "native-cli"), os.Getenv("FEATURE_OWNER"))
+func openCampaign(t *testing.T, directory string) *campaign {
+	l := labtest.Open(t, filepath.Join(os.Getenv("FEATURE_OUTPUT"), directory), os.Getenv("FEATURE_OWNER"))
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 	l.ProtectRepository()
 
@@ -72,13 +72,40 @@ func TestNativeCLI(t *testing.T) {
 		}
 	})
 
-	c.publishMarkers()
-	t.Run("ProjectConfigurations", c.projectConfigurations)
-	t.Run("ProjectDiscovery", c.projectDiscovery)
-	t.Run("Forwarding", c.forwarding)
-	t.Run("Settings", c.settings)
-	t.Run("AdditionalFeatures", c.additional)
-	t.Run("NativeGraph", c.graph)
+	return c
+}
+
+func TestNativeCLI(t *testing.T) {
+	c := openCampaign(t, "native-cli")
+
+	t.Run("NativeReferences", c.nativeReferences)
+	t.Run("FeatureValues", c.featureValues)
+	published := false
+
+	for _, scenario := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"Reuse", c.reuse},
+		{"CommandEffects", c.commandEffects},
+		{"MonorepoParentBuilds", c.monorepoParentBuilds},
+		{"ProjectConfigurations", c.projectConfigurations},
+		{"ProjectDiscovery", c.projectDiscovery},
+		{"Forwarding", c.forwarding},
+		{"Settings", c.settings},
+		{"AdditionalFeatures", c.additional},
+		{"NativeGraph", c.graph},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			// Local value probes need no registry; publish only for a selected consumer.
+			if !published {
+				c.with(t).publishMarkers()
+				published = true
+			}
+
+			scenario.run(t)
+		})
+	}
 }
 
 func (c *campaign) with(t *testing.T) *campaign {

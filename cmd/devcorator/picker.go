@@ -29,9 +29,17 @@ func terminalText(text string) string {
 	}, text)
 }
 
-func pick(label string, choices []pickerChoice) (string, error) {
+func requirePickerTerminal() error {
 	if !readline.IsTerminal(int(os.Stdin.Fd())) || !readline.IsTerminal(int(os.Stderr.Fd())) {
-		return "", fmt.Errorf("multiple choices require a terminal; specify an explicit selector")
+		return fmt.Errorf("--pick requires stdin and stderr terminals; omit --pick and supply explicit selectors")
+	}
+
+	return nil
+}
+
+func pick(label string, choices []pickerChoice) (string, error) {
+	if err := requirePickerTerminal(); err != nil {
+		return "", err
 	}
 
 	items := make([]string, len(choices))

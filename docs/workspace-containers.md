@@ -8,6 +8,7 @@ profiles, select a profile, or remember a previous choice.
 devcorator list --json
 devcorator list --workspace-folder /absolute/checkout --all
 devcorator stop --container-id <full-id>
+devcorator stop --pick
 devcorator down --workspace-folder /absolute/checkout --config /absolute/config.json
 devcorator exec --container-id <full-id> -- sh -c 'printf "%s\n" "$HOME"'
 ```
@@ -52,7 +53,11 @@ workspace. Repeated contradictory selectors fail. For native `exec`, a supplied
 `--config`; it is not permission to change the running environment's identity.
 
 No eligible match fails with a diagnostic. One match is selected directly.
-Several matches require the terminal picker or explicit selectors in scripts.
+Several matches fail without interaction unless `--pick` explicitly opts in.
+Terminal presence alone never opens a picker. For scripts, supply explicit
+selectors such as `--container-id` to resolve ambiguity. `--pick` requires both
+stdin and stderr terminals, and opens UI only for unresolved choices; a single
+match or an explicit ID needs no picker. `list` does not accept `--pick`.
 The picker displays each instance's ID/name/state/workspace/config; even
 duplicate names and identical label sets remain distinct choices. Canceling has
 no effect. The selected exact ID is inspected again before action. If it has
@@ -70,7 +75,8 @@ is returned rather than retrying against another instance.
 - `exec [OPTIONS] COMMAND [ARGS...]` requires a running selection. The wrapper
   validates identity, then forwards the admitted native CLI an exact
   `--container-id`; it does not perform a native label-based first-match lookup.
-  Child arguments after the command or `--` are opaque. Native streams, exit
+  Wrapper `--pick` is consumed only before the child command or `--`; child
+  `--pick` and selector-looking arguments stay opaque. Native streams, exit
   status, signals and terminal descriptors are preserved. Wrapper selectors and
   provider options precede the child. Native `--id-label` is not a supported
   action selector; use workspace/config/full-ID selection instead.

@@ -1,0 +1,6 @@
+{
+  "id": "project-option",
+  "version": "1.0.0",
+  "name": "Synthetic project option",
+  "options": {"message": {"type": "string", "default": "default"}}
+}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,14 +32,35 @@ func TestProfileValidationPrecedesFacilities(t *testing.T) {
 		{"malformed", `{"features":`, "parse"},
 		{"no features", `{"name":"profile"}`, "requires native features"},
 		{"null features", `{"features":null}`, "features must be an object"},
-		{"wrong options", `{"features":{"./proof":42}}`, "native boolean, string or object"},
+		{"unsupported build", `{"features":{},"build":{}}`, "unsupported profile field"},
+		{"null profile name", `{"name":null,"features":{}}`, "profile name must be a string"},
+		{"numeric profile name", `{"name":42,"features":{}}`, "profile name must be a string"},
+		{"array features", `{"features":[]}`, "features must be an object"},
+		{"scalar features", `{"features":42}`, "features must be an object"},
 		{"image override", `{"features":{},"image":"unexpected"}`, "unsupported profile field"},
+		{"null mounts", `{"features":{},"mounts":null}`, "mounts must be an array"},
+		{"object mounts", `{"features":{},"mounts":{}}`, "mounts must be an array"},
+		{"scalar entry", `{"features":{},"mounts":[42]}`, "mounts[0]"},
+		{"array entry", `{"features":{},"mounts":[[]]}`, "native string or object"},
+		{"null entry", `{"features":{},"mounts":[null]}`, "native string or object"},
+		{"empty string", `{"features":{},"mounts":[""]}`, "mount string"},
+		{"unassessable destination", `{"features":{},"mounts":["type=bind,source=/synthetic"]}`, "cannot assess mount without a destination"},
+		{"ambiguous destinations", `{"features":{},"mounts":["type=bind,target=/one,dst=/two"]}`, "cannot assess differing repeated mount destinations"},
+		{"object missing type", `{"features":{},"mounts":[{"target":"/data"}]}`, "type must be bind or volume"},
+		{"object bad type", `{"features":{},"mounts":[{"type":"tmpfs","target":"/data"}]}`, "type must be bind or volume"},
+		{"object missing target", `{"features":{},"mounts":[{"type":"bind"}]}`, "nonempty native target"},
+		{"object nonstring source", `{"features":{},"mounts":[{"type":"bind","source":false,"target":"/data"}]}`, "fields must be strings"},
+		{"object readonly", `{"features":{},"mounts":[{"type":"bind","target":"/data","readonly":true}]}`, "only type, source and target"},
+		{"object readOnly", `{"features":{},"mounts":[{"type":"bind","target":"/data","readOnly":true}]}`, "only type, source and target"},
+		{"empty mounts", `{"features":{},"mounts":[]}`, "required @devcontainers/cli 0.90.0"},
+		{"anonymous volume", `{"features":{},"mounts":[{"type":"volume","target":"/data"}]}`, "required @devcontainers/cli 0.90.0"},
 		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "required @devcontainers/cli 0.90.0"},
 		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "required @devcontainers/cli 0.90.0"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile := t.TempDir(), t.TempDir()
 			writeFile(t, filepath.Join(profile, "devcontainer.json"), scenario.fragment, 0600)
+			writeFile(t, filepath.Join(workspace, ".devcontainer.json"), `{"image":"synthetic"}`, 0600)
 			_, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
 				WorkspaceFolder: workspace, ProfileFolder: profile,
 			})
@@ -50,7 +72,7 @@ func TestProfileValidationPrecedesFacilities(t *testing.T) {
 	}
 }
 
-func TestNativeProfileRejectsInvalidLocalOrdering(t *testing.T) {
+func TestNativeProfileDelegatesUntouchedMetadata(t *testing.T) {
 	for _, root := range []string{"project", "profile"} {
 		for _, metadata := range []string{
 			`{"id":"proof","installsAfter":null}`,
@@ -58,6 +80,9 @@ func TestNativeProfileRejectsInvalidLocalOrdering(t *testing.T) {
 			`{"id":"proof","installsAfter":"./support"}`,
 			`{"id":"proof","installsAfter":[42]}`,
 			`{"id":"proof","installsAfter":`,
+			"{/* retain formatting */\n\"future\": {\"enabled\":true,}, \"installsAfter\": [\"./unselected\",\"example.test/features/remote:1\",], \"id\":\"proof\",}\n",
+			`{"installsAfter":[null,42,{"future":"./proof"}],"unknown":true}`,
+			`["native metadata shape"]`,
 		} {
 			t.Run(root+"/"+metadata, func(t *testing.T) {
 				bin, workspace, profile, temporary := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -91,18 +116,34 @@ func TestNativeProfileRejectsInvalidLocalOrdering(t *testing.T) {
 				writeFile(t, filepath.Join(profile, "devcontainer.json"), profileConfig, 0600)
 				path := filepath.Join(folder, "proof", "devcontainer-feature.json")
 				writeFile(t, path, metadata, 0600)
-				_, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
+				environment, err := profiles.CreateNativeProfilesComponent(io.Discard).Apply(context.Background(), profiles.ProfilesApplyRequest{
 					WorkspaceFolder: workspace, ProfileFolder: profile,
 				})
 
-				if err == nil || !strings.Contains(err.Error(), "stage local Feature ordering") {
-					t.Fatalf("expected actionable local ordering failure, got %v", err)
+				if err != nil {
+					t.Fatalf("metadata validity belongs to native handling: %v", err)
 				}
 
-				entries, err := os.ReadDir(temporary)
+				data, err := os.ReadFile(environment.EffectiveConfig)
 
-				if err != nil || len(entries) != 0 {
-					t.Fatalf("failed staging retained partial state: %v %v", entries, err)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				var effective struct {
+					Features map[string]json.RawMessage
+				}
+
+				if err := json.Unmarshal(data, &effective); err != nil || len(effective.Features) != 1 {
+					t.Fatalf("staged selection: %s %v", data, err)
+				}
+
+				for reference := range effective.Features {
+					staged, err := os.ReadFile(filepath.Join(filepath.Dir(environment.EffectiveConfig), reference, "devcontainer-feature.json"))
+
+					if err != nil || string(staged) != metadata {
+						t.Fatalf("untouched metadata bytes changed: %q %v", staged, err)
+					}
 				}
 
 				original, err := os.ReadFile(path)
@@ -127,6 +168,81 @@ func TestUnreadableProfile(t *testing.T) {
 	}
 }
 
+func TestPreparationPreservesNativeFeatureReferences(t *testing.T) {
+	for _, source := range []string{"project", "profile", "additional"} {
+		t.Run(source, func(t *testing.T) {
+			workspace, profile := t.TempDir(), t.TempDir()
+			features := map[string]any{
+				"https://example.test/releases/devcontainer-feature-proof.tgz?version=1#archive": map[string]any{"mode": "exact"},
+				"https://example.test/not-an-archive":                                            false,
+				"example.test/features/proof:1":                                                  true,
+				"example.test/features/proof:2":                                                  "two",
+				"opaque-native-reference":                                                        map[string]any{},
+				"custom://native/reference":                                                      true,
+				"/native/rejects/absolute-local":                                                 true,
+			}
+
+			encoded, err := json.Marshal(features)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			projectConfig := `{"image":"example.test/project:1","features":{}}`
+			profileConfig := `{"features":{}}`
+			request := profiles.ProfilesApplyRequest{WorkspaceFolder: workspace, ProfileFolder: profile}
+
+			switch source {
+			case "project":
+				projectConfig = `{"image":"example.test/project:1","features":` + string(encoded) + `}`
+			case "profile":
+				profileConfig = `{"features":` + string(encoded) + `}`
+			case "additional":
+				request.AdditionalInputs = []string{string(encoded)}
+			}
+
+			config := filepath.Join(workspace, ".devcontainer.json")
+			fragment := filepath.Join(profile, "devcontainer.json")
+			writeFile(t, config, projectConfig, 0600)
+			writeFile(t, fragment, profileConfig, 0600)
+			effective, additional, release, err := profiles.PrepareCommand(context.Background(), request, io.Discard)
+			defer release()
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := os.ReadFile(effective.Config)
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var observed struct{ Features map[string]any }
+
+			if err := json.Unmarshal(data, &observed); err != nil || !reflect.DeepEqual(observed.Features, features) {
+				t.Fatalf("native reference identity/options changed: %s %v", data, err)
+			}
+
+			if source != "project" {
+				var forwarded map[string]any
+
+				if err := json.Unmarshal([]byte(additional), &forwarded); err != nil || !reflect.DeepEqual(forwarded, features) {
+					t.Fatalf("additional references changed: %s %v", additional, err)
+				}
+			}
+
+			for path, original := range map[string]string{config: projectConfig, fragment: profileConfig} {
+				data, err := os.ReadFile(path)
+
+				if err != nil || string(data) != original {
+					t.Fatalf("source changed: %s %v", path, err)
+				}
+			}
+		})
+	}
+}
+
 func TestNativeProfileCreateAndReuse(t *testing.T) {
 	bin, workspace, profile, temporary := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("PATH", bin)
@@ -146,11 +262,13 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 
 	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer.json"), `{"image":"example.test/project@sha256:fixed","remoteUser":"nonroot","postStartCommand":"echo ready","features":{"./ordered":{},"./support":{}}}`, 0600)
 	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer-lock.json"), `{"features":{}}`, 0600)
-	writeFile(t, filepath.Join(workspace, ".devcontainer", "ordered", "devcontainer-feature.json"), `{"id":"project-ordered","installsAfter":["./support"]}`, 0600)
+	projectMetadata := "{\n  \"id\":\"project-ordered\", \"installsAfter\": [ \"./support\" ], \"future\": {\"ref\":\"./support\"}\n}\n"
+
+	writeFile(t, filepath.Join(workspace, ".devcontainer", "ordered", "devcontainer-feature.json"), projectMetadata, 0600)
 	writeFile(t, filepath.Join(workspace, ".devcontainer", "support", "devcontainer-feature.json"), `{"id":"project-support"}`, 0600)
 	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{"./proof":{"enabled":true},"./support":{},"example.test/features/remote:1":{}}}`, 0600)
 
-	profileMetadata := `{"id":"profile-proof","installsAfter":["./support","example.test/features/remote:1","./not-selected"],"description":"Preserve other metadata"}`
+	profileMetadata := "{\n\t\"future\":{\"ref\":\"./support\"}, \"id\":\"profile-proof\",\n\t\"installsAfter\":[ \"./supp\\u006frt\", \"example.test/features/remote:1\", \"./not-selected\" ],\n\t\"description\":\"Preserve other metadata\"\n}\n"
 
 	writeFile(t, filepath.Join(profile, "proof", "devcontainer-feature.json"), profileMetadata, 0600)
 	writeFile(t, filepath.Join(profile, "support", "devcontainer-feature.json"), `{"id":"profile-support"}`, 0600)
@@ -234,6 +352,19 @@ func TestNativeProfileCreateAndReuse(t *testing.T) {
 
 		if len(got) == 0 || references[scenario.dependency] == "" || got[0] != references[scenario.dependency] {
 			t.Fatalf("local Feature order lost or crossed source roots: %s after %s: %v", scenario.feature, scenario.dependency, got)
+		}
+	}
+
+	for _, scenario := range []struct{ feature, dependency, original, token string }{
+		{"project-ordered", "project-support", projectMetadata, `"./support"`},
+		{"profile-proof", "profile-support", profileMetadata, `"./supp\u006frt"`},
+	} {
+		replacement, _ := json.Marshal(references[scenario.dependency])
+		want := strings.Replace(scenario.original, scenario.token, string(replacement), 1)
+		staged, err := os.ReadFile(filepath.Join(filepath.Dir(environment.EffectiveConfig), references[scenario.feature], "devcontainer-feature.json"))
+
+		if err != nil || string(staged) != want {
+			t.Fatalf("rewrite changed unrelated metadata bytes: got %q want %q: %v", staged, want, err)
 		}
 	}
 

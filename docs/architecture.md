@@ -1,7 +1,7 @@
 # Application architecture
 
 Devcorator exposes facility-independent help, native Dev Container CLI forwarding,
-explicit profile application for `up`, `build` and `read-configuration`, existing
+optional Feature-profile application for `up`, `build` and `read-configuration`, existing
 workspace container lifecycle, plus local registry management. Help requires no
 engine, network or external CLI. Native orchestration requires the installed Dev
 Container CLI and rootless Podman; direct workspace list/stop/down require only
@@ -11,15 +11,17 @@ See [profile application](profile-application.md) for supported inputs and runti
 ## Ownership and dependencies
 
 - `cmd/devcorator` owns help, argument/settings input, auth-name precedence,
-  terminal rendering, diagnostics and process exit codes. It composes profiles
+  opt-in unresolved selection, terminal rendering, diagnostics and process exit codes. It composes profiles
   explicitly as a driving adapter, not a business component. Static help needs
   neither a separate component nor configuration access.
-- `components/profiles` owns profile validation, environment selection and the
+- `components/profiles` owns profile collection/schema and path policy,
+  profile validation, environment selection and the
   invariant that reuse is not an update. Its public `ProfilesComponent.Apply`
   returns the selected container and effective-state identities; the native command
   streams upstream JSON instead. The public preparation surface stages disposable
   definitions for build/inspection without selecting runtime auth. Core owns source
-  and runtime ports; filesystem, installed Dev Container CLI and Podman access stay
+  and runtime ports and customization-only validation; collection filesystem interpretation,
+  installed Dev Container CLI and Podman access stay
   behind the component's construction boundary. No shared workflow model is needed.
 - `components/registry` exposes named `Build`, `Start`, `Stop` and `Status` operations.
   The CLI selects the operation; the component's local core
