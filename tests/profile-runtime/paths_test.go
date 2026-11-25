@@ -30,6 +30,7 @@ func (p *applicationProof) pathDefinition(name, project, config string) definiti
 		"workspaceMount":    "source=${localWorkspaceFolder},target=" + d.workspace + ",type=bind",
 		"containerEnv":      map[string]string{"SELECTED_CONFIG": name, "PROJECT_SOURCE": "${localWorkspaceFolder}"},
 		"mounts":            []string{"source=" + data.Path("adjacent resource") + ",target=/adjacent-resource,type=bind,readonly"},
+		"runArgs":           []string{"--label=devcorator.application-proof=" + p.Owner},
 		"features":          map[string]any{"./feature": map[string]string{"kind": "definition"}},
 		"initializeCommand": []string{"sh", "-c", "printf '%s|%s\\n' '" + name + "' \"$PWD\" >> '" + p.Path("path-hooks") + "'"},
 	})
@@ -70,7 +71,7 @@ func (p *applicationProof) checkPathConfiguration(out []byte, d definition) {
 }
 
 // observePath queries the returned exact ID through Podman, never through wrapper selection.
-func (p *applicationProof) observePath(name string, d definition, id string, profile, originalLabels bool) {
+func (p *applicationProof) observePath(name string, d definition, id string, profile bool) {
 	p.Equal(len(id), 64)
 	containers := labtest.Decode[[]labtest.Container](p.T, []byte(p.Run(name+"-inspect", "podman", "inspect", id)))
 
@@ -78,10 +79,7 @@ func (p *applicationProof) observePath(name string, d definition, id string, pro
 	p.Equal(containers[0].ID, id)
 	p.Equal(containers[0].Config.User, "nonroot")
 	p.Equal(containers[0].Config.Labels["devcontainer.local_folder"], d.project)
-
-	if originalLabels {
-		p.Equal(containers[0].Config.Labels["devcontainer.config_file"], d.config)
-	}
+	p.Equal(containers[0].Config.Labels["devcontainer.config_file"], d.config)
 
 	mounted := false
 
@@ -112,7 +110,7 @@ func (p *applicationProof) observePath(name string, d definition, id string, pro
 func (p *applicationProof) pathUp(name, program string, args []string, d definition, profile, terminal bool, prompts, keys []string) string {
 	p.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-"+name)
 	up := append([]string{"up"}, args...)
-	up = append(up, "--id-label", "devcontainer.local_folder="+d.project, "--id-label", "devcorator.application-proof="+p.Owner, "--buildkit=never")
+	up = append(up, "--buildkit=never")
 	var out []byte
 	var text string
 
@@ -125,7 +123,7 @@ func (p *applicationProof) pathUp(name, program string, args []string, d definit
 	result := labtest.Decode[struct{ Outcome, ContainerID string }](p.T, out)
 
 	p.Equal(result.Outcome, "success")
-	p.observePath(name, d, result.ContainerID, profile, program == p.binary && profile)
+	p.observePath(name, d, result.ContainerID, profile)
 	return text
 }
 
