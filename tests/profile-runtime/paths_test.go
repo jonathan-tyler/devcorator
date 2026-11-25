@@ -15,10 +15,12 @@ func (p *applicationProof) pathDefinition(name, project, config string) definiti
 	d := definition{name: name, config: config, project: project, workspace: "/selected/" + name}
 	data := labtest.Lab{T: p.T, Dir: filepath.Dir(config)}
 	feature := "./feature"
+	lockfile := "devcontainer-lock.json"
 
 	// The admitted native CLI requires local Features beneath .devcontainer, even for flat configs.
 	if filepath.Base(config) == ".devcontainer.json" {
 		feature = "./.devcontainer/root-feature"
+		lockfile = ".devcontainer-lock.json"
 	}
 
 	data.Copy(filepath.Join(p.fixture, "paths/feature"), data.Path(feature))
@@ -26,7 +28,7 @@ func (p *applicationProof) pathDefinition(name, project, config string) definiti
 	data.Write("context with spaces/build-resource", []byte("build bytes: "+name+"\n"), 0600)
 	data.Write("adjacent resource", []byte("adjacent bytes: "+name+"\n"), 0600)
 	data.Copy(filepath.Join(p.fixture, "application/ProjectContainerfile"), data.Path("Containerfile"))
-	data.JSON("devcontainer-lock.json", map[string]any{"features": map[string]any{}})
+	data.JSON(lockfile, map[string]any{"features": map[string]any{}})
 	data.JSON(filepath.Base(config), map[string]any{
 		"name": "Same display name",
 		"build": map[string]any{"context": "context with spaces", "dockerfile": "Containerfile",
