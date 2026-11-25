@@ -14,9 +14,15 @@ import (
 func (p *applicationProof) pathDefinition(name, project, config string) definition {
 	d := definition{name: name, config: config, project: project, workspace: "/selected/" + name}
 	data := labtest.Lab{T: p.T, Dir: filepath.Dir(config)}
+	feature := "./feature"
 
-	data.Copy(filepath.Join(p.fixture, "paths/feature"), data.Path("feature"))
-	data.Write("feature/payload", []byte("definition bytes: "+name+"\n"), 0600)
+	// The admitted native CLI requires local Features beneath .devcontainer, even for flat configs.
+	if filepath.Base(config) == ".devcontainer.json" {
+		feature = "./.devcontainer/root-feature"
+	}
+
+	data.Copy(filepath.Join(p.fixture, "paths/feature"), data.Path(feature))
+	data.Write(filepath.Join(feature, "payload"), []byte("definition bytes: "+name+"\n"), 0600)
 	data.Write("context with spaces/build-resource", []byte("build bytes: "+name+"\n"), 0600)
 	data.Write("adjacent resource", []byte("adjacent bytes: "+name+"\n"), 0600)
 	data.Copy(filepath.Join(p.fixture, "application/ProjectContainerfile"), data.Path("Containerfile"))
@@ -31,7 +37,7 @@ func (p *applicationProof) pathDefinition(name, project, config string) definiti
 		"containerEnv":      map[string]string{"SELECTED_CONFIG": name, "PROJECT_SOURCE": "${localWorkspaceFolder}"},
 		"mounts":            []string{"source=" + data.Path("adjacent resource") + ",target=/adjacent-resource,type=bind,readonly"},
 		"runArgs":           []string{"--label=devcorator.application-proof=" + p.Owner},
-		"features":          map[string]any{"./feature": map[string]string{"kind": "definition"}},
+		"features":          map[string]any{feature: map[string]string{"kind": "definition"}},
 		"initializeCommand": []string{"sh", "-c", "printf '%s|%s\\n' '" + name + "' \"$PWD\" >> '" + p.Path("path-hooks") + "'"},
 	})
 
@@ -280,6 +286,8 @@ func (p *applicationProof) mixedNoEffect(definitions []definition) {
 	p.JSON("mixed-no-effect-after.json", p.Snapshot(p.Path("mixed-paths")))
 	p.Equal(len(p.Read("mixed-engine.argv")), 0)
 	p.Equal(len(p.Read("path-hooks")), 0)
+	p.Write("mixed-no-effect-engine.argv", p.Read("mixed-engine.argv"), 0600)
+	p.Write("mixed-no-effect-hooks.txt", p.Read("path-hooks"), 0600)
 	p.Equal(p.Run("mixed-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner), subjects)
 	p.Equal(p.Run("mixed-images-after", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}"), images)
 }
