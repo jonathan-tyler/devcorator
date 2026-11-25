@@ -196,6 +196,7 @@ func (p *applicationProof) mixedPaths(t *testing.T) {
 
 	child.pathProfile(child.profile)
 	child.pathProfile(p.Path("mixed-paths/profiles/zz other profile"))
+	child.Write("mixed-paths/profiles/zz other profile/feature/payload", []byte("other profile-local bytes\n"), 0600)
 	child.Setenv("XDG_CONFIG_HOME", p.Path("mixed-paths/settings"))
 	child.JSON("mixed-paths/settings/devcorator/config.jsonc", map[string]any{"profilesDirectory": "../../profiles"})
 	project := filepath.Join(child.Repo, "project one")
