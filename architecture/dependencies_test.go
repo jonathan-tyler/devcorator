@@ -56,6 +56,7 @@ func violations(graph map[string][]string) []string {
 			!strings.HasPrefix(source, module+"components/") &&
 			!strings.HasPrefix(source, module+"cmd/") &&
 			source != module+"architecture" && source != module+"registry" &&
+			source != module+"internal/jsonc" &&
 			!strings.HasPrefix(source, module+"tests/") {
 			result = append(result, "unsupported global package: "+source)
 		}
@@ -182,6 +183,8 @@ func TestDependencyPolicy(t *testing.T) {
 		{"lifecycle cannot use sibling internals", map[string][]string{module + "components/lifecycle": {core}}, false},
 		{"lifecycle cannot use picker SDK", map[string][]string{module + "components/lifecycle": {"github.com/manifoldco/promptui"}}, false},
 		{"no global workflow helper", map[string][]string{component: {module + "workflow"}, module + "workflow": {}}, false},
+		{"shared JSONC syntax", map[string][]string{core: {module + "internal/jsonc"}, module + "internal/jsonc": {"encoding/json"}}, true},
+		{"no arbitrary internal helper", map[string][]string{component: {module + "internal/workflow"}, module + "internal/workflow": {}}, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			found := violations(scenario.graph)

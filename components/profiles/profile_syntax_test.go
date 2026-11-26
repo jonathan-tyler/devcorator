@@ -14,11 +14,11 @@ func TestProfileSyntaxContract(t *testing.T) {
 	t.Setenv("PATH", "/nonexistent")
 
 	for _, scenario := range []struct{ name, input, diagnostic string }{
-		{"object", `{"features":{}}`, "install devcontainer"},
-		{"comments and trailing commas", "// heading\n{\"features\":{/* block */},}", "install devcontainer"},
-		{"quoted syntax and escapes", `{"name":"/* // ,} \\\"", "features":{}}`, "install devcontainer"},
+		{"object", `{"features":{}}`, "Dev Container CLI admission:"},
+		{"comments and trailing commas", "// heading\n{\"features\":{/* block */},}", "Dev Container CLI admission:"},
+		{"quoted syntax and escapes", `{"name":"/* // ,} \\\"", "features":{}}`, "Dev Container CLI admission:"},
 		{"empty object comma", `{,}`, "profile requires native features"},
-		{"empty features comma", `{"features":{,}}`, "install devcontainer"},
+		{"empty features comma", `{"features":{,}}`, "Dev Container CLI admission:"},
 		{"empty array comma", `{"features":{},"name":[,]}`, "profile name must be a string"},
 		{"missing member value", `{"features":,}`, "expected a JSONC object: invalid character '}'"},
 		{"consecutive commas", `{"features":{},,}`, "expected a JSONC object: invalid character '}'"},

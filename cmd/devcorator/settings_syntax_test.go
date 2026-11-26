@@ -16,9 +16,9 @@ func TestSettingsSyntaxContract(t *testing.T) {
 	}
 
 	for _, scenario := range []struct{ name, input, diagnostic string }{
-		{"object", `{}`, "install devcontainer"},
-		{"comments and trailing commas", "// heading\n{\"future\": [1, /* block */],}", "install devcontainer"},
-		{"quoted syntax and escapes", `{"future":"/* // ,} \\\"", "authSecret":"named"}`, "install devcontainer"},
+		{"object", `{}`, "Dev Container CLI admission:"},
+		{"comments and trailing commas", "// heading\n{\"future\": [1, /* block */],}", "Dev Container CLI admission:"},
+		{"quoted syntax and escapes", `{"future":"/* // ,} \\\"", "authSecret":"named"}`, "Dev Container CLI admission:"},
 		{"empty object comma", `{,}`, "expected a value before comma"},
 		{"empty array comma", `{"future":[,]}`, "expected a value before comma"},
 		{"missing member value", `{"future":,}`, "expected a value before comma"},
@@ -60,7 +60,7 @@ func TestSettingsSyntaxContract(t *testing.T) {
 				t.Fatalf("want exit 1 and %q: %v\n%s", scenario.diagnostic, err, output)
 			}
 
-			if scenario.diagnostic != "install devcontainer" && !strings.Contains(string(output), "parse settings "+settings+": ") {
+			if scenario.diagnostic != "Dev Container CLI admission:" && !strings.Contains(string(output), "parse settings "+settings+": ") {
 				t.Fatalf("missing settings context: %s", output)
 			}
 
