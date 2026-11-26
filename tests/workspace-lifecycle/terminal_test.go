@@ -21,6 +21,7 @@ func terminal(s *scene) {
 		workspace, config := s.project("terminal " + action)
 		first := s.raw(action+"-one", workspace, config, nil)
 		second := s.raw(action+"-two", workspace, config, nil)
+		unknown := s.raw(action+"-unknown-config", workspace, "", nil)
 		ids := []string{first, second}
 
 		sort.Strings(ids)
@@ -32,7 +33,17 @@ func terminal(s *scene) {
 			args = append(args, "sh", "-c", "cat /tmp/exact-id; printf selected > /tmp/child-executed")
 		}
 
-		out, transcript, err := s.pick("cancel-"+action, workspace, "\x03", nil, args...)
+		out, transcript, err := s.pick("no-opt-in-"+action, workspace, "", nil, args...)
+
+		if err == nil || out != "" || strings.Contains(transcript, "Select workspace container") {
+			s.T.Fatalf("terminal ambiguity must reject without a picker: %v stdout=%q terminal=%q", err, out, transcript)
+		}
+
+		s.Equal(s.states(), before)
+		s.Equal(s.Snapshot(s.Path("settings")), settings)
+		s.reject("nonterminal-opt-in-"+action, workspace, append([]string{action, "--pick"}, args[1:]...)...)
+		args = append([]string{action, "--pick"}, args[1:]...)
+		out, transcript, err = s.pick("cancel-"+action, workspace, "\x03", nil, args...)
 
 		if err == nil || out != "" {
 			s.T.Fatalf("cancel %s: %v stdout=%q", action, err, out)
@@ -46,6 +57,10 @@ func terminal(s *scene) {
 
 		for _, value := range []string{first, second, workspace, config, "running", s.Owner + "-" + action + "-one", s.Owner + "-" + action + "-two"} {
 			s.Contains(transcript, value)
+		}
+
+		if strings.Contains(transcript, unknown) {
+			s.T.Fatal("unknown configuration was offered as a picker target")
 		}
 
 		out, _, err = s.pick("select-"+action, workspace, "\x1b[B\r", nil, args...)
@@ -78,7 +93,7 @@ func terminal(s *scene) {
 	out, transcript, err := s.pick("stale-down", workspace, "\x1b[B\r", func() {
 		s.engine("owner-remove-selected", "rm", "-f", ids[1])
 		replacement = s.raw("replacement", workspace, config, nil)
-	}, "down")
+	}, "down", "--pick")
 
 	if err == nil || out != "" {
 		s.T.Fatal("disappeared selection unexpectedly succeeded")
