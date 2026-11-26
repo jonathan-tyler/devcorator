@@ -553,13 +553,15 @@ func execute(s *scene) {
 	command := []string{"exec", "--", "sh", "-c", "cat /tmp/exact-id; printf '\\n'; printf '%s\\n' \"$@\"", "sh", "--config", "child value", "", "--pick"}
 
 	s.Equal(s.ok("direct", a, command...), first+"\n--config\nchild value\n\n--pick\n")
-	s.Equal(s.ok("single-opt-in", a, "exec", "--pick", "cat", "/tmp/exact-id"), first)
+	s.reject("single-nonterminal-opt-in", a, "exec", "--pick", "cat", "/tmp/exact-id")
+	s.optedInExec("single-opt-in", a, first)
 
 	second := s.raw("duplicate", a, config, s.inspect(first).Config.Labels)
 
 	s.reject("ambiguous-exec", a, "exec", "true")
 	s.Equal(strings.TrimSpace(s.ok("explicit", a, "exec", "--container-id", second, "cat", "/tmp/exact-id")), second)
-	s.Equal(s.ok("explicit-opt-in", a, "exec", "--pick", "--container-id", second, "cat", "/tmp/exact-id"), second)
+	s.reject("explicit-nonterminal-opt-in", a, "exec", "--pick", "--container-id", second, "cat", "/tmp/exact-id")
+	s.optedInExec("explicit-opt-in", a, second, "--container-id", second)
 	out, diagnostics, err := s.command("child-exit", a, "exec", "--container-id", second, "sh", "-c", "printf 'child-out'; printf 'child-err' >&2; exit 27")
 
 	if err == nil || !strings.Contains(err.Error(), "exit status 27") || out != "child-out" {

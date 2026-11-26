@@ -106,6 +106,20 @@ func terminal(s *scene) {
 	s.preserved("stale")
 }
 
+func (s *scene) optedInExec(label, cwd, id string, selectors ...string) {
+	args := append([]string{"exec", "--pick"}, selectors...)
+
+	args = append(args, "cat", "/tmp/exact-id")
+	out, transcript, err := s.pick(label, cwd, "", nil, args...)
+
+	labtest.Must(s.T, err)
+	s.Equal(out, id)
+
+	if strings.Contains(transcript, "Select workspace container") {
+		s.T.Fatal("unambiguous opt-in unexpectedly opened a picker")
+	}
+}
+
 func (s *scene) streams(cwd, id string) {
 	command := exec.CommandContext(labtest.Context(), s.binary, "exec", "--container-id", id, "sh", "-c", "cat; printf 'stderr-marker' >&2; exit 29")
 
