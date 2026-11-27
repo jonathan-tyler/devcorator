@@ -23,6 +23,8 @@ type NativeEnvironment struct {
 	Diagnostics io.Writer
 	Output      io.Writer
 	Engine      string
+	freshLabel  string
+	freshEngine string
 }
 
 var _ core.Sources = NativeEnvironment{}
@@ -117,6 +119,23 @@ func (native NativeEnvironment) command(ctx context.Context, program string, arg
 
 	if native.Output != nil && program == "devcontainer" && len(args) > 0 && args[0] == "up" {
 		command.Stdout = io.MultiWriter(&output, native.Output)
+	}
+
+	if native.freshLabel != "" {
+		command.Env = append(command.Env, "DEVCORATOR_RUN_LABEL="+native.freshLabel,
+			"DEVCORATOR_RUN_ENGINE="+native.freshEngine)
+
+		// Startup may spawn provider processes. Terminate the startup group before
+		// lifecycle reconciles any container that the engine has already allocated.
+		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGTERM) }
+		command.WaitDelay = 3 * time.Second
+
+		if err := command.Run(); err != nil {
+			return output.Bytes(), fmt.Errorf("%s failed: %w (see diagnostics)", program, err)
+		}
+
+		return output.Bytes(), nil
 	}
 
 	signals := make(chan os.Signal, 2)

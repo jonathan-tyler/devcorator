@@ -54,7 +54,19 @@ func nativeOptionEnd(command string, args []string, index int) int {
 		return end
 	}
 
-	// Yargs expands dashed keys to camel-case aliases. Normalize only for boundary lookup.
+	commands := nativeBoundaryBooleans[nativeLongOption(key)]
+	boolean := key == "-h" || commands == "*" || strings.Contains(" "+commands+" ", " "+command+" ")
+	next := args[end]
+
+	if next == "true" || next == "false" || (!boolean && (!strings.HasPrefix(next, "-") || nativeBoundaryNumber.MatchString(next))) {
+		return end + 1
+	}
+
+	return end
+}
+
+// Yargs expands dashed keys to camel-case aliases.
+func nativeLongOption(key string) string {
 	var canonical strings.Builder
 
 	for _, character := range strings.TrimPrefix(key, "--") {
@@ -66,13 +78,5 @@ func nativeOptionEnd(command string, args []string, index int) int {
 		canonical.WriteRune(character)
 	}
 
-	commands := nativeBoundaryBooleans[canonical.String()]
-	boolean := key == "-h" || commands == "*" || strings.Contains(" "+commands+" ", " "+command+" ")
-	next := args[end]
-
-	if next == "true" || next == "false" || (!boolean && (!strings.HasPrefix(next, "-") || nativeBoundaryNumber.MatchString(next))) {
-		return end + 1
-	}
-
-	return end
+	return canonical.String()
 }

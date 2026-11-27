@@ -2,10 +2,11 @@
 
 Devcorator exposes facility-independent help, native Dev Container CLI forwarding,
 optional Feature-profile application for `up`, `build` and `read-configuration`, existing
-workspace container lifecycle, plus local registry management. Help requires no
-engine, network or external CLI. Native orchestration requires the installed Dev
-Container CLI and rootless Podman; direct workspace list/stop/down require only
-the runtime. The distroless `runtime` image does not bundle those external facilities.
+workspace container lifecycle, fresh command environments, and local registry
+management. Help requires no engine, network or external CLI. Native orchestration
+requires the installed Dev Container CLI and rootless Podman; direct workspace
+list/stop/down require only the runtime. The distroless `runtime` image does not
+bundle those external facilities.
 See [profile application](profile-application.md) for supported inputs and runtime auth.
 
 ## Ownership and dependencies
@@ -34,7 +35,10 @@ See [profile application](profile-application.md) for supported inputs and runti
   exec validation; runtime process access stays in local infrastructure.
   The CLI maps settings and selectors,
   renders table/JSON and picker choices, and forwards native exec to the validated
-  ID. It owns no destructive policy. See [workspace containers](workspace-containers.md).
+  ID. For `run`, lifecycle owns the invocation label, exact-ID verification, and
+  reconciliation of partial starts and cleanup. Profiles owns native launch
+  preparation; the CLI composes both roots and forwards the child process.
+  See [workspace containers](workspace-containers.md).
 - Root `registry/` is an independently buildable Distribution application.
   It has no dependency on Go management. An embedded resource package delivers
   that same build context to the native executable; the registry adapter consumes

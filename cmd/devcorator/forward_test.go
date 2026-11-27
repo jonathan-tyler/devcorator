@@ -35,6 +35,10 @@ type processObservation struct {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("FRESH_STATE") != "" {
+		os.Exit(freshEndpoint())
+	}
+
 	if os.Getenv("LIFECYCLE_STATE") != "" && filepath.Base(os.Args[0]) != "devcontainer" {
 		lifecycleRuntimeEndpoint()
 	}

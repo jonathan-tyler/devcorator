@@ -270,13 +270,7 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 		return core.Effective{}, err
 	}
 
-	lockname := "devcontainer-lock.json"
-
-	if strings.HasPrefix(filepath.Base(original), ".") {
-		lockname = ".devcontainer-lock.json"
-	}
-
-	lock, err := os.ReadFile(filepath.Join(filepath.Dir(original), lockname))
+	lock, err := os.ReadFile(projectLockfile(original))
 
 	if err == nil {
 		if err := os.WriteFile(filepath.Join(directory, "devcontainer-lock.json"), lock, 0600); err != nil {
@@ -289,6 +283,16 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	completed = true
 
 	return core.Effective{Workspace: effectiveDirectory, Config: path}, nil
+}
+
+func projectLockfile(config string) string {
+	name := "devcontainer-lock.json"
+
+	if strings.HasPrefix(filepath.Base(config), ".") {
+		name = "." + name
+	}
+
+	return filepath.Join(filepath.Dir(config), name)
 }
 
 // Let the admitted CLI diagnose a missing or unreadable ordinary definition. Discovery

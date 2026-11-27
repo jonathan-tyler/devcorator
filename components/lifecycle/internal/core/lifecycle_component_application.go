@@ -29,6 +29,7 @@ type Selectors struct {
 
 type Runtime interface {
 	IDs(context.Context) ([]string, error)
+	RunIDs(context.Context, string) ([]string, error)
 	Inspect(context.Context, string) (Container, error)
 	Stop(context.Context, string) error
 	Remove(context.Context, string) error

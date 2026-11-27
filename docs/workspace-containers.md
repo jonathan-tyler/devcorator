@@ -88,6 +88,33 @@ Exec admits the exact supported CLI version before runtime inspection. The
 supported engine is rootless Podman; configurable paths do not establish tested
 Docker, Compose or platform support.
 
+## Fresh command environments
+
+Use `run` to start a new container for one command, rather than selecting an
+existing workspace container:
+
+```console
+devcorator run --rm --workspace-folder /absolute/checkout -- make test
+devcorator run --config /absolute/checkout/.devcontainer.json -- printf '%s\n' --help
+```
+
+Put all child arguments after `--`. Devcorator does not add a shell. Use the
+ordinary native configuration selectors and runtime settings, or pass
+`--profile DIR` for customization. `--pick` requires stdin and stderr terminals and resolves
+the project configuration before the profile; canceling does not launch anything.
+
+Each run has its own identity, separate from ordinary workspace selection. A
+fixed Podman name already in use fails; the run does not take over the existing
+container. On exit it stops its own container and retains it unless `--rm` is
+set. Discover retained runs with `podman ps -a --no-trunc --filter label=devcorator.run`.
+Removing a container does not remove volumes or undo
+writes to the bind-mounted workspace. A cleanup error is reported separately
+without replacing a failing child status.
+
+Only single-container definitions are supported. Run owns the native identity,
+replacement and removal policy. A bare definition uses an existing lock read-only
+and does not generate a source lock. A customized definition uses a staged copy.
+
 ## Verification boundary
 
 Run `go test -count=1 ./...` inside the canonical development environment for

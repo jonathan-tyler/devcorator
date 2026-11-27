@@ -35,6 +35,11 @@ func (runtime Runtime) IDs(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(output)), err
 }
 
+func (runtime Runtime) RunIDs(ctx context.Context, label string) ([]string, error) {
+	output, err := runtime.command(ctx, "ps", "-aq", "--no-trunc", "--filter", "label="+label)
+	return strings.Fields(string(output)), err
+}
+
 func (runtime Runtime) Inspect(ctx context.Context, id string) (core.Container, error) {
 	if id == "" || strings.HasPrefix(id, "-") || strings.ContainsAny(id, " \t\r\n") {
 		return core.Container{}, fmt.Errorf("supply a nonempty exact container ID")

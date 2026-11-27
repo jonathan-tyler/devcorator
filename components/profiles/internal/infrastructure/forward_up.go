@@ -271,40 +271,7 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 			}
 		}
 
-		for _, option := range []string{"--buildkit=never", "--mount-workspace-git-root=false"} {
-			key, _, _ := strings.Cut(option, "=")
-			explicit := false
-
-			for _, argument := range request.Arguments {
-				name, _, _ := strings.Cut(argument, "=")
-
-				if name == key || name == "--no-"+strings.TrimPrefix(key, "--") {
-					explicit = true
-				}
-			}
-
-			if !explicit {
-				args = append(args, option)
-			}
-		}
-
-		for index := 0; index < len(request.Arguments); index++ {
-			if request.Arguments[index] == "--" {
-				args = append(args, request.Arguments[index:]...)
-				break
-			}
-
-			key, _, inline := strings.Cut(request.Arguments[index], "=")
-
-			switch key {
-			case "--workspace-folder", "--config", "--override-config", "--docker-path", "--docker-compose-path":
-				if !inline {
-					index++
-				}
-			default:
-				args = append(args, request.Arguments[index])
-			}
-		}
+		args = append(args, stagedUpOptions(request.Arguments)...)
 
 		if request.AuthSecret != "" {
 			args = append(args, "--skip-post-create")
@@ -340,6 +307,53 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 	}
 
 	return native.correlate(ctx, before, successfulUpID(output), labels, legacy), nil
+}
+
+func stagedUpOptions(arguments []string) []string {
+	var args []string
+
+	for _, option := range []string{"--buildkit=never", "--mount-workspace-git-root=false"} {
+		key, _, _ := strings.Cut(option, "=")
+		explicit := false
+
+		for _, argument := range arguments {
+			name, _, _ := strings.Cut(argument, "=")
+
+			if name == key || name == "--no-"+strings.TrimPrefix(key, "--") {
+				explicit = true
+			}
+		}
+
+		if !explicit {
+			args = append(args, option)
+		}
+	}
+
+	return append(args, withoutSelectors(arguments, true)...)
+}
+
+func withoutSelectors(arguments []string, workspace bool) []string {
+	var args []string
+
+	for index := 0; index < len(arguments); index++ {
+		if arguments[index] == "--" {
+			return append(args, arguments[index:]...)
+		}
+
+		key, _, inline := strings.Cut(arguments[index], "=")
+		drop := key == "--docker-path" || key == "--docker-compose-path" ||
+			(workspace && (key == "--workspace-folder" || key == "--config" || key == "--override-config"))
+
+		if drop {
+			if !inline {
+				index++
+			}
+		} else {
+			args = append(args, arguments[index])
+		}
+	}
+
+	return args
 }
 
 func requestsReplacement(args []string) bool {
