@@ -97,16 +97,19 @@ In the default Dev Container, run this from a checkout with the modules for the
 selected commit already downloaded:
 
 ```bash
-bash build/release.sh tests/output/release "$version" "$revision"
+bash build/release.sh tests/output/release "$version" "$revision" /usr/share/licenses/golang
 (cd tests/output/release && sha256sum -c SHA256SUMS)
 ```
 
 The release script takes a new directory and builds from the exported commit,
-not from working-tree edits. It writes a source archive, a Linux/amd64 executable
-archive and `SHA256SUMS`. The executable archive contains the license and notice
-files and `build-info.txt`, which links the version, commit, compiler, target,
-source archive hash and executable hash. The `work/` subdirectory retains the
-exported source and staging files for inspection; it is not a release artifact.
+not from working-tree edits. Supply the directory containing `LICENSE` and
+`PATENTS` from the selected compiler package. It may differ from `GOROOT`.
+
+The script writes a source archive, a Linux/amd64 executable archive and
+`SHA256SUMS`. The executable archive contains license and notice files and
+`build-info.txt`, which links the version, commit, compiler, target, source
+archive hash and executable hash. The `work/` subdirectory retains the exported
+source and staging files for inspection; it is not a release artifact.
 
 ## Socket and workspace constraints
 

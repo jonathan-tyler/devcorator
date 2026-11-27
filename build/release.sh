@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 || -z $1 || -z $2 || ! $3 =~ ^[0-9a-f]{40}$ ]]; then
-  printf 'Usage: %s OUTPUT_DIRECTORY VERSION FULL_COMMIT_ID\n' "${0##*/}" >&2
+if [[ $# != 4 || -z $1 || -z $2 || ! $3 =~ ^[0-9a-f]{40}$ || -z $4 ]]; then
+  printf 'Usage: %s OUTPUT_DIRECTORY VERSION FULL_COMMIT_ID GO_LICENSE_DIRECTORY\n' "${0##*/}" >&2
   exit 2
 fi
 
 output=$1
 version=$2
 revision=$3
+go_licenses=$4
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+if [[ ! -s $go_licenses/LICENSE || ! -s $go_licenses/PATENTS ]]; then
+  printf 'Expected LICENSE and PATENTS for the selected Go compiler.\n' >&2
+  exit 2
+fi
 
 # Read the named commit in this checkout, not Git state supplied by the environment.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -34,8 +40,7 @@ source_archive=devcorator-$version-source.tar.gz
 binary_archive=devcorator-$version-linux-amd64.tar.gz
 mv -- "$work/source.tar.gz" "$output/$source_archive"
 
-go_root=$(env -u GOROOT GOENV=off GOWORK=off GOFLAGS= GOTOOLCHAIN=local go env GOROOT)
-cp -- "$go_root/LICENSE" "$go_root/PATENTS" "$bundle/go/"
+cp -- "$go_licenses/LICENSE" "$go_licenses/PATENTS" "$bundle/go/"
 cp -- "$work/source/LICENSE.md" "$work/source/THIRD_PARTY_NOTICES.md" "$bundle/"
 
 source_sum=$(sha256sum < "$output/$source_archive")

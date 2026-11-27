@@ -10,6 +10,7 @@ fi
 output=$1
 revision=$2
 version=0.0.0-rc.1
+go_licenses=/usr/share/licenses/golang
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 mkdir -- "$output"
 
@@ -32,9 +33,15 @@ reject_input 'Invalid build revision' "$output/rejected" "$version" unversioned
 reject_input 'Invalid build revision' "$output/rejected" "$version" short
 [[ ! -e $output/rejected ]]
 
+code=0
+bash "$root/build/release.sh" "$output/rejected" "$version" "$revision" "$output/missing-licenses" \
+  > "$output/missing-licenses.log" 2>&1 || code=$?
+[[ $code == 2 && ! -e $output/rejected ]]
+grep -F 'Expected LICENSE and PATENTS' "$output/missing-licenses.log"
+
 GOFLAGS=-mod=vendor GOWORK=/nonexistent GOPROXY=http://127.0.0.1:1 \
   GOOS=windows GOARCH=arm64 CGO_ENABLED=1 \
-  bash "$root/build/release.sh" "$output/release" "$version" "$revision"
+  bash "$root/build/release.sh" "$output/release" "$version" "$revision" "$go_licenses"
 
 release=$output/release
 source_archive=devcorator-$version-source.tar.gz
@@ -49,7 +56,8 @@ source_commit=$(git get-tar-commit-id < "$output/source.tar")
 [[ $source_commit == "$revision" ]]
 cmp -- "$bundle/LICENSE.md" "$release/work/source/LICENSE.md"
 cmp -- "$bundle/THIRD_PARTY_NOTICES.md" "$release/work/source/THIRD_PARTY_NOTICES.md"
-[[ -s $bundle/go/LICENSE && -s $bundle/go/PATENTS ]]
+cmp -- "$bundle/go/LICENSE" "$go_licenses/LICENSE"
+cmp -- "$bundle/go/PATENTS" "$go_licenses/PATENTS"
 
 source_sum=$(sha256sum < "$release/$source_archive")
 executable_sum=$(sha256sum < "$bundle/devcorator")
