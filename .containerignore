@@ -19,4 +19,7 @@
 !registry/**
 !internal/
 !internal/**
+!build/
+build/*
+!build/compile.sh
 **/*_test.go

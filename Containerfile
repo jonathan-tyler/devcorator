@@ -50,15 +50,21 @@ WORKDIR /home/nonroot
 CMD ["sleep", "infinity"]
 
 FROM build-base AS build
-ENV CGO_ENABLED=0 GOMAXPROCS=2 GOFLAGS=-p=2
+ENV GOMAXPROCS=2 GOFLAGS=-p=2
 WORKDIR /src
 COPY go.mod go.sum ./
+RUN go mod download all
 COPY components/ ./components/
 COPY registry/ ./registry/
 COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
-RUN go build -trimpath -ldflags=-s -o /out/devcorator ./cmd/devcorator
+COPY build/compile.sh ./build/
+
+# Builds without release inputs keep the existing local runtime workflow.
+ARG DEVCORATOR_VERSION=0.0.0-dev
+ARG DEVCORATOR_REVISION=unversioned
+RUN mkdir /out && bash build/compile.sh /out/devcorator "$DEVCORATOR_VERSION" "$DEVCORATOR_REVISION"
 
 # Source: Hummingbird static, latest stream/default variant, linux/amd64 child manifest.
 FROM registry.access.redhat.com/hi/static@sha256:cd0c0b118b3e34caec574495676b0455f5bd9edc5f2eaa3c76dbcb278d044ecf AS runtime

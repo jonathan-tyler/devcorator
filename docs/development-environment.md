@@ -69,6 +69,45 @@ replaying hooks or entering the same running lab does not repeat the lookup; an
 actual restart permits one new attempt. Unwritable cache state skips the notice.
 Product commands never perform this lookup.
 
+## Compile the application
+
+From the default Dev Container, provision the modules separately from compilation.
+Use the source revision and version you intend to build:
+
+```bash
+go mod download all
+mkdir -p tests/output
+bash build/compile.sh tests/output/devcorator "$version" "$revision"
+```
+
+`compile.sh` takes a new executable path, a version and a full commit ID. The
+output path is relative to the caller. Compilation uses the checked-in module
+inputs, the installed Go compiler on `PATH` and its populated module cache.
+It needs no network, Git checkout or container engine. From an extracted source
+archive, pass the original commit ID. Compilation targets static Linux/amd64.
+
+The Containerfile calls the same script. Set both `DEVCORATOR_VERSION` and
+`DEVCORATOR_REVISION` build arguments for a versioned build. Without overrides,
+the Containerfile explicitly supplies `0.0.0-dev` and `unversioned` for local use.
+The version and revision describe the build; they do not change CLI behavior.
+
+## Package a source-based release candidate
+
+In the default Dev Container, run this from a checkout with the modules for the
+selected commit already downloaded:
+
+```bash
+bash build/release.sh tests/output/release "$version" "$revision"
+(cd tests/output/release && sha256sum -c SHA256SUMS)
+```
+
+The release script takes a new directory and builds from the exported commit,
+not from working-tree edits. It writes a source archive, a Linux/amd64 executable
+archive and `SHA256SUMS`. The executable archive contains the license and notice
+files and `build-info.txt`, which links the version, commit, compiler, target,
+source archive hash and executable hash. The `work/` subdirectory retains the
+exported source and staging files for inspection; it is not a release artifact.
+
 ## Socket and workspace constraints
 
 By default, the checkout, user socket and two Go cache volumes are mounted. The checkout must use the **same
