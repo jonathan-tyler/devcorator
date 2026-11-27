@@ -10,7 +10,11 @@ output=$1
 version=$2
 revision=$3
 go_licenses=$4
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+# shellcheck source=build/version.sh
+source "$root/build/version.sh"
+require_build_version "$version"
 
 if [[ ! -s $go_licenses/LICENSE || ! -s $go_licenses/PATENTS ]]; then
   printf 'Expected LICENSE and PATENTS for the selected Go compiler.\n' >&2

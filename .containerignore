@@ -22,4 +22,5 @@
 !build/
 build/*
 !build/compile.sh
+!build/version.sh
 **/*_test.go

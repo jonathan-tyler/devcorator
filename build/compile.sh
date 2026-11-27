@@ -9,12 +9,11 @@ fi
 output=$1
 version=$2
 revision=$3
-version_pattern='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
-if [[ ! $version =~ $version_pattern ]]; then
-  printf 'Invalid build version: expected MAJOR.MINOR.PATCH with optional prerelease and build metadata.\n' >&2
-  exit 2
-fi
+# shellcheck source=build/version.sh
+source "$script_dir/version.sh"
+require_build_version "$version"
 
 if [[ ! $revision =~ ^[0-9a-f]{40}$ && ! ( $revision == unversioned && $version == 0.0.0-dev ) ]]; then
   printf 'Invalid build revision: expected a full Git commit ID (or unversioned for 0.0.0-dev).\n' >&2
@@ -30,7 +29,7 @@ if [[ -e $output || -L $output ]]; then
   exit 2
 fi
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+cd -- "$script_dir/.."
 
 if [[ ! -f go.mod || ! -f go.sum ]]; then
   printf 'Expected go.mod and go.sum in the source tree.\n' >&2

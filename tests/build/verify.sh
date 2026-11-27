@@ -11,7 +11,7 @@ output=$1
 revision=$2
 version=0.0.0-rc.1
 go_licenses=/usr/share/licenses/golang
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 mkdir -- "$output"
 
 reject_input() {
@@ -32,6 +32,12 @@ reject_input 'Invalid build revision' "$output/rejected" "$version" ''
 reject_input 'Invalid build revision' "$output/rejected" "$version" unversioned
 reject_input 'Invalid build revision' "$output/rejected" "$version" short
 [[ ! -e $output/rejected ]]
+
+code=0
+bash "$root/build/release.sh" "$output/release" ../invalid "$revision" "$go_licenses" \
+  > "$output/invalid-release.log" 2>&1 || code=$?
+[[ $code == 2 && ! -e $output/release ]]
+grep -F 'Invalid build version' "$output/invalid-release.log"
 
 code=0
 bash "$root/build/release.sh" "$output/rejected" "$version" "$revision" "$output/missing-licenses" \

@@ -59,7 +59,7 @@ COPY registry/ ./registry/
 COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
-COPY build/compile.sh ./build/
+COPY build/compile.sh build/version.sh ./build/
 
 # Builds without release inputs keep the existing local runtime workflow.
 ARG DEVCORATOR_VERSION=0.0.0-dev
