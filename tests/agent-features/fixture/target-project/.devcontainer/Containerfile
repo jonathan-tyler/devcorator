@@ -10,6 +10,7 @@ RUN groupadd --gid "${USER_GID}" nonroot && \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
       --home-dir /home/nonroot --shell /bin/bash nonroot && \
     printf 'seeded sample\n' > /home/nonroot/.vimrc && \
-    chown nonroot:nonroot /home/nonroot/.vimrc
+    printf 'preserve-target-state\n' > /home/nonroot/preserved-sentinel && \
+    chown nonroot:nonroot /home/nonroot/.vimrc /home/nonroot/preserved-sentinel
 USER nonroot
 CMD ["sleep", "infinity"]

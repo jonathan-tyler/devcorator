@@ -31,7 +31,7 @@ func terminalText(text string) string {
 
 func requirePickerTerminal() error {
 	if !readline.IsTerminal(int(os.Stdin.Fd())) || !readline.IsTerminal(int(os.Stderr.Fd())) {
-		return fmt.Errorf("--pick requires stdin and stderr terminals; omit --pick and supply --config and --profile as needed")
+		return fmt.Errorf("--pick requires stdin and stderr terminals; omit --pick and supply explicit selectors")
 	}
 
 	return nil

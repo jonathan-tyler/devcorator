@@ -17,4 +17,6 @@
 !cmd/**
 !registry/
 !registry/**
+!internal/
+!internal/**
 **/*_test.go

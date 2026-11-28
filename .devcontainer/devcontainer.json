@@ -16,10 +16,14 @@
   "workspaceFolder": "${localWorkspaceFolder}",
   "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
   "mounts": [
-    "source=${localEnv:DEV_PODMAN_SOCKET},target=/run/podman/podman.sock,type=bind,readonly"
+    "source=${localEnv:DEV_PODMAN_SOCKET},target=/run/podman/podman.sock,type=bind,readonly",
+    "source=devcorator-go-modules,target=/home/nonroot/go/pkg/mod,type=volume",
+    "source=devcorator-go-build-v1,target=/home/nonroot/.cache/go-build,type=volume"
   ],
   "containerEnv": {
-    "CONTAINER_HOST": "unix:///run/podman/podman.sock"
+    "CONTAINER_HOST": "unix:///run/podman/podman.sock",
+    "GOMODCACHE": "/home/nonroot/go/pkg/mod",
+    "GOCACHE": "/home/nonroot/.cache/go-build"
   },
   "runArgs": [
     "--userns=keep-id",

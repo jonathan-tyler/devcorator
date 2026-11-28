@@ -43,7 +43,7 @@ func TestNativeOptions(t *testing.T) {
 
 	labtest.Must(t, err)
 
-	required, err := os.ReadFile(filepath.Join(l.Repo, "components/profiles/internal/core/devcontainer-version.txt"))
+	required, err := os.ReadFile(filepath.Join(l.Repo, "components/profiles/internal/core/devcontainer-cli-version.txt"))
 
 	labtest.Must(t, err)
 	l.Equal(strings.TrimSpace(l.Run("admitted-native-version", native, "--version")), strings.TrimSpace(string(required)))

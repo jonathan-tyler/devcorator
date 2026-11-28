@@ -3,8 +3,8 @@
 set -euo pipefail
 
 [[ $(id -u) == 0 ]]
-tools=$PWD/.devcontainer/tools-agent/install.sh
-dotfiles=$PWD/.devcontainer/dotfiles-agent/install.sh
+tools=$PWD/.devcontainer/features/tools/install.sh
+dotfiles=$PWD/.devcontainer/features/dotfiles/install.sh
 scratch=$(mktemp -d)
 
 trap 'rm -f "$scratch/install.sh" "$scratch/release.env" "$scratch/sentinel" "$scratch/bin/"*; rmdir "$scratch/bin" "$scratch"' EXIT

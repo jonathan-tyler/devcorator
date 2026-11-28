@@ -73,11 +73,11 @@ func TestPublishedAgent(t *testing.T) {
 	config["runArgs"] = append(config["runArgs"].([]any), "--tmpfs=/tmp:rw,mode=1777,size=64m")
 	l.JSON(configName, config)
 
-	for _, feature := range []string{"tools-agent", "dotfiles-agent"} {
-		l.Copy(filepath.Join(l.Repo, "examples/profiles/agent/.devcontainer", feature), filepath.Join(s.profile, feature))
+	for _, feature := range []string{"tools", "dotfiles"} {
+		l.Copy(filepath.Join(l.Repo, "examples/profiles/agent/features", feature), filepath.Join(s.profile, feature+"-agent"))
 	}
 
-	l.Write("overlay-profiles/agent/dotfiles-agent/target.files/.config/devcorator/agent.conf", []byte("environment=synthetic\neditor=vi\nrevision=first\n"), 0644)
+	l.Write("overlay-profiles/agent/dotfiles-agent/home/.config/devcorator/agent.conf", []byte("environment=synthetic\neditor=vi\nrevision=first\n"), 0644)
 
 	metadataName := "overlay-profiles/agent/dotfiles-agent/devcontainer-feature.json"
 	metadata := labtest.Decode[map[string]any](t, l.Read(metadataName))
@@ -191,7 +191,7 @@ func (s *agentScenario) freshPublication(t *testing.T) {
 	s.publish("fresh", "dotfiles-agent")
 	s.resolve("fresh")
 	l.Equal(l.ArchiveFile("fresh-tools-agent.tgz", "release.env"), l.Read("overlay-profiles/agent/tools-agent/release.env"))
-	l.Equal(l.ArchiveFile("fresh-dotfiles-agent.tgz", "target.files/.config/devcorator/agent.conf"), l.Read("overlay-profiles/agent/dotfiles-agent/target.files/.config/devcorator/agent.conf"))
+	l.Equal(l.ArchiveFile("fresh-dotfiles-agent.tgz", "home/.config/devcorator/agent.conf"), l.Read("overlay-profiles/agent/dotfiles-agent/home/.config/devcorator/agent.conf"))
 	s.fresh("fresh", "1.19.5", "first")
 
 	log := string(l.Read("fresh.log"))
@@ -249,7 +249,7 @@ func (s *agentScenario) dotfilesUpdate(t *testing.T) {
 	s.l = s.l.With(t)
 	l := s.l
 	s.version("dotfiles-agent", "1.1.0")
-	l.Write("overlay-profiles/agent/dotfiles-agent/target.files/.config/devcorator/agent.conf", []byte("environment=synthetic\neditor=vi\nrevision=second\n"), 0644)
+	l.Write("overlay-profiles/agent/dotfiles-agent/home/.config/devcorator/agent.conf", []byte("environment=synthetic\neditor=vi\nrevision=second\n"), 0644)
 	s.publish("dotfiles", "dotfiles-agent")
 	s.resolve("dotfiles")
 	l.Equal(s.manifests["fresh-tools-agent"], s.manifests["dotfiles-tools-agent"])

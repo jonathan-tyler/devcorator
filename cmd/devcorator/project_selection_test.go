@@ -247,8 +247,12 @@ func TestExplicitProjectNamesReachControlledConsumerUnchanged(t *testing.T) {
 }
 
 func terminalSelection(t *testing.T, command *exec.Cmd, keys string) (string, error) {
+	return terminalSelectionFor(t, command, keys, "Select project configuration")
+}
+
+func terminalSelectionFor(t *testing.T, command *exec.Cmd, keys, prompt string) (string, error) {
 	t.Helper()
-	return terminalChoices(t, command, []terminalInput{{"Select project configuration", keys}})
+	return terminalChoices(t, command, []terminalInput{{prompt, keys}})
 }
 
 type terminalInput struct {

@@ -432,10 +432,10 @@ func TestNativeUpReportsCorrelatedReuseWithoutChangingIdentity(t *testing.T) {
 	}
 }
 
-func TestNonUpCommandsDoNotProbeInstancesOrWarnAboutReuse(t *testing.T) {
+func TestCommandsWithoutInstanceSelectionDoNotProbeOrWarnAboutReuse(t *testing.T) {
 	binary := forwardingBinary(t)
 
-	for _, operation := range []string{"build", "read-configuration", "exec", "set-up", "run-user-commands", "features", "templates", "outdated", "upgrade", "--version", "--help", "registry"} {
+	for _, operation := range []string{"build", "read-configuration", "set-up", "run-user-commands", "features", "templates", "outdated", "upgrade", "--version", "--help", "registry"} {
 		t.Run(operation, func(t *testing.T) {
 			options := []string{}
 
@@ -531,6 +531,7 @@ func TestOrdinaryUpPreservesNativeArgumentsAndReportsOnlyCorrelatedReuse(t *test
 func TestExecPreservesTerminalAndInputStreams(t *testing.T) {
 	binary := forwardingBinary(t)
 	command, observation := controlledCommand(t, binary, "exec", "--container-id", "selected", "child", "--profile", "opaque")
+	installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
 	master, err := pty.Start(command)
 
 	if err != nil {
@@ -549,6 +550,7 @@ func TestExecPreservesTerminalAndInputStreams(t *testing.T) {
 	}
 
 	command, observation = controlledCommand(t, binary, "exec", "--", "child", "--profile", "opaque")
+	installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
 	command.Env = append(command.Env, "ENDPOINT_READ_INPUT=1")
 	command.Stdin = strings.NewReader("child input\n")
 	var stdout, stderr bytes.Buffer

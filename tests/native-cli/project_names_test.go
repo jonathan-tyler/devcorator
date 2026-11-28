@@ -31,7 +31,7 @@ func TestProjectNameProcessing(t *testing.T) {
 	c.Setenv("DOCKER_CONFIG", c.Path("docker"))
 	c.Setenv("REGISTRY_AUTH_FILE", c.Path("registry-auth.json"))
 	c.Write("registry-auth.json", []byte("{}\n"), 0600)
-	pin, err := os.ReadFile(filepath.Join(c.Repo, "components/profiles/internal/core/devcontainer-version.txt"))
+	pin, err := os.ReadFile(filepath.Join(c.Repo, "components/profiles/internal/core/devcontainer-cli-version.txt"))
 
 	labtest.Must(t, err)
 	c.Equal(strings.TrimSpace(c.Run("admitted-version", "devcontainer", "--version")), strings.TrimSpace(string(pin)))

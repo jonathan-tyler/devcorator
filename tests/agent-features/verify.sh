@@ -46,20 +46,23 @@ finish() {
   fi
 
   # The unique workspace contains only our copied synthetic inputs and CLI lockfile.
-  if [[ -d "$workspace/.devcontainer/tools-agent" ]]; then
-    rm -f "$workspace/.devcontainer/tools-agent/"{install.sh,devcontainer-feature.json,release.env}
-    rmdir "$workspace/.devcontainer/tools-agent" || exit_code=1
+  if [[ -d "$workspace/.devcontainer/features/tools" ]]; then
+    rm -f "$workspace/.devcontainer/features/tools/"{install.sh,devcontainer-feature.json,release.env}
+    rm -f "$workspace/.devcontainer/features/tools/repositories/fedora.repo"
+    rmdir "$workspace/.devcontainer/features/tools/repositories" || exit_code=1
+    rmdir "$workspace/.devcontainer/features/tools" || exit_code=1
   fi
 
-  if [[ -d "$workspace/.devcontainer/dotfiles-agent" ]]; then
-    rm -f "$workspace/.devcontainer/dotfiles-agent/"{install.sh,devcontainer-feature.json} \
-      "$workspace/.devcontainer/dotfiles-agent/target.files/.vimrc" \
-      "$workspace/.devcontainer/dotfiles-agent/target.files/.config/devcorator/agent.conf"
-    rmdir "$workspace/.devcontainer/dotfiles-agent/target.files/.config/devcorator" \
-      "$workspace/.devcontainer/dotfiles-agent/target.files/.config" \
-      "$workspace/.devcontainer/dotfiles-agent/target.files" "$workspace/.devcontainer/dotfiles-agent" || exit_code=1
+  if [[ -d "$workspace/.devcontainer/features/dotfiles" ]]; then
+    rm -f "$workspace/.devcontainer/features/dotfiles/"{install.sh,devcontainer-feature.json} \
+      "$workspace/.devcontainer/features/dotfiles/home/.vimrc" \
+      "$workspace/.devcontainer/features/dotfiles/home/.config/devcorator/agent.conf"
+    rmdir "$workspace/.devcontainer/features/dotfiles/home/.config/devcorator" \
+      "$workspace/.devcontainer/features/dotfiles/home/.config" \
+      "$workspace/.devcontainer/features/dotfiles/home" "$workspace/.devcontainer/features/dotfiles" || exit_code=1
   fi
 
+  rmdir "$workspace/.devcontainer/features" || exit_code=1
   rm -f "$workspace/.devcontainer/"{Containerfile,devcontainer.json,devcontainer-lock.json,assert.sh,invalid-inputs.sh,invalid-release.env}
   rmdir "$workspace/.devcontainer" "$workspace" || exit_code=1
   printf 'Agent Feature output: %s; cleanup exit=%s\n' "$run" "$exit_code"
@@ -70,11 +73,11 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-profile=examples/profiles/agent/.devcontainer
+profile=examples/profiles/agent
 fixture=tests/agent-features/fixture/target-project/.devcontainer
 
 cp "$fixture/"{Containerfile,assert.sh,invalid-inputs.sh,invalid-release.env} "$workspace/.devcontainer/"
-cp -R "$profile/tools-agent" "$profile/dotfiles-agent" "$workspace/.devcontainer/"
+cp -R "$profile/features" "$workspace/.devcontainer/"
 
 # Supply only the test environment around the unchanged native profile selection.
 jq --slurpfile profile "$profile/devcontainer.json" '. + $profile[0]' \
@@ -104,16 +107,15 @@ devcontainer exec "${provider[@]}" "${labels[@]}" bash .devcontainer/assert.sh |
 # Root-only invalid installer inputs are an intentional target-sibling engine assertion.
 podman exec --user 0 --workdir "$workspace" "$subject" bash .devcontainer/invalid-inputs.sh | tee "$run/invalid-inputs.log"
 
-for feature in tools-agent dotfiles-agent; do
+for feature in tools dotfiles; do
   if devcontainer exec "${provider[@]}" "${labels[@]}" \
     env _REMOTE_USER=nonroot _REMOTE_USER_HOME=/home/nonroot \
-    bash ".devcontainer/$feature/install.sh" > "$run/nonroot-$feature.log" 2>&1; then
+    bash ".devcontainer/features/$feature/install.sh" > "$run/nonroot-$feature.log" 2>&1; then
     printf 'Installer incorrectly accepted nonroot execution: %s\n' "$feature" >&2
     exit 1
   fi
 done
 
-grep -F 'require root during build' "$run/nonroot-tools-agent.log"
-grep -F 'Expected root during build' "$run/nonroot-dotfiles-agent.log"
-diff -r "$profile/tools-agent" "$workspace/.devcontainer/tools-agent"
-diff -r "$profile/dotfiles-agent" "$workspace/.devcontainer/dotfiles-agent"
+grep -F 'require root during build' "$run/nonroot-tools.log"
+grep -F 'Expected root during build' "$run/nonroot-dotfiles.log"
+diff -r "$profile/features" "$workspace/.devcontainer/features"

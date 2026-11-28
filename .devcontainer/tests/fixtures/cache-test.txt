@@ -1,0 +1,27 @@
+package main
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestCooperatingConsumer(t *testing.T) {
+	if err := os.WriteFile("test-active", []byte("active"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(150 * time.Second)
+
+	for {
+		if _, err := os.Stat("release-test"); err == nil {
+			return
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("host did not observe and release both active consumers")
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+}

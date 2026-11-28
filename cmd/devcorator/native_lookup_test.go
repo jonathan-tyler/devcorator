@@ -122,7 +122,7 @@ func TestExternalDefinitionKeepsExplicitCallerWorkspace(t *testing.T) {
 func TestPickUnsupportedAndOpaqueChildArguments(t *testing.T) {
 	binary := forwardingBinary(t)
 
-	for _, operation := range []string{"exec", "features", "outdated", "future-native-command"} {
+	for _, operation := range []string{"features", "outdated", "future-native-command"} {
 		command := exec.Command(binary, operation, "--pick")
 		command.Env = []string{"PATH=/nonexistent", "HOME=" + t.TempDir()}
 		output, err := command.CombinedOutput()
@@ -134,6 +134,7 @@ func TestPickUnsupportedAndOpaqueChildArguments(t *testing.T) {
 
 	for _, boundary := range [][]string{{"exec", "--", "child", "--pick", "argument with spaces"}, {"exec", "child", "--pick", "argument with spaces"}} {
 		command, observation := controlledCommand(t, binary, boundary...)
+		installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
 
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("opaque child: %v %s", err, output)

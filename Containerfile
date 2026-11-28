@@ -25,7 +25,7 @@ RUN dnf install -y --setopt=install_weak_deps=False \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
       --home-dir /home/nonroot --shell /bin/bash nonroot
 
-COPY components/profiles/internal/core/devcontainer-version.txt /tmp/devcontainer-version.txt
+COPY components/profiles/internal/core/devcontainer-cli-version.txt /tmp/devcontainer-version.txt
 RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/cli@$(tr -d '\n' < /tmp/devcontainer-version.txt)" && \
     npm cache clean --force && \
     GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 && \
@@ -34,6 +34,7 @@ RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/c
 
 COPY go.mod go.sum /tmp/cli-notice/
 COPY components/ /tmp/cli-notice/components/
+COPY internal/ /tmp/cli-notice/internal/
 COPY .devcontainer/cli-notice/ /tmp/cli-notice/.devcontainer/cli-notice/
 RUN cd /tmp/cli-notice && \
     GOCACHE=/tmp/cli-notice-build-cache GOPATH=/tmp/cli-notice-gopath \
@@ -54,6 +55,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY components/ ./components/
 COPY registry/ ./registry/
+COPY internal/ ./internal/
 COPY cmd/ ./cmd/
 COPY LICENSE.md THIRD_PARTY_NOTICES.md ./
 RUN go build -trimpath -ldflags=-s -o /out/devcorator ./cmd/devcorator

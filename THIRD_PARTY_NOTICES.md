@@ -40,15 +40,17 @@ applicable when those artifacts are built or used.
   governs the fetched package. The fixture supplies a greeting option but does
   not copy or modify upstream source. The test observes the resolved OCI digest
   in its disposable lockfile and does not publish its fixture image.
-- `examples/profiles/agent/.devcontainer/tools-agent/` downloads the official
+- `examples/profiles/agent/features/tools/` downloads the official
   [OpenCode release](https://github.com/anomalyco/opencode/releases) selected by
   `release.env`, without modifying its binary. OpenCode's
   [MIT license](https://github.com/anomalyco/opencode/blob/v1.19.5/LICENSE),
   copyright (c) 2025 opencode, is hash-verified and installed in the image at
   `/usr/local/share/licenses/opencode/LICENSE`; no upstream binary/source is
   vendored here. Embedded dependencies retain their upstream licenses.
-  The Feature also installs signed Hummingbird Vim and prerequisite RPMs; their
-  package license/notice files remain in the image.
+  The Feature also installs signed Hummingbird Vim/Git and Fedora 43 tool,
+  English OCR-data and font RPMs through its `repositories/fedora.repo` selection.
+  Their package license/notice files remain in the image; no RPM payloads or
+  signing keys are vendored or relicensed here.
 - `tests/agent-features/fixture/target-project/.devcontainer/Containerfile` references the same Hummingbird
   core-runtime builder family described above.
 - `registry/Containerfile` references CNCF Distribution 3.1.2 via

@@ -35,6 +35,10 @@ type processObservation struct {
 }
 
 func TestMain(m *testing.M) {
+	if os.Getenv("LIFECYCLE_STATE") != "" && filepath.Base(os.Args[0]) != "devcontainer" {
+		lifecycleRuntimeEndpoint()
+	}
+
 	if os.Getenv("DEVCORATOR_PROCESS_ENDPOINT") == "1" {
 		if filepath.Base(os.Args[0]) == "engine" {
 			os.Exit(controlledEngine())
@@ -129,6 +133,13 @@ func TestMain(m *testing.M) {
 			}
 		}
 
+		if log := os.Getenv("BUILD_OBSERVATIONS"); log != "" {
+			if err := recordBuildCall(log, observation); err != nil {
+				fmt.Fprintf(os.Stderr, "controlled build observation: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		data, _ := json.Marshal(observation)
 		_ = os.WriteFile(os.Getenv("OBSERVATION"), data, 0600)
 
@@ -140,6 +151,12 @@ func TestMain(m *testing.M) {
 			signal.Reset(syscall.SIGTERM)
 			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
 			select {}
+		}
+
+		nativeTerminalObservation()
+
+		if os.Getenv("ENDPOINT_STDIN") == "1" {
+			_, _ = io.Copy(os.Stdout, os.Stdin)
 		}
 
 		if phase := os.Getenv("ENGINE_PHASE"); phase != "" {
@@ -401,6 +418,11 @@ func TestCompleteForwardingSurface(t *testing.T) {
 		t.Run(family, func(t *testing.T) {
 			args := []string{family, "--native-option=space and 'quotes'", "--", "child", "--profile", "opaque", "--auth-secret", "--help", ""}
 			command, path := controlledCommand(t, binary, args...)
+
+			if family == "exec" {
+				installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
+			}
+
 			command.Env = append(command.Env, "ENDPOINT_EXIT=37")
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
@@ -424,6 +446,10 @@ func TestCompleteForwardingSurface(t *testing.T) {
 				expected = append(defaults, args[1:]...)
 			}
 
+			if family == "exec" {
+				expected = append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--container-id", "selected"}, args[1:]...)
+			}
+
 			if !reflect.DeepEqual(observed.Args, expected) || observed.Cwd != command.Dir {
 				t.Fatalf("argv/cwd changed: %+v want %q at %s", observed, expected, command.Dir)
 			}
@@ -443,12 +469,20 @@ func TestExecChildArgumentsAreOpaque(t *testing.T) {
 		args := append([]string{"exec"}, options...)
 		args = append(args, "printf", "--profile", "--docker-path", "--help", "--auth-secret", "value")
 		command, path := controlledCommand(t, binary, args...)
+		installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
 
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("exec: %v %s", err, output)
 		}
 
-		expected := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, args[1:]...)
+		nativeOptions := append([]string{}, options...)
+
+		if len(nativeOptions) > 0 && strings.HasPrefix(nativeOptions[len(nativeOptions)-1], "--container-id=") {
+			nativeOptions = nativeOptions[:len(nativeOptions)-1]
+		}
+
+		expected := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--container-id", "selected"}, nativeOptions...)
+		expected = append(expected, "printf", "--profile", "--docker-path", "--help", "--auth-secret", "value")
 
 		if observed := observe(t, path); !reflect.DeepEqual(observed.Args, expected) {
 			t.Fatalf("consumed child arguments: %q", observed.Args)
@@ -457,25 +491,32 @@ func TestExecChildArgumentsAreOpaque(t *testing.T) {
 }
 
 func TestForwardedSignals(t *testing.T) {
-	binary := forwardingBinary(t)
-
 	for _, operation := range []string{"features", "exec", "up", "profile up"} {
-		t.Run(operation, func(t *testing.T) {
-			command, _ := controlledCommand(t, binary, operation)
-
-			if operation == "profile up" {
-				var state string
-				command, _, state = controlledUp(t, binary, "--profile", "./profile")
-				data, _ := json.Marshal(engineScenario{})
-
-				if err := os.WriteFile(state, data, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			assertForwardedSignal(t, command)
-		})
+		t.Run(operation, func(t *testing.T) { forwardedSignal(t, operation) })
 	}
+}
+
+func forwardedSignal(t *testing.T, operation string) {
+	binary := forwardingBinary(t)
+	command, _ := controlledCommand(t, binary, operation, "info", "example.test/features/proof:1")
+
+	if operation == "exec" {
+		installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
+	}
+
+	if operation == "up" {
+		command, _ = controlledCommand(t, binary, operation)
+	} else if operation == "profile up" {
+		var state string
+		command, _, state = controlledUp(t, binary, "--profile", "./profile")
+		data, _ := json.Marshal(engineScenario{})
+
+		if err := os.WriteFile(state, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertForwardedSignal(t, command)
 }
 
 func assertForwardedSignal(t *testing.T, command *exec.Cmd) {

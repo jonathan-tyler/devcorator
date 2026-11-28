@@ -29,6 +29,7 @@ func TestExecOptionBoundariesPreserveOpaqueChild(t *testing.T) {
 			args := append([]string{"exec"}, options...)
 			args = append(args, "child", "--help", "--docker-path", "--auth-secret", "", "--", "false")
 			command, path := controlledCommand(t, binary, args...)
+			installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
 			command.Env = append(command.Env, "ENDPOINT_EXIT=37")
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
@@ -39,7 +40,7 @@ func TestExecOptionBoundariesPreserveOpaqueChild(t *testing.T) {
 				t.Fatalf("child boundary/streams/status changed: %v stdout=%q stderr=%q", err, &stdout, &stderr)
 			}
 
-			want := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, args[1:]...)
+			want := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--container-id", "selected"}, args[1:]...)
 
 			if got := observe(t, path); !reflect.DeepEqual(got.Args, want) || got.Cwd != command.Dir {
 				t.Fatalf("argv/cwd changed: %+v want %q", got, want)
@@ -89,9 +90,11 @@ func TestNativeInvalidOptionsRemainDelegated(t *testing.T) {
 		{"--mount-workspace-git-root=not-a-boolean"},
 		{"--remote-env=invalid"},
 		{"--future-native-option", "value"},
-		{"--docker-path=", "--config=", "--workspace-folder="},
 	} {
-		command, path := controlledCommand(t, binary, append([]string{"exec"}, options...)...)
+		args := append([]string{"exec"}, options...)
+		args = append(args, "child", "--pick")
+		command, path := controlledCommand(t, binary, args...)
+		installLifecycleRuntime(t, command, []runtimeSubject{subject("selected", command.Dir, command.Dir+"/config.json", "running")})
 		command.Env = append(command.Env, "ENDPOINT_EXIT=41", "ENDPOINT_STDOUT=native rejection\n")
 		output, err := command.CombinedOutput()
 		exit, ok := err.(*exec.ExitError)
@@ -100,11 +103,7 @@ func TestNativeInvalidOptionsRemainDelegated(t *testing.T) {
 			t.Fatalf("native failure replaced: %v %s", err, output)
 		}
 
-		want := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose"}, options...)
-
-		if slices.Contains(options, "--docker-path=") {
-			want = append([]string{"exec", "--docker-compose-path", "podman-compose"}, options...)
-		}
+		want := append([]string{"exec", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--container-id", "selected"}, args[1:]...)
 
 		if got := observe(t, path); !reflect.DeepEqual(got.Args, want) {
 			t.Fatalf("native input changed: %q want %q", got.Args, want)

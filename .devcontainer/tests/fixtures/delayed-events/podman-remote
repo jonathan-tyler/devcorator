@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Delay only subscription establishment; every operation still uses the real host engine.
+if [[ ${3:-} == events ]]; then
+  sleep 2
+fi
+
+exec /usr/bin/podman-remote "$@"

@@ -8,7 +8,7 @@ fi
 
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 
-# shellcheck source=examples/profiles/agent/.devcontainer/tools-agent/release.env
+# shellcheck source=examples/profiles/agent/features/tools/release.env
 source "$source_dir/release.env"
 
 if [[ ! "$OPENCODE_VERSION" =~ ^1\.[0-9]+\.[0-9]+$ || ! "$OPENCODE_SHA256" =~ ^[a-f0-9]{64}$ ||
@@ -17,9 +17,11 @@ if [[ ! "$OPENCODE_VERSION" =~ ^1\.[0-9]+\.[0-9]+$ || ! "$OPENCODE_SHA256" =~ ^[
   exit 1
 fi
 
-# Hummingbird supplies minimal Vim and the download/extraction prerequisites; the base has glibc.
+# Signed packages come from the consumer's configured Hummingbird/Fedora repositories.
 dnf install -y --setopt=gpgcheck=1 --setopt=install_weak_deps=False \
-  vim-minimal curl ca-certificates tar gzip
+  --setopt="reposdir=/etc/yum.repos.d,$source_dir/repositories" \
+  zsh tesseract tesseract-langpack-eng ImageMagick dejavu-sans-fonts \
+  git git-delta vim-minimal curl ca-certificates tar gzip
 dnf clean all
 
 archive=$(mktemp -d)
@@ -41,3 +43,4 @@ install -D -m 0644 "$archive/LICENSE" /usr/local/share/licenses/opencode/LICENSE
 # Build-time startup must not create root-owned application state in the consumer's home.
 [[ $(env -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME=/root opencode --version) == "$OPENCODE_VERSION" ]]
 printf 'Agent tools installed: vi=%s OpenCode=%s\n' "$(command -v vi)" "$OPENCODE_VERSION"
+rpm -q zsh tesseract ImageMagick git git-delta vim-minimal
