@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ const (
 
 type buildInputsCase struct {
 	name, context, copyLine, containerIgnore, dockerIgnore string
+	wantFailure                                            bool
 }
 
 func TestBuildInputBoundaries(t *testing.T) {
@@ -65,9 +67,9 @@ func TestBuildInputBoundaries(t *testing.T) {
 	l.Setenv("GIT_OPTIONAL_LOCKS", "0")
 
 	for _, scenario := range []buildInputsCase{
-		{"containerignore-precedence", "../..", "COPY . /build-proof/", ".git\nexcluded\n", ".git\nshared\n"},
-		{"dockerignore-fallback", "../..", "COPY . /build-proof/", "", ".git\nexcluded\n"},
-		{"child-context", "..", "COPY ../parent-only /build-proof/parent-only", "", ""},
+		{name: "containerignore-precedence", context: "../..", copyLine: "COPY . /build-proof/", containerIgnore: ".git\nexcluded\n", dockerIgnore: ".git\nshared\n"},
+		{name: "dockerignore-fallback", context: "../..", copyLine: "COPY . /build-proof/", dockerIgnore: ".git\nexcluded\n"},
+		{name: "child-context", context: "..", copyLine: "COPY ../parent-only /build-proof/parent-only", wantFailure: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			nativeCode := runBuildInputsCase(l.With(t), scenario, native, engine, false)
@@ -99,12 +101,16 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 	config := filepath.Join(workspace, ".devcontainer/devcontainer.json")
 	profile := l.Path("source/profile")
 	targetName := l.Owner + "-" + scenario.name + "-" + mode
-	selector := []string{"-aq", "--no-trunc", "--filter", "name=^" + targetName + "$", "--filter", "label=devcorator.build-inputs=" + targetName}
+	selector := []string{"-aq", "--no-trunc", "--filter", "label=devcorator.build-inputs=" + targetName}
 
-	l.Equal(strings.TrimSpace(l.Run("initial-name", engine, "ps", "-aq", "--filter", "name=^"+targetName+"$")), "")
+	l.Equal(strings.TrimSpace(l.Run("initial-name", engine, "ps", "-aq", "--filter", "name=^"+regexp.QuoteMeta(targetName)+"$")), "")
+	l.Equal(strings.TrimSpace(l.Run("initial-label", engine, append([]string{"ps"}, selector...)...)), "")
 	l.T.Cleanup(func() {
 		cleanBuildInputResources(l, engine, selector)
 		l.RemoveTrees("tmp")
+		_, err := os.Lstat(l.Path("tmp"))
+
+		l.Equal(errors.Is(err, fs.ErrNotExist), true)
 	})
 
 	l.JSON("source/project/child/.devcontainer/devcontainer.json", map[string]any{
@@ -119,7 +125,8 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 	l.Write("source/project/child/resource", []byte("ordinary project resource\n"), 0644)
 	l.Write("source/project/shared/payload", []byte("allowed parent-context payload\n"), 0644)
 	l.Write("source/project/excluded", []byte(excludedInput), 0644)
-	if scenario.context == ".." {
+
+	if scenario.wantFailure {
 		l.Write("source/project/parent-only", []byte(outsideInput), 0644)
 	}
 
@@ -136,8 +143,14 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 	l.JSON("source/profile/second/devcontainer-feature.json", map[string]any{
 		"id": "second", "name": "Second marker", "version": "1.0.0", "installsAfter": []string{"./first"},
 	})
-	l.Write("source/profile/first/install.sh", []byte("#!/bin/sh\nset -eu\ntouch /feature-order-marker\n"), 0755)
-	l.Write("source/profile/second/install.sh", []byte("#!/bin/sh\nset -eu\ntest -f /feature-order-marker\ncp payload /profile-payload\n"), 0755)
+	for _, name := range []string{"first", "second"} {
+		path := filepath.Join(l.Repo, "tests/native-cli/fixture/build-inputs", name+".sh")
+		script, err := os.ReadFile(path)
+
+		labtest.Must(l.T, err)
+		l.Write("source/profile/"+name+"/install.sh", script, 0755)
+	}
+
 	l.Write("source/profile/second/payload", []byte("allowed profile resource\n"), 0644)
 	l.Run("git-init", "git", "-C", l.Path("source/project"), "init", "-q")
 	l.Run("git-add", "git", "-C", l.Path("source/project"), "add", "--all")
@@ -160,18 +173,19 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 
 	args := []string{"up", "--workspace-folder", workspace, "--config", config,
 		"--docker-path", parent.Path("bin/podman"), "--docker-compose-path", "/usr/bin/false",
-		"--buildkit=never", "--mount-workspace-git-root=false", "--no-lockfile", "--log-level", "debug",
+		"--buildkit=never", "--mount-workspace-git-root=false", "--log-level", "debug",
 		"--id-label", "devcontainer.local_folder=" + workspace, "--id-label", "devcorator.build-inputs=" + targetName}
 
 	if wrapped {
 		args = append(args, "--profile", profile)
+	} else {
+		args = append(args, "--no-lockfile")
 	}
 
 	out, log, err := l.Command(labtest.Context(), "up", program, args...)
 	code := 0
-	failure := scenario.context == ".."
 
-	if failure {
+	if scenario.wantFailure {
 		var exit *exec.ExitError
 
 		if !errors.As(err, &exit) || exit.ExitCode() <= 0 {
@@ -188,7 +202,7 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 
 	checkBuildTrace(l, scenario, workspace, wrapped)
 
-	if !failure {
+	if !scenario.wantFailure {
 		checkBuildTarget(l, engine, workspace, targetName, out, wrapped)
 	}
 
@@ -380,6 +394,11 @@ func cleanBuildInputResources(l *labtest.Lab, engine string, selector []string) 
 
 	for _, id := range ids {
 		l.Cleanup(engine, "rm", "-f", id)
+		byID := l.Cleanup(engine, "ps", "-aq", "--no-trunc", "--filter", "id="+id)
+
+		if byID != "" {
+			l.T.Errorf("owned container still present by exact ID: %s", id)
+		}
 	}
 
 	remaining := l.Cleanup(engine, query...)
