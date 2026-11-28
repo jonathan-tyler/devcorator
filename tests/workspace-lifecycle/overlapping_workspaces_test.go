@@ -81,7 +81,9 @@ func overlapping(s *scene) {
 		s.Equal(s.engine(label+"-mounted-source", "exec", id, "cat", mountedSource), childSource)
 		data := "overlapping workspace data " + id
 
-		s.engine(label+"-write-data", "exec", id, "sh", "-c", "printf '%s' \"$2\" > /data/\"$1\"", "sh", id, data)
+		// Seed via the sentinel, which owns the volume's writable user mapping.
+		s.engine(label+"-seed-data", "exec", s.running, "sh", "-c", "printf '%s' \"$2\" > /data/\"$1\"", "sh", id, data)
+		s.Equal(s.engine(label+"-read-data", "exec", id, "cat", "/data/"+id), data)
 		s.volumeData[id] = data
 		return subject
 	}
@@ -111,6 +113,7 @@ func overlapping(s *scene) {
 				if record.State.Running {
 					s.Equal(s.engine(label+"-marker", "exec", subject.id, "cat", "/tmp/exact-id"), subject.id)
 					s.Equal(s.engine(label+"-source", "exec", subject.id, "cat", subject.mountedSource), childSource)
+					s.Equal(s.engine(label+"-target-data", "exec", subject.id, "cat", "/data/"+subject.id), s.volumeData[subject.id])
 				} else {
 					snapshot := s.name(label + "-stopped-marker")
 					s.engine(label+"-copy-marker", "cp", subject.id+":/tmp/exact-id", s.Path(snapshot))
