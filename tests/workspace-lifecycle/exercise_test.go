@@ -27,7 +27,10 @@ type inspected struct {
 		ExitCode                      int
 	}
 	Config struct{ Labels map[string]string }
-	Mounts []struct{ Source, Destination string }
+	Mounts []struct {
+		Type, Name, Source, Destination string
+		RW                              bool
+	}
 }
 
 type scene struct {
@@ -63,6 +66,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		run  func(*scene)
 	}{
 		{"Inventory", inventory},
+		{"Overlapping", overlapping},
 		{"Selectors", selectors},
 		{"Actions", actions},
 		{"Exec", execute},
@@ -97,6 +101,7 @@ func (s *scene) command(label, cwd string, args ...string) (string, string, erro
 	l := *s.Lab
 
 	l.Repo = cwd
+	s.T.Logf("%s: caller=%q argv=%q", label, cwd, args)
 	return l.Command(labtest.Context(), s.name(label), s.binary, args...)
 }
 
@@ -117,7 +122,7 @@ func (s *scene) ok(label, cwd string, args ...string) string {
 	return out
 }
 
-func (s *scene) reject(label, cwd string, args ...string) {
+func (s *scene) reject(label, cwd string, args ...string) string {
 	s.T.Helper()
 	before := s.states()
 	out, diagnostics, err := s.command(label, cwd, args...)
@@ -128,6 +133,7 @@ func (s *scene) reject(label, cwd string, args ...string) {
 
 	s.Equal(s.states(), before)
 	s.preserved(label)
+	return diagnostics
 }
 
 func (s *scene) inspect(id string) inspected {
