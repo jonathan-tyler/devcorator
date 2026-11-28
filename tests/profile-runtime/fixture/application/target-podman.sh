@@ -14,4 +14,35 @@ if [ "$1" = run ]; then
         --pids-limit=128 --security-opt=no-new-privileges "$@"
 fi
 
+# Keep the native CLI's non-BuildKit scratch image inside this fixture's claim.
+if [ "$1" = build ]; then
+    shift
+    remaining=$#
+    content_image=
+
+    while [ "$remaining" -gt 0 ]; do
+        argument=$1
+        shift
+
+        case "$argument" in
+            dev_container_feature_content_temp)
+                argument="${APPLICATION_SUBJECT_NAME:?Supply the exclusively owned target name}-feature-content"
+                ;;
+            _DEV_CONTAINERS_FEATURE_CONTENT_SOURCE=dev_container_feature_content_temp)
+                content_image="${APPLICATION_SUBJECT_NAME:?Supply the exclusively owned target name}-feature-content"
+                argument="_DEV_CONTAINERS_FEATURE_CONTENT_SOURCE=$content_image"
+                ;;
+        esac
+
+        set -- "$@" "$argument"
+        remaining=$((remaining - 1))
+    done
+
+    if [ -n "$content_image" ]; then
+        set -- --build-context "dev_container_feature_content_temp=container-image://$content_image" "$@"
+    fi
+
+    exec podman build "$@"
+fi
+
 exec podman "$@"
