@@ -162,7 +162,7 @@ func overlapping(s *scene) {
 		"no eligible stop target")
 	preserved("overlap-after-refusals", "running", "running")
 
-	s.Equal(s.ok("stop-child", child, "stop"), childTarget.id+": stop\n")
+	s.Equal(s.ok("stop-child", child, "stop"), "stop: "+childTarget.id+"\n")
 	stoppedChild := s.inspect(childTarget.id)
 	s.Equal(stoppedChild.Config.Labels, unchanged[childTarget.id].Config.Labels)
 	s.Equal(stoppedChild.Mounts, unchanged[childTarget.id].Mounts)
@@ -175,12 +175,12 @@ func overlapping(s *scene) {
 	s.Equal(s.ok("stop-child-noop", parent, "stop", "--container-id", childTarget.id), childTarget.id+" is already stopped; unchanged\n")
 	preserved("child-noop", "running", "exited")
 	s.Equal(s.ok("down-running-parent", child, "down", "--workspace-folder", parent, "--config", config),
-		parentTarget.id+": down\n")
+		"down: "+parentTarget.id+"\n")
 	delete(unchanged, parentTarget.id)
 	preserved("parent-removed", "absent", "exited")
 	s.overlapList("parent-empty", parent, "", "--all")
 
-	s.Equal(s.ok("down-stopped-child", parent, "down", "--container-id", childTarget.id), childTarget.id+": down\n")
+	s.Equal(s.ok("down-stopped-child", parent, "down", "--container-id", childTarget.id), "down: "+childTarget.id+"\n")
 	delete(unchanged, childTarget.id)
 	preserved("child-removed", "absent", "absent")
 	s.overlapList("child-empty", child, "", "--all")
