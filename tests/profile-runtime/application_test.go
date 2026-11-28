@@ -107,6 +107,8 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	t.Run("Selection", p.selection)
 	t.Run("Collection", p.collection)
 	t.Run("NativeLookup", p.nativeLookup)
+	t.Run("CallerPaths", p.callerPaths)
+	t.Run("MixedPaths", p.mixedPaths)
 }
 
 func (p *applicationProof) definition(name string, build, external bool) definition {

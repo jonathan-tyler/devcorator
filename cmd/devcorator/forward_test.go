@@ -133,6 +133,13 @@ func TestMain(m *testing.M) {
 			}
 		}
 
+		if log := os.Getenv("BUILD_OBSERVATIONS"); log != "" {
+			if err := recordBuildCall(log, observation); err != nil {
+				fmt.Fprintf(os.Stderr, "controlled build observation: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		data, _ := json.Marshal(observation)
 		_ = os.WriteFile(os.Getenv("OBSERVATION"), data, 0600)
 
