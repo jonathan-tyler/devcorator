@@ -108,7 +108,7 @@ func (s *scene) ok(label, cwd string, args ...string) string {
 		s.T.Fatalf("%s: %v stdout=%q stderr=%q", label, err, out, diagnostics)
 	}
 
-	for _, unexpected := range []string{"Select profile", "Select project", "warning: reusing"} {
+	for _, unexpected := range []string{"Select overlay profile", "Select project", "warning: reusing"} {
 		if strings.Contains(out+diagnostics, unexpected) {
 			s.T.Fatalf("existing-container operation emitted %q", unexpected)
 		}
@@ -206,7 +206,7 @@ func (s *scene) prepare() {
 	s.Setenv("DOCKER_CONFIG", s.Path("docker"))
 	s.Setenv("REGISTRY_AUTH_FILE", s.Path("auth.json"))
 	s.Write("auth.json", []byte("{}\n"), 0600)
-	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "profilesDirectory": s.Path("absent-profiles")})
+	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "overlayProfilesDirectory": s.Path("absent-profiles")})
 	s.T.Cleanup(s.dispose)
 	s.engine("volume-create", "volume", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.volume)
 	s.volumeCreated = true
@@ -451,7 +451,7 @@ func inventory(s *scene) {
 	s.T.Cleanup(func() { s.Equal(s.Snapshot(a, b, s.Path("profile"), s.Path("settings")), protected) })
 
 	native := s.start("native", "devcontainer", a, config)
-	wrapped := s.start("wrapped", s.binary, b, other, "--profile", s.Path("profile"))
+	wrapped := s.start("wrapped", s.binary, b, other, "--overlay", s.Path("profile"))
 
 	// Native workspace-only lookup can reuse a wrapped subject; specify both canonical labels.
 	shared := s.start("native-shared-config", "devcontainer", b, config,

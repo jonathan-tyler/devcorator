@@ -85,7 +85,7 @@ func (l *Lab) observeUp(binary, phase, project, profile string) (NativeResult, e
 	}
 
 	// Explicit selectors bind this consumer to its owned project and ordinary definition.
-	arguments := []string{"up", "--workspace-folder", project, "--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--profile", profile}
+	arguments := []string{"up", "--workspace-folder", project, "--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--overlay", profile}
 	file, err := os.OpenFile(l.Path("native-arguments.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 
 	Must(l.T, err)
@@ -136,7 +136,7 @@ func exactContainerID(id string) bool {
 
 func (l *Lab) observedTarget(phase, project, profile string) (NativeResult, error) {
 	ids := strings.Fields(l.Run(phase+"-select", "podman", "ps", "-aq", "--no-trunc",
-		"--filter", "label=devcontainer.local_folder="+project, "--filter", "label=devcorator.profile="+profile))
+		"--filter", "label=devcontainer.local_folder="+project, "--filter", "label=devcorator.overlay_profile_folder="+profile))
 
 	if len(ids) == 0 {
 		return NativeResult{}, nil
@@ -161,7 +161,7 @@ func (l *Lab) observedTarget(phase, project, profile string) (NativeResult, erro
 	workspace := labels["devcorator.effective"]
 	config := labels["devcorator.effective-config"]
 
-	if labels["devcontainer.local_folder"] != project || labels["devcorator.profile"] != profile ||
+	if labels["devcontainer.local_folder"] != project || labels["devcorator.overlay_profile_folder"] != profile ||
 		container.Config.User != "nonroot" || !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace ||
 		!strings.HasPrefix(workspace, l.Path("tmp")+string(filepath.Separator)) ||
 		config != filepath.Join(workspace, ".devcontainer", "devcontainer.json") {
@@ -218,7 +218,7 @@ func (l *Lab) Target(phase, id, workspace string) Container {
 func (l *Lab) ProfileCleanup(profile, image string) {
 	l.T.Helper()
 
-	ids := strings.Fields(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.profile="+profile))
+	ids := strings.Fields(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.overlay_profile_folder="+profile))
 
 	for _, id := range ids {
 		l.Cleanup("podman", "rm", "-f", id)

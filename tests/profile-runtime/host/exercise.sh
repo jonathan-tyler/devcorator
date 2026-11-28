@@ -24,7 +24,7 @@ finish() {
   trap - EXIT INT TERM
 
   if [[ -z "$lab" ]]; then
-    lab=$(podman --remote --url "$CONTAINER_HOST" ps -aq --no-trunc --filter "label=devcorator.profile-proof=$owner") || code=1
+    lab=$(podman --remote --url "$CONTAINER_HOST" ps -aq --no-trunc --filter "label=devcorator.overlay-profile-proof=$owner") || code=1
   fi
 
   if [[ -n "$lab" ]]; then
@@ -51,7 +51,7 @@ podman --remote --url "$CONTAINER_HOST" info > "$session/engine-info.txt"
 jq --arg name "$owner" '.runArgs += ["--name="+$name]' .devcontainer/devcontainer.json > "$session/lab-config.json"
 provider=(--workspace-folder "$repo" --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false)
 config=(--config "$repo/.devcontainer/devcontainer.json" --override-config "$session/lab-config.json")
-labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.profile-proof=$owner")
+labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.overlay-profile-proof=$owner")
 export DEV_PODMAN_EVENTS_SINCE
 DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
 
@@ -60,11 +60,11 @@ lab=$(jq -er '.containerId' "$session/up.json")
 podman --remote --url "$CONTAINER_HOST" inspect "$lab" > "$session/development-initial.json"
 
 if [[ $# == 0 ]]; then
-  set -- bash -c 'set -euo pipefail; env -u PROFILE_PROOF_DIR bash tests/container-checks.sh; bash tests/profile-runtime/exercise.sh -test.run "^TestProfileApplicationRuntime$"'
+  set -- bash -c 'set -euo pipefail; env -u OVERLAY_PROFILE_PROOF_DIR bash tests/container-checks.sh; bash tests/profile-runtime/exercise.sh -test.run "^TestProfileApplicationRuntime$"'
 fi
 
 printf '%q ' "$@" > "$session/command.txt"
 printf '\n' >> "$session/command.txt"
 devcontainer exec "${provider[@]}" "${config[@]}" --container-id "$lab" \
-  env PROFILE_PROOF_DIR="$session/proof" TEST_RUN_PREFIX="$owner" "$@" \
+  env OVERLAY_PROFILE_PROOF_DIR="$session/proof" TEST_RUN_PREFIX="$owner" "$@" \
   > "$session/checks.log" 2>&1 9<&-

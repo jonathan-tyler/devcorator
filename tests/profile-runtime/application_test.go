@@ -16,11 +16,12 @@ type applicationProof struct {
 
 type definition struct {
 	name, config, project, workspace, origin string
+	external                                 bool
 }
 
 // TestProfileApplicationRuntime observes installation independently of configuration inspection.
 func TestProfileApplicationRuntime(t *testing.T) {
-	l := labtest.Open(t, os.Getenv("PROFILE_PROOF_DIR")+"-application", os.Getenv("TEST_RUN_PREFIX")+"-application")
+	l := labtest.Open(t, os.Getenv("OVERLAY_PROFILE_PROOF_DIR")+"-application", os.Getenv("TEST_RUN_PREFIX")+"-application")
 
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 	l.ProtectRepository()
@@ -39,8 +40,8 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	l.Run("engine-info", "podman", "info")
 
 	p := &applicationProof{
-		Lab: l, binary: l.Binary(os.Getenv("PROFILE_BINARY")),
-		profile: l.Path("profiles/selected"), image: "localhost/" + l.Owner + "-project:latest",
+		Lab: l, binary: l.Binary(os.Getenv("OVERLAY_PROFILE_BINARY")),
+		profile: l.Path("overlay-profiles/selected"), image: "localhost/" + l.Owner + "-project:latest",
 		engine: l.Path("target-podman"), fixture: filepath.Join(l.Repo, "tests/profile-runtime/fixture"),
 	}
 
@@ -104,7 +105,7 @@ func TestProfileApplicationRuntime(t *testing.T) {
 		})
 	}
 
-	t.Run("Selection", p.selection)
+	t.Run("overlay-profile-selection", p.selection)
 	t.Run("Collection", p.collection)
 	t.Run("NativeLookup", p.nativeLookup)
 }
@@ -117,7 +118,7 @@ func (p *applicationProof) definition(name string, build, external bool) definit
 		configDir = p.Path("definitions/" + name)
 	}
 
-	d := definition{name: name, project: project, config: filepath.Join(configDir, "devcontainer.json"), workspace: "/project/" + name, origin: "project-image"}
+	d := definition{name: name, project: project, config: filepath.Join(configDir, "devcontainer.json"), workspace: "/project/" + name, origin: "project-image", external: external}
 	config := map[string]any{
 		"name": "Same project name", "image": p.image,
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
@@ -172,16 +173,37 @@ func (p *applicationProof) exercise(d definition) {
 		workspace = "."
 	}
 
+	if d.external {
+		settingsHome := p.Path(d.name + "-settings")
+		settings := labtest.Lab{T: p.T, Dir: filepath.Join(settingsHome, "devcorator")}
+		collection := settings.Path("overlay-profiles")
+		config := map[string]string{}
+		example := p.profile
+
+		if d.name == "external-image" {
+			relativeCollection := "../../configured overlay profiles"
+			collection = filepath.Join(settings.Dir, relativeCollection)
+			config["overlayProfilesDirectory"] = relativeCollection
+		}
+
+		settings.JSON("config.jsonc", config)
+		p.Setenv("XDG_CONFIG_HOME", settingsHome)
+		p.profile = filepath.Join(collection, "selected")
+		p.Copy(example, p.profile)
+		p.protect(d.name+"-selection-inputs", settingsHome, collection)
+	}
+
 	p.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-"+d.name)
 	p.JSON(d.name+"-paths.json", d.paths(p.profile, p.Repo))
-	args := []string{"--profile", p.profile, "--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false", "--config", d.config, "--workspace-folder", workspace,
+	args := []string{"--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false", "--config", d.config, "--workspace-folder", workspace,
 		"--additional-features", `{"./extra":{"message":"additional-loses"}}`, "--additional-features", `{"./extra":{"message":"additional-loses"}}`}
+	explicit := append(append([]string{}, args...), "--overlay", p.profile)
 
 	configuration := labtest.Decode[struct{ Configuration map[string]any }](p.T,
-		[]byte(p.Run(d.name+"-configuration", p.binary, append([]string{"read-configuration"}, args...)...)))
+		[]byte(p.Run(d.name+"-configuration", p.binary, append([]string{"read-configuration"}, explicit...)...)))
 
 	p.Equal(configuration.Configuration["workspaceFolder"], d.workspace)
-	built := labtest.Decode[struct{ ImageName []string }](p.T, []byte(p.Run(d.name+"-build", p.binary, append([]string{"build"}, args...)...)))
+	built := labtest.Decode[struct{ ImageName []string }](p.T, []byte(p.Run(d.name+"-build", p.binary, append([]string{"build"}, explicit...)...)))
 
 	p.Equal(len(built.ImageName) > 0, true)
 	p.Run(d.name+"-build-image-inspect", "podman", "image", "inspect", built.ImageName[0])
@@ -194,13 +216,27 @@ func (p *applicationProof) exercise(d definition) {
 
 	up := append([]string{"up"}, args...)
 	up = append(up, "--id-label", "devcontainer.local_folder="+d.project, "--id-label", "devcorator.application-proof="+p.Owner, "--buildkit=never")
-	result := labtest.Decode[struct{ Outcome, ContainerID string }](p.T, []byte(p.Run(d.name+"-up", p.binary, up...)))
+	explicitUp := append(append([]string{}, up...), "--overlay", p.profile)
+	var output []byte
+
+	if d.external {
+		var transcript string
+
+		output, transcript = p.terminal(d.name+"-up", append(up, "--pick"), nil, nil, true)
+		p.Contains(transcript, "Selected overlay profile")
+		p.Contains(transcript, p.profile)
+		p.Equal(strings.Contains(transcript, "Select project configuration"), false)
+	} else {
+		output = []byte(p.Run(d.name+"-up", p.binary, explicitUp...))
+	}
+
+	result := labtest.Decode[struct{ Outcome, ContainerID string }](p.T, output)
 
 	p.Equal(result.Outcome, "success")
 	p.observe(d, result.ContainerID)
 
 	// Reuse is not fresh installation; only the first up establishes installed content.
-	reused := labtest.Decode[struct{ ContainerID string }](p.T, []byte(p.Run(d.name+"-reuse", p.binary, up...)))
+	reused := labtest.Decode[struct{ ContainerID string }](p.T, []byte(p.Run(d.name+"-reuse", p.binary, explicitUp...)))
 
 	p.Equal(reused.ContainerID, result.ContainerID)
 	p.T.Logf("%s fresh target=%s; second up reused same ID", d.name, result.ContainerID)
@@ -213,6 +249,10 @@ func (p *applicationProof) observe(d definition, id string) {
 	p.Equal(len(containers), 1)
 	p.Equal(containers[0].ID, id)
 	p.Equal(containers[0].Config.User, "nonroot")
+	p.Equal(containers[0].Config.Labels["devcontainer.local_folder"], d.project)
+	p.Equal(containers[0].Config.Labels["devcorator.source-config"], d.config)
+	p.Equal(containers[0].Config.Labels["devcorator.overlay_profile_folder"], p.profile)
+
 	limits := labtest.Decode[[]struct {
 		Name       string
 		HostConfig struct {
@@ -256,23 +296,23 @@ func (p *applicationProof) collection(t *testing.T) {
 			child.Lab = p.With(t)
 			base := "collections/" + scenario
 			settings := child.Path(base + "/settings/devcorator")
-			collection := filepath.Join(settings, "profiles")
+			collection := filepath.Join(settings, "overlay-profiles")
 			configuration := map[string]any{}
 
 			child.Setenv("XDG_CONFIG_HOME", child.Path(base+"/settings"))
 
 			switch scenario {
 			case "relative":
-				configuration["profilesDirectory"] = "../../alternate profiles"
+				configuration["overlayProfilesDirectory"] = "../../alternate profiles"
 				collection = child.Path(base + "/alternate profiles")
 			case "absolute":
 				collection = child.Path(base + "/absolute profiles")
-				configuration["profilesDirectory"] = collection
+				configuration["overlayProfilesDirectory"] = collection
 			case "home":
 				child.Setenv("XDG_CONFIG_HOME", "")
 				child.Setenv("HOME", child.Path(base+"/home"))
 				settings = child.Path(base + "/home/.config/devcorator")
-				collection = filepath.Join(settings, "profiles")
+				collection = filepath.Join(settings, "overlay-profiles")
 			}
 
 			data := labtest.Lab{T: t, Dir: settings}
@@ -295,14 +335,14 @@ func (p *applicationProof) collection(t *testing.T) {
 				relative, err := filepath.Rel(child.Repo, p.profile)
 
 				labtest.Must(t, err)
-				args = append(args, "--profile", relative)
+				args = append(args, "--overlay", relative)
 			}
 
 			success := scenario != "zero"
 			prompts, keys := []string{}, []string{}
 
 			if scenario == "multiple" {
-				prompts, keys = []string{"Select profile"}, []string{"\x1b[B\r"}
+				prompts, keys = []string{"Select overlay profile"}, []string{"\x1b[B\r"}
 			}
 
 			out, text := child.terminal("collection-"+scenario, args, prompts, keys, success)
@@ -314,12 +354,12 @@ func (p *applicationProof) collection(t *testing.T) {
 				child.Equal(result.Configuration["workspaceFolder"], "/project/image")
 
 				if scenario == "explicit" {
-					child.Equal(strings.Contains(text, "Select profile"), false)
+					child.Equal(strings.Contains(text, "Select overlay profile"), false)
 				} else {
-					child.Contains(text, "Selected profile")
+					child.Contains(text, "Selected overlay profile")
 				}
 			} else {
-				child.Contains(text, "no eligible profiles")
+				child.Contains(text, "no eligible overlay profiles")
 			}
 		})
 	}
@@ -349,7 +389,7 @@ func (p *applicationProof) nativeLookup(t *testing.T) {
 			}
 
 			// An unusable collection must have no effect without --pick, including explicit profiles.
-			child.JSON("native-settings/"+layout+"/devcorator/config.jsonc", map[string]any{"profilesDirectory": "not-a-directory"})
+			child.JSON("native-settings/"+layout+"/devcorator/config.jsonc", map[string]any{"overlayProfilesDirectory": "not-a-directory"})
 			child.Write("native-settings/"+layout+"/devcorator/not-a-directory", []byte("not scanned"), 0600)
 			child.Setenv("XDG_CONFIG_HOME", p.Path("native-settings/"+layout))
 			child.protect("native-lookup-"+layout, child.Repo, p.Path("native-settings/"+layout))
@@ -361,7 +401,7 @@ func (p *applicationProof) nativeLookup(t *testing.T) {
 
 				if profile {
 					name = layout + "-profile"
-					args = append(args, "--profile", p.profile)
+					args = append(args, "--overlay", p.profile)
 				}
 
 				nativeOut, nativeLog, nativeErr := child.Command(labtest.Context(), name+"-direct", "devcontainer", "read-configuration", "--workspace-folder", child.Repo, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false")

@@ -43,7 +43,7 @@ func TestNativeOptions(t *testing.T) {
 
 	labtest.Must(t, err)
 
-	required, err := os.ReadFile(filepath.Join(l.Repo, "components/profiles/internal/core/devcontainer-cli-version.txt"))
+	required, err := os.ReadFile(filepath.Join(l.Repo, "components/overlayprofiles/internal/core/devcontainer-cli-version.txt"))
 
 	labtest.Must(t, err)
 	l.Equal(strings.TrimSpace(l.Run("admitted-native-version", native, "--version")), strings.TrimSpace(string(required)))
@@ -211,7 +211,7 @@ func (c *nativeOptions) wrapperSelectors(t *testing.T) {
 	child := *c
 	child.Lab = c.With(t)
 	child.Setenv("NATIVE_ARGV", child.Path("selected.argv"))
-	args := append(c.base("read-configuration"), "--profile", c.Path("profile"), "--additional-features", "{}", "--additional-features={}")
+	args := append(c.base("read-configuration"), "--overlay", c.Path("profile"), "--additional-features", "{}", "--additional-features={}")
 	selected := child.outcome("selected", c.binary, args)
 
 	child.Equal(selected.Code, 0)
@@ -221,7 +221,7 @@ func (c *nativeOptions) wrapperSelectors(t *testing.T) {
 	observed := strings.Split(strings.TrimSuffix(string(child.Read("selected.argv")), "\x00"), "\x00")
 	joined := strings.Join(observed, "\n")
 
-	child.Equal(strings.Contains(joined, "--profile"), false)
+	child.Equal(strings.Contains(joined, "--overlay"), false)
 	child.Equal(strings.Count(joined, "--additional-features"), 1)
 	child.Contains(joined, "--additional-features\n{}")
 	child.Equal(strings.Contains(joined, c.Path("profile")), false)

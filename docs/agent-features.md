@@ -70,7 +70,7 @@ bash examples/profiles/agent/setup.sh "$XDG_CONFIG_HOME/devcorator"
 ```
 
 This copies the native selection and its local Feature/rendered resources to
-`profiles/agent/`, creating an empty `config.jsonc` only when missing. Existing
+`overlay-profiles/agent/`, creating an empty `config.jsonc` only when missing. Existing
 settings, including unknown keys and external profile-directory preferences,
 and unrelated profiles stay unchanged. Different existing intended resources or
 destination links fail before copying; inspect and reconcile them yourself rather
@@ -84,7 +84,7 @@ The installed layout is self-contained beneath the selected configuration root:
 
 ```text
 config.jsonc
-profiles/agent/
+overlay-profiles/agent/
   devcontainer.json
   features/
     tools/                       # Metadata, installer, release and repositories
@@ -95,7 +95,7 @@ profiles/agent/
 ```
 
 For externally prepared dotfiles, copy the home-relative payload into
-`profiles/agent/features/dotfiles/home/`. No particular renderer is required. The
+`overlay-profiles/agent/features/dotfiles/home/`. No particular renderer is required. The
 bounded installer copies the two sample paths shown above; it does not discover
 or synchronize arbitrary files. Setup seeds synthetic samples only and refuses
 different existing resources; it does not inspect, populate or migrate private
@@ -106,7 +106,7 @@ Build and invoke the native executable inside the authoring lab:
 ```bash
 go build -o tests/output/devcorator ./cmd/devcorator
 tests/output/devcorator up --workspace-folder /absolute/target-project \
-  --overlay "$XDG_CONFIG_HOME/devcorator/profiles/agent"
+  --overlay "$XDG_CONFIG_HOME/devcorator/overlay-profiles/agent"
 ```
 
 Only the target sibling receives these Features. Neither named lab is overlaid.
@@ -133,7 +133,7 @@ disposable containers/images are removed; shared images and unrelated subjects
 are preserved. Raw logs stay beneath ignored `tests/output/`.
 
 For focused native application from the named authoring lab, build the executable
-as above, then run `tests/agent-profile/exercise.sh` with explicit `PROFILE_BINARY`,
+as above, then run `tests/agent-profile/exercise.sh` with explicit `OVERLAY_PROFILE_BINARY`,
 `AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator` and a new owned
 `AGENT_PROOF_DIR` below the checkout's `tests/output/` (basename beginning with
 `devcorator-`). Use synthetic configuration only. Serialize this engine-heavy
@@ -164,4 +164,4 @@ auth settings and read-only dummy delivery. Run that whole group with
 `-test.run=^TestPublishedAgent$`; its phases depend on the preceding publications.
 Go also owns direct target observations, bounded process execution and disposable
 fixture cleanup. The lifecycle and artifact-exclusion assertions can still read
-retained observations separately via `PROFILE_PROOF_DIR` when those inputs exist.
+retained observations separately via `OVERLAY_PROFILE_PROOF_DIR` when those inputs exist.

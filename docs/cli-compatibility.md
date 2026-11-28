@@ -81,7 +81,7 @@ cp -R go.mod components cmd registry "$run/source/"
 printf '%s\n' "$CLI_CANDIDATE" \
   > "$run/source/components/overlayprofiles/internal/core/devcontainer-cli-version.txt"
 (cd "$run/source" && CGO_ENABLED=0 go build -trimpath -o "$run/devcorator" ./cmd/devcorator)
-PROFILE_BINARY="$run/devcorator" PROFILE_PROOF_DIR="$run/local-profile" \
+OVERLAY_PROFILE_BINARY="$run/devcorator" OVERLAY_PROFILE_PROOF_DIR="$run/local-profile" \
   bash tests/profile-runtime/exercise.sh
 ```
 

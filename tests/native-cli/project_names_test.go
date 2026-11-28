@@ -31,7 +31,7 @@ func TestProjectNameProcessing(t *testing.T) {
 	c.Setenv("DOCKER_CONFIG", c.Path("docker"))
 	c.Setenv("REGISTRY_AUTH_FILE", c.Path("registry-auth.json"))
 	c.Write("registry-auth.json", []byte("{}\n"), 0600)
-	pin, err := os.ReadFile(filepath.Join(c.Repo, "components/profiles/internal/core/devcontainer-cli-version.txt"))
+	pin, err := os.ReadFile(filepath.Join(c.Repo, "components/overlayprofiles/internal/core/devcontainer-cli-version.txt"))
 
 	labtest.Must(t, err)
 	c.Equal(strings.TrimSpace(c.Run("admitted-version", "devcontainer", "--version")), strings.TrimSpace(string(pin)))
@@ -89,7 +89,7 @@ func TestProjectNameProcessing(t *testing.T) {
 				child.protect(root, child.Path(root), child.Path("settings"), child.Path("tmp"), child.Path("docker"), child.Path("registry-auth.json"))
 				args := append([]string{"read-configuration", "--workspace-folder", workspace, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}, options...)
 				native := child.nameOutcome(root+"-native", "devcontainer", args)
-				wrapped := child.nameOutcome(root+"-wrapped", child.binary, append(args, "--profile", child.Path(root+"/profile")))
+				wrapped := child.nameOutcome(root+"-wrapped", child.binary, append(args, "--overlay", child.Path(root+"/profile")))
 
 				child.Equal(wrapped, native)
 				child.Equal(strings.Contains(string(child.Read(root+"-wrapped.log")), "Select project configuration"), false)
@@ -179,7 +179,7 @@ func (parent *campaign) projectNamePicker(t *testing.T) {
 			c.protect(root, c.Path(root), profile, c.Path("settings"), c.Path("tmp"))
 			runner := c.with(t)
 			runner.Lab.Repo = c.Path(root)
-			args := []string{"read-configuration", "--pick", "--profile", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
+			args := []string{"read-configuration", "--pick", "--overlay", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 			out, transcript, err := runner.projectTerminal(root+"-select", args, "\x1b[B\r")
 			nativeArgs := []string{"read-configuration", "--config", c.Path(second), "--workspace-folder", workspace, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 			native, _, nativeErr := runner.Command(labtest.Context(), root+"-native", "devcontainer", nativeArgs...)

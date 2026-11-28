@@ -1,12 +1,12 @@
 {
-  "image": "${localEnv:PROFILE_IMAGE}",
+  "image": "${localEnv:OVERLAY_PROFILE_IMAGE}",
   "containerUser": "nonroot",
   "remoteUser": "nonroot",
   "updateRemoteUserUID": false,
   "workspaceFolder": "${localWorkspaceFolder}",
   "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
   "runArgs": [
-    "--name=${localEnv:PROFILE_SUBJECT_NAME}",
+    "--name=${localEnv:OVERLAY_PROFILE_SUBJECT_NAME}",
     "--userns=keep-id:uid=1000,gid=1000",
     "--cpus=1", "--memory=512m", "--pids-limit=128",
     "--security-opt=no-new-privileges"

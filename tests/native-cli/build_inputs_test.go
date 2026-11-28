@@ -38,7 +38,7 @@ func TestBuildInputBoundaries(t *testing.T) {
 
 	labtest.Must(t, err)
 
-	pin, err := os.ReadFile(filepath.Join(l.Repo, "components/profiles/internal/core/devcontainer-cli-version.txt"))
+	pin, err := os.ReadFile(filepath.Join(l.Repo, "components/overlayprofiles/internal/core/devcontainer-cli-version.txt"))
 
 	labtest.Must(t, err)
 	l.Equal(strings.TrimSpace(l.Run("cli-version", native, "--version")), strings.TrimSpace(string(pin)))
@@ -177,7 +177,7 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 		"--id-label", "devcontainer.local_folder=" + workspace, "--id-label", "devcorator.build-inputs=" + targetName}
 
 	if wrapped {
-		args = append(args, "--profile", profile)
+		args = append(args, "--overlay", profile)
 	} else {
 		args = append(args, "--no-lockfile")
 	}

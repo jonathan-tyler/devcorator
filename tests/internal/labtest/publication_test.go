@@ -29,10 +29,10 @@ func nativeConsumerLab(t *testing.T) (*Lab, string, string, string, Container) {
 	container := Container{ID: observedID}
 	container.Config.User = "nonroot"
 	container.Config.Labels = map[string]string{
-		"devcontainer.local_folder":   project,
-		"devcorator.profile":          profile,
-		"devcorator.effective":        workspace,
-		"devcorator.effective-config": filepath.Join(workspace, ".devcontainer", "devcontainer.json"),
+		"devcontainer.local_folder":         project,
+		"devcorator.overlay_profile_folder": profile,
+		"devcorator.effective":              workspace,
+		"devcorator.effective-config":       filepath.Join(workspace, ".devcontainer", "devcontainer.json"),
 	}
 
 	container.Mounts = append(container.Mounts, struct{ Source, Destination string }{project, project})
@@ -46,7 +46,7 @@ case "$1" in
   ps)
     [ "$#" -eq 7 ] && [ "$2" = -aq ] && [ "$3" = --no-trunc ] || exit 81
     [ "$4" = --filter ] && [ "$5" = "label=devcontainer.local_folder=$PROJECT" ] || exit 82
-    [ "$6" = --filter ] && [ "$7" = "label=devcorator.profile=$PROFILE" ] || exit 83
+    [ "$6" = --filter ] && [ "$7" = "label=devcorator.overlay_profile_folder=$PROFILE" ] || exit 83
     exec /bin/cat "$OBSERVATIONS/$state-select"
     ;;
   inspect)
@@ -63,7 +63,7 @@ set -eu
 [ "$#" -eq 7 ] && [ "$1" = up ] || exit 87
 [ "$2" = --workspace-folder ] && [ "$3" = "$PROJECT" ] || exit 88
 [ "$4" = --config ] && [ "$5" = "$PROJECT/.devcontainer/devcontainer.json" ] || exit 89
-[ "$6" = --profile ] && [ "$7" = "$PROFILE" ] || exit 90
+[ "$6" = --overlay ] && [ "$7" = "$PROFILE" ] || exit 90
 printf after > "$OBSERVATIONS/state"
 exec /bin/cat "$OBSERVATIONS/native-output"
 `), 0700)
@@ -140,7 +140,7 @@ func TestNativeUpConsumerRejectsUnprovenIdentity(t *testing.T) {
 			case "wrong project":
 				container.Config.Labels["devcontainer.local_folder"] = profile
 			case "wrong profile":
-				container.Config.Labels["devcorator.profile"] = project
+				container.Config.Labels["devcorator.overlay_profile_folder"] = project
 			case "missing effective workspace":
 				delete(container.Config.Labels, "devcorator.effective")
 			case "outside effective workspace":

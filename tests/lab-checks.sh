@@ -6,19 +6,19 @@ set -euo pipefail
 checks=("$@")
 
 if [[ ${#checks[@]} == 0 ]]; then
-  checks=(features agent-features publication profile-runtime assembled-agent runtime)
+  checks=(features agent-features publication overlay-profile-runtime assembled-agent runtime)
 fi
 
 for check in "${checks[@]}"; do
   case "$check" in
-    features|agent-features|publication|profile-runtime|assembled-agent|runtime) ;;
+    features|agent-features|publication|overlay-profile-runtime|assembled-agent|runtime) ;;
     *) printf 'Unknown lab check: %s\n' "$check" >&2; exit 2 ;;
   esac
 done
 
 bash tests/container-checks.sh
 
-mapfile -d '' scripts < <(git ls-files -z -- '*.sh' components/profiles/tests/fixtures/native-tools)
+mapfile -d '' scripts < <(git ls-files -z -- '*.sh' components/overlayprofiles/tests/fixtures/native-tools)
 
 shellcheck -x "${scripts[@]}"
 
@@ -53,7 +53,7 @@ for check in "${checks[@]}"; do
     features) engine_check bash tests/features/verify.sh ;;
     agent-features) engine_check bash tests/agent-features/verify.sh ;;
     publication) engine_check bash tests/publication/exercise.sh ;;
-    profile-runtime) engine_check env PROFILE_BINARY="$NATIVE_CHECK_BINARY" PROFILE_PROOF_DIR="$FEATURE_OUTPUT/local-profile" bash tests/profile-runtime/exercise.sh ;;
+    overlay-profile-runtime) engine_check env OVERLAY_PROFILE_BINARY="$NATIVE_CHECK_BINARY" OVERLAY_PROFILE_PROOF_DIR="$FEATURE_OUTPUT/local-profile" bash tests/profile-runtime/exercise.sh ;;
     assembled-agent) engine_check bash tests/assembled-agent/exercise.sh ;;
     runtime) engine_check bash tests/runtime-verify.sh ;;
   esac

@@ -102,7 +102,7 @@ func newSystem(t *testing.T) *system {
 
 	s.write(root+"/docker/config.json", map[string]any{"auths": map[string]any{}})
 	s.write(root+"/auth.json", map[string]any{"auths": map[string]any{}})
-	s.write(root+"/config/devcorator/config.jsonc", map[string]any{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "profilesDirectory": root + "/unused-profiles"})
+	s.write(root+"/config/devcorator/config.jsonc", map[string]any{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "overlayProfilesDirectory": root + "/unused-profiles"})
 	got := strings.TrimSpace(string(s.must("revision", "git", "-C", repo, "rev-parse", "HEAD")))
 
 	if got != revision {
@@ -254,7 +254,7 @@ func (s *system) arguments(operation, identity string, profiled bool) []string {
 	}
 
 	if profiled {
-		args = append(args, "--profile", s.profile)
+		args = append(args, "--overlay", s.profile)
 	}
 
 	return args

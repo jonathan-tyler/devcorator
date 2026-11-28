@@ -15,7 +15,7 @@ import (
 )
 
 func TestDummyAuthExcludedFromNamedArtifacts(t *testing.T) {
-	directory := os.Getenv("PROFILE_PROOF_DIR")
+	directory := os.Getenv("OVERLAY_PROFILE_PROOF_DIR")
 
 	if directory == "" {
 		t.Skip("requires live assembled-agent runtime-auth observations")

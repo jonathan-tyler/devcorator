@@ -9,10 +9,10 @@ cd "$repo"
 mkdir -p tests/output
 run=$(mktemp -d "$repo/tests/output/profiles.XXXXXX")
 printf 'Verification output: %s\n' "$run"
-mkdir -p "$run/selected data/profiles/synthetic/files" "$run/xdg/devcorator" "$run/home/.config/devcorator"
+mkdir -p "$run/selected data/overlay-profiles/synthetic/files" "$run/xdg/devcorator" "$run/home/.config/devcorator"
 printf '{}\n' > "$run/selected data/config.jsonc"
-printf '{"name":"synthetic","features":{"./files":{}}}\n' > "$run/selected data/profiles/synthetic/devcontainer.json"
-printf 'must-not-apply\n' > "$run/selected data/profiles/synthetic/files/.profile-payload"
+printf '{"name":"synthetic","features":{"./files":{}}}\n' > "$run/selected data/overlay-profiles/synthetic/devcontainer.json"
+printf 'must-not-apply\n' > "$run/selected data/overlay-profiles/synthetic/files/.profile-payload"
 printf 'preserve-outside-selected-source\n' > "$run/sentinel"
 cp "$run/sentinel" "$run/sentinel.before"
 unset DEV_CONFIG_SOURCE
@@ -136,7 +136,7 @@ for mode in authoring verification; do
     test "$PWD" = "$3"; test "$HOME" = /home/nonroot
     test "$XDG_CONFIG_HOME" = /home/nonroot/.config
     test -f "$XDG_CONFIG_HOME/devcorator/config.jsonc"
-    test -f "$XDG_CONFIG_HOME/devcorator/profiles/synthetic/files/.profile-payload"
+    test -f "$XDG_CONFIG_HOME/devcorator/overlay-profiles/synthetic/files/.profile-payload"
     test ! -e "$HOME/.profile-payload"
     test ! -e /usr/local/bin/synthetic-must-not-install
     dev-environment-check
@@ -152,13 +152,13 @@ for mode in authoring verification; do
 
   if [[ "$mode" == authoring ]]; then
     devcontainer exec "${provider[@]}" --config "$config" --container-id "$id" bash -c \
-      'printf "authored-through-mount\n" > "$XDG_CONFIG_HOME/devcorator/profiles/synthetic/authoring-marker"'
-    [[ $(< "$DEV_CONFIG_SOURCE/profiles/synthetic/authoring-marker") == authored-through-mount ]]
+      'printf "authored-through-mount\n" > "$XDG_CONFIG_HOME/devcorator/overlay-profiles/synthetic/authoring-marker"'
+    [[ $(< "$DEV_CONFIG_SOURCE/overlay-profiles/synthetic/authoring-marker") == authored-through-mount ]]
   else
     find "$DEV_CONFIG_SOURCE" -type f -exec sha256sum {} + | sort > "$run/before.sha256"
 
     if devcontainer exec "${provider[@]}" --config "$config" --container-id "$id" bash -c \
-      'printf "forbidden\n" > "$XDG_CONFIG_HOME/devcorator/profiles/synthetic/authoring-marker"' > "$run/write-refused.log" 2>&1; then
+      'printf "forbidden\n" > "$XDG_CONFIG_HOME/devcorator/overlay-profiles/synthetic/authoring-marker"' > "$run/write-refused.log" 2>&1; then
       printf 'Verification mount incorrectly permitted writing.\n' >&2
       exit 1
     fi

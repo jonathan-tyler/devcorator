@@ -14,7 +14,7 @@ import (
 )
 
 func TestInterruptedTargetCleanup(t *testing.T) {
-	l := labtest.Open(t, os.Getenv("PROFILE_PROOF_DIR")+"-interruption", os.Getenv("TEST_RUN_PREFIX")+"-interrupt")
+	l := labtest.Open(t, os.Getenv("OVERLAY_PROFILE_PROOF_DIR")+"-interruption", os.Getenv("TEST_RUN_PREFIX")+"-interrupt")
 
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 	l.Write("interruption-registry-auth.json", []byte("{}\n"), 0600)
@@ -87,7 +87,7 @@ func TestInterruptCleanupChild(t *testing.T) {
 		t.Skip("invoked only by interruption parent")
 	}
 
-	l := labtest.Open(t, os.Getenv("PROFILE_PROOF_DIR")+"-interruption", os.Getenv("TEST_RUN_PREFIX")+"-interrupt")
+	l := labtest.Open(t, os.Getenv("OVERLAY_PROFILE_PROOF_DIR")+"-interruption", os.Getenv("TEST_RUN_PREFIX")+"-interrupt")
 	id := strings.TrimSpace(l.Run("interrupt-create", "podman", "create", "--name", l.Owner, "--label", "devcorator.test-consumer="+os.Getenv("TEST_RUN_PREFIX"), "--entrypoint", "/bin/sleep", labtest.Base, "600"))
 
 	t.Cleanup(func() { l.Cleanup("podman", "rm", "-f", id) })

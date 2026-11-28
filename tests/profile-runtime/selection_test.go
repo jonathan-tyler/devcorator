@@ -20,36 +20,39 @@ func (p *applicationProof) selection(t *testing.T) {
 	child := *p
 	child.Lab = p.With(t)
 	child.Repo = p.Path("caller")
-	child.JSON("settings/devcorator/config.jsonc", map[string]any{"profilesDirectory": "../../profiles"})
-	child.Copy(p.profile, p.Path("profiles/zz second"))
-	child.protect("selection-profiles", child.Path("profiles"), child.Path("settings"))
+	child.JSON("settings/devcorator/config.jsonc", map[string]any{"overlayProfilesDirectory": "../../overlay-profiles"})
+	child.Copy(p.profile, p.Path("overlay-profiles/zz second"))
+	child.protect("selection-profiles", child.Path("overlay-profiles"), child.Path("settings"))
 	child.Write("selection-engine.argv", nil, 0600)
 	child.Setenv("APPLICATION_ENGINE_TRACE", child.Path("selection-engine.argv"))
 	before := child.Run("selection-subjects-before", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner)
 	image := child.Run("selection-image-before", "podman", "image", "inspect", "--format", "{{.Id}}", p.image)
 	workspaces := child.Snapshot(child.Path("caller"))
-	args := []string{"up", "--pick", "--docker-path", p.engine}
+	base := []string{"up", "--docker-path", p.engine, "--id-label", "devcorator.application-proof=" + p.Owner}
+	args := append(append([]string{}, base...), "--pick")
 
 	child.Reject("nonterminal", "terminal", p.binary, args...)
 	child.terminal("cancel-config", args, []string{"Select project configuration"}, []string{"\x03"}, false)
-	child.terminal("cancel-profile", append(args, "--config", p.Path("caller/image/.devcontainer/devcontainer.json")), []string{"Select profile"}, []string{"\x03"}, false)
+	child.terminal("cancel-profile", append(args, "--config", p.Path("caller/image/.devcontainer/devcontainer.json")), []string{"Select overlay profile"}, []string{"\x03"}, false)
+
+	for _, field := range []string{"image", "build", "customizations", "workspaceFolder"} {
+		child.JSON("rejected/"+field+"/devcontainer.json", map[string]any{"features": map[string]any{}, field: "unsupported"})
+		child.Reject("schema-"+field, field, p.binary, append(append([]string{}, base...),
+			"--overlay", p.Path("rejected/"+field), "--config", p.Path("caller/image/.devcontainer/devcontainer.json"))...)
+	}
+
 	child.Equal(child.Run("selection-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner), before)
 	child.Equal(child.Run("selection-image-after", "podman", "image", "inspect", "--format", "{{.Id}}", p.image), image)
 	child.Equal(child.Snapshot(child.Path("caller")), workspaces)
 	child.Equal(len(child.Read("selection-engine.argv")), 0)
 
-	for _, field := range []string{"image", "build", "customizations", "workspaceFolder"} {
-		child.JSON("rejected/"+field+"/devcontainer.json", map[string]any{"features": map[string]any{}, field: "unsupported"})
-		child.Reject("schema-"+field, field, p.binary, "up", "--profile", p.Path("rejected/"+field), "--config", p.Path("caller/image/.devcontainer/devcontainer.json"))
-	}
-
 	// An explicit pair bypasses both selections but --pick still requires terminals.
-	out, text := child.terminal("explicit-bypass", []string{"read-configuration", "--pick", "--profile", p.profile, "--config", p.Path("caller/image/.devcontainer/devcontainer.json")}, nil, nil, true)
+	out, text := child.terminal("explicit-bypass", []string{"read-configuration", "--pick", "--overlay", p.profile, "--config", p.Path("caller/image/.devcontainer/devcontainer.json")}, nil, nil, true)
 	config := labtest.Decode[struct{ Configuration map[string]any }](t, out)
 
 	child.Equal(config.Configuration["workspaceFolder"], "/project/image")
 	child.Equal(strings.Contains(text, "Select "), false)
-	child.Reject("explicit-nonterminal", "terminal", p.binary, "read-configuration", "--pick", "--profile", p.profile, "--config", p.Path("caller/image/.devcontainer/devcontainer.json"))
+	child.Reject("explicit-nonterminal", "terminal", p.binary, "read-configuration", "--pick", "--overlay", p.profile, "--config", p.Path("caller/image/.devcontainer/devcontainer.json"))
 
 	// Pick from a deliberately bounded duplicate-name collection, then observe the fresh target.
 	selection := p.Path("selection")
@@ -69,20 +72,20 @@ func (p *applicationProof) selection(t *testing.T) {
 	child.Repo = selection
 	child.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-chosen")
 	up := []string{"up", "--pick", "--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false", "--id-label", "devcorator.application-proof=" + p.Owner, "--id-label", "devcontainer.local_folder=" + chosen.project, "--buildkit=never"}
-	result, transcript := child.terminal("chosen-up", up, []string{"Select project configuration", "Select profile"}, []string{"\x1b[B\x1b[B\x1b[B\r", "\r"}, true)
+	result, transcript := child.terminal("chosen-up", up, []string{"Select project configuration", "Select overlay profile"}, []string{"\x1b[B\x1b[B\x1b[B\r", "\r"}, true)
 	launched := labtest.Decode[struct{ Outcome, ContainerID string }](t, result)
 
 	child.Equal(launched.Outcome, "success")
 	child.Contains(transcript, selection+"/a/.devcontainer/devcontainer.json")
 	child.Contains(transcript, chosen.config)
 	child.Contains(transcript, p.profile)
-	child.Contains(transcript, p.Path("profiles/zz second"))
+	child.Contains(transcript, p.Path("overlay-profiles/zz second"))
 	child.Contains(transcript, selection+"/.hidden/.devcontainer.json")
 	child.Contains(transcript, selection+"/.ignored/.devcontainer.json")
 	child.Contains(transcript, "ignored project candidate")
 	child.Equal(strings.Contains(transcript, "/.git/shadow/"), false)
 	child.Equal(strings.Contains(transcript, "/linked/"), false)
-	child.Equal(strings.Index(transcript, "Select project configuration") < strings.Index(transcript, "Select profile"), true)
+	child.Equal(strings.Index(transcript, "Select project configuration") < strings.Index(transcript, "Select overlay profile"), true)
 	child.observe(chosen, launched.ContainerID)
 	child.Equal(len(child.Read("selection-engine.argv")) > 0, true)
 
@@ -91,10 +94,10 @@ func (p *applicationProof) selection(t *testing.T) {
 	data.Dir = child.Repo
 
 	data.JSON(".devcontainer.json", map[string]any{"image": p.image})
-	child.terminal("one-config", []string{"read-configuration", "--pick", "--profile", p.profile}, nil, nil, true)
+	child.terminal("one-config", []string{"read-configuration", "--pick", "--overlay", p.profile}, nil, nil, true)
 	child.Repo = p.Path("zero-projects")
 	labtest.Must(t, os.Mkdir(child.Repo, 0700))
-	_, text = child.terminal("zero-config", []string{"up", "--pick", "--profile", p.profile}, nil, nil, false)
+	_, text = child.terminal("zero-config", []string{"up", "--pick", "--overlay", p.profile}, nil, nil, false)
 
 	child.Contains(text, "no eligible project configurations")
 }

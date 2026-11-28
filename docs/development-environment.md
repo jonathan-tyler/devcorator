@@ -196,7 +196,7 @@ argument), e.g., the coordination-file override above. Keep named security, user
 and mount properties intact when supplying one.
 Stop and retain owned labs from the host as described under scoped cleanup.
 
-Inside authoring, `just profile-setup` delegates to
+Inside authoring, `just overlay-profile-setup` delegates to
 `bash examples/profiles/agent/setup.sh /home/nonroot/.config/devcorator`. It seeds
 missing synthetic resources without replacing existing settings or conflicts.
 Use synthetic input, not personal settings or authentication, for automated proof.
@@ -216,10 +216,10 @@ directory under this checkout's `tests/output/`, run:
 ```bash
 AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator \
 AGENT_PROOF_DIR="$PWD/tests/output/devcorator-agent-proof-unique" \
-PROFILE_BINARY="$PWD/tests/output/devcorator" bash tests/agent-profile/exercise.sh
+OVERLAY_PROFILE_BINARY="$PWD/tests/output/devcorator" bash tests/agent-profile/exercise.sh
 ```
 
-`just devcontainer profile-check "$proof" "$binary"` is the same operation. It
+`just devcontainer overlay-profile-check "$proof" "$binary"` is the same operation. It
 applies the mounted synthetic profile to a disposable sibling, runs the portable
 checker there as `nonroot`, compares source/project hashes and removes only its
 owned disposable resources. Serialize engine-heavy work and retain the emitted

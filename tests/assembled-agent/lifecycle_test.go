@@ -9,7 +9,7 @@ import (
 )
 
 func TestObservedNativeLifecycle(t *testing.T) {
-	directory := os.Getenv("PROFILE_PROOF_DIR")
+	directory := os.Getenv("OVERLAY_PROFILE_PROOF_DIR")
 
 	if directory == "" {
 		t.Skip("live observations are produced by the assembled-agent development-lab runner")

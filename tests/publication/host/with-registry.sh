@@ -74,7 +74,7 @@ finish() {
 
   # The stopped lab cannot race this backstop if host entry was interrupted before Go cleanup.
   for profile in "$FEATURE_OUTPUT/overlay-profiles/agent" "$FEATURE_OUTPUT/local-profile/overlay-profiles/agent"; do
-    ids=$(podman ps -aq --no-trunc --filter "label=devcorator.profile=$profile") || exit_code=1
+    ids=$(podman ps -aq --no-trunc --filter "label=devcorator.overlay_profile_folder=$profile") || exit_code=1
 
     for id in $ids; do
       podman rm -f "$id" >/dev/null || exit_code=1

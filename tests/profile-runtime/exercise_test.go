@@ -13,20 +13,20 @@ import (
 func TestMain(m *testing.M) { labtest.Main(m) }
 
 func TestLocalProfileRuntime(t *testing.T) {
-	l := labtest.Open(t, os.Getenv("PROFILE_PROOF_DIR"), os.Getenv("TEST_RUN_PREFIX")+"-local")
+	l := labtest.Open(t, os.Getenv("OVERLAY_PROFILE_PROOF_DIR"), os.Getenv("TEST_RUN_PREFIX")+"-local")
 
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 
 	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "tmp") })
 	l.ProtectRepository()
 
-	binary := l.Binary(os.Getenv("PROFILE_BINARY"))
+	binary := l.Binary(os.Getenv("OVERLAY_PROFILE_BINARY"))
 	project := l.Path("target-project")
 	profile := l.Path("overlay-profiles/agent")
 	image := "localhost/" + l.Owner + "-project:latest"
 
-	l.Setenv("PROFILE_IMAGE", image)
-	l.Setenv("PROFILE_SUBJECT_NAME", l.Owner+"-subject")
+	l.Setenv("OVERLAY_PROFILE_IMAGE", image)
+	l.Setenv("OVERLAY_PROFILE_SUBJECT_NAME", l.Owner+"-subject")
 	l.Setenv("TMPDIR", l.Path("tmp"))
 	l.Setenv("XDG_CONFIG_HOME", l.Path("settings"))
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
@@ -55,7 +55,7 @@ func TestLocalProfileRuntime(t *testing.T) {
 		probe.T = t
 		probe.Setenv("CONTAINER_HOST", "unix://"+l.Path("absent.sock"))
 		probe.Reject("missing-engine", "accessible rootless linux/amd64 Podman engine", binary, "up", "--workspace-folder", project,
-			"--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--profile", profile)
+			"--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--overlay", profile)
 	})
 
 	fresh := l.Up(binary, "fresh", project, profile)

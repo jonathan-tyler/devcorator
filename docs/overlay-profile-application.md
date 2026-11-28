@@ -280,7 +280,7 @@ The host driver serializes startup, source checks, runtime proof and shutdown. I
 creates a unique canonical development subject and retains its exact-ID stopped
 state separately from disposable target removal. Output stays in ignored
 `tests/output/`. To select the application test inside an already prepared canonical
-development environment, supply a new absolute `PROFILE_PROOF_DIR` and unique
+development environment, supply a new absolute `OVERLAY_PROFILE_PROOF_DIR` and unique
 `TEST_RUN_PREFIX`, then run `bash tests/profile-runtime/exercise.sh -test.run
 '^TestProfileApplicationRuntime$'` while holding the shared scheduling slot.
 
@@ -503,9 +503,9 @@ image/layer, argument and diagnostic artifact classes for known dummy bytes.
 This is not a general secrets audit or proof of authenticated provider usefulness.
 The focused `tests/profile-runtime/exercise.sh` check additionally proves local
 Feature installation, lab initialization and native fresh/reuse. Run it inside
-the canonical lab with `PROFILE_PROOF_DIR` naming a new, exclusively owned
+the canonical lab with `OVERLAY_PROFILE_PROOF_DIR` naming a new, exclusively owned
 directory beneath ignored `tests/output/`; it builds the native executable there
-unless `PROFILE_BINARY` selects an already lab-built executable. Its
+unless `OVERLAY_PROFILE_BINARY` selects an already lab-built executable. Its
 `target-project/.devcontainer` and `overlay-profiles/agent` fixtures are separate
 from the development-lab definition. Registry and auth configuration are isolated,
 not the developer's credentials.
@@ -515,7 +515,7 @@ The entry script compiles and launches the runtime groups in `tests/profile-runt
 local/OCI installation, absent-engine diagnostics, fresh/restart identity and
 source preservation. `TestInterruptedTargetCleanup` interrupts a child Go scenario after it records
 an exact running target ID, then independently verifies owned-target removal and
-sentinel preservation. Both use `PROFILE_PROOF_DIR` and an externally supplied unique
+sentinel preservation. Both use `OVERLAY_PROFILE_PROOF_DIR` and an externally supplied unique
 `TEST_RUN_PREFIX`; the interruption group writes adjacent `-interruption` output.
 Select either coherent group
 with the entry script's `-test.run` argument. Go handles catchable interruption and

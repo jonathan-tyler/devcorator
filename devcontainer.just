@@ -11,5 +11,5 @@ enter $mode $container:
     bash .devcontainer/host/profile.sh enter "$mode" "$container"
 
 # Inside verification: native CLI -> engine -> disposable target -> capability checks.
-profile-check $proof $binary:
-    AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator AGENT_PROOF_DIR="$proof" PROFILE_BINARY="$binary" bash tests/agent-profile/exercise.sh
+overlay-profile-check $proof $binary:
+    AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator AGENT_PROOF_DIR="$proof" OVERLAY_PROFILE_BINARY="$binary" bash tests/agent-profile/exercise.sh
