@@ -59,7 +59,9 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	l.Run("cli-version", "devcontainer", "--version")
 	l.Run("fixture-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
 	l.Run("fixture-image", "podman", "image", "inspect", image)
-	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image) })
+
+	// Name the tag explicitly: Podman otherwise removes every tag for the image.
+	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image, image) })
 
 	for _, test := range []struct {
 		name string
