@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 const metadataURL = "https://registry.npmjs.org/@devcontainers%2fcli/latest"
@@ -112,7 +112,7 @@ func notice(client *http.Client, state, start string, output io.Writer) {
 		return
 	}
 
-	pin := profiles.SupportedDevContainerCLI()
+	pin := overlayprofiles.SupportedDevContainerCLI()
 
 	if newerStable(metadata.Version, pin) {
 		fmt.Fprintf(output, "Dev Container CLI availability: pinned %s; newer stable %s is available. Availability only; no dependency was changed.\n", pin, metadata.Version)

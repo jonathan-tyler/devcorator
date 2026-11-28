@@ -37,7 +37,7 @@ func TestProjectLayoutsPreserveSourceAndWorkspace(t *testing.T) {
 
 	for _, layout := range []string{".devcontainer.json", ".devcontainer/devcontainer.json", ".devcontainer/named config/devcontainer.json"} {
 		t.Run(layout, func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--profile", "./profile", "--log-level=trace")
+			command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--overlay", "./profile", "--log-level=trace")
 			project := filepath.Join(command.Dir, "nested project")
 			config := projectFile(t, project, layout, definition)
 			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
@@ -91,7 +91,7 @@ func TestProjectSelectionRejectsBeforeNativeEffects(t *testing.T) {
 
 	for _, count := range []int{0, 2} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "up", "--pick", "--profile", "./profile")
+			command, observation := controlledCommand(t, binary, "up", "--pick", "--overlay", "./profile")
 			temporary := t.TempDir()
 			command.Env = append(command.Env, "TMPDIR="+temporary)
 			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
@@ -134,7 +134,7 @@ func TestExplicitConfigBypassesPickerAndWorkspaceOverridesLayout(t *testing.T) {
 
 	for _, explicitWorkspace := range []bool{false, true} {
 		t.Run(fmt.Sprint(explicitWorkspace), func(t *testing.T) {
-			command, observation := controlledCommand(t, binary, "build", "--profile", "./profile", "--config", "./selected project/.devcontainer/named/devcontainer.json")
+			command, observation := controlledCommand(t, binary, "build", "--overlay", "./profile", "--config", "./selected project/.devcontainer/named/devcontainer.json")
 			project := filepath.Join(command.Dir, "selected project")
 			projectFile(t, project, ".devcontainer/named/devcontainer.json", `{"image":"selected-image"}`)
 			projectFile(t, command.Dir, "other/.devcontainer.json", `{"image":"other-image"}`)
@@ -182,7 +182,7 @@ func TestExplicitProjectNamesReachControlledConsumerUnchanged(t *testing.T) {
 			{label: "usable", member: `,"name":"  Usable name  "`, value: "  Usable name  "},
 		} {
 			t.Run(selection+"/"+name.label, func(t *testing.T) {
-				command, observation := controlledCommand(t, binary, "read-configuration", "--profile", "./profile", "--workspace-folder", "./chosen workspace")
+				command, observation := controlledCommand(t, binary, "read-configuration", "--overlay", "./profile", "--workspace-folder", "./chosen workspace")
 				temporary := t.TempDir()
 				command.Env = append(command.Env, "TMPDIR="+temporary, "ENDPOINT_EXIT=37", "ENDPOINT_STDOUT=controlled response\n")
 				workspace := filepath.Join(command.Dir, "chosen workspace")
@@ -330,7 +330,7 @@ func TestIntegratedTerminalPickerSelectsOpaqueIdentityAndCancelsSafely(t *testin
 	} {
 		for _, cancel := range []bool{false, true} {
 			t.Run(labels.name+"/"+fmt.Sprint(cancel), func(t *testing.T) {
-				command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--profile", "./profile")
+				command, observation := controlledCommand(t, binary, "read-configuration", "--pick", "--overlay", "./profile")
 				temporary := t.TempDir()
 				command.Env = append(command.Env, "TMPDIR="+temporary)
 				projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)

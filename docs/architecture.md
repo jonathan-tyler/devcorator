@@ -1,22 +1,22 @@
 # Application architecture
 
 Devcorator exposes facility-independent help, native Dev Container CLI forwarding,
-optional Feature-profile application for `up`, `build` and `read-configuration`, existing
+optional overlay profile application for `up`, `build` and `read-configuration`, existing
 workspace container lifecycle, plus local registry management. Help requires no
 engine, network or external CLI. Native orchestration requires the installed Dev
 Container CLI and rootless Podman; direct workspace list/stop/down require only
 the runtime. The distroless `runtime` image does not bundle those external facilities.
-See [profile application](profile-application.md) for supported inputs and runtime auth.
+See [overlay profile application](overlay-profile-application.md) for supported inputs and runtime auth.
 
 ## Ownership and dependencies
 
 - `cmd/devcorator` owns help, argument/settings input, auth-name precedence,
-  opt-in unresolved selection, terminal rendering, diagnostics and process exit codes. It composes profiles
-  explicitly as a driving adapter, not a business component. Static help needs
+  opt-in selection, terminal rendering, diagnostics and process exit codes. It
+  explicitly composes component roots as a driving adapter. Static help needs
   neither a separate component nor configuration access.
-- `components/profiles` owns profile collection/schema and path policy,
+- `components/overlayprofiles` owns overlay profile collection/schema and path policy,
   customization-only validation, environment selection and the
-  invariant that reuse is not an update. Its public `ProfilesComponent.Apply`
+  invariant that reuse is not an update. Its public `OverlayProfilesComponent.Apply`
   returns the selected container and effective-state identities; the native command
   streams upstream JSON instead. The public preparation surface stages disposable
   definitions for build/inspection without selecting runtime auth. Core owns source
@@ -42,7 +42,7 @@ See [profile application](profile-application.md) for supported inputs and runti
 - `internal/jsonc` owns only comment, string/escape and trailing-comma mechanics.
   It is a standard-library-only syntax module, not a component or shared kernel.
   Callers own I/O, object decoding, validation and diagnostics. Settings rejects
-  commas without preceding values and redacts decoder diagnostics; profile loading
+  commas without preceding values and redacts decoder diagnostics; overlay profile loading
   retains its existing comma interpretation and contextual decoder errors. Do not
   use shared normalization to unify those distinct acceptance or diagnostic policies.
 
@@ -51,8 +51,9 @@ Core must not depend on infrastructure; components must not depend on commands.
 Go enforces internal visibility and package cycles. `architecture/` checks the
 remaining transitive dependency directions and collapsed component cycles using
 the actual loaded package graph.
-The profiles, registry and lifecycle components have no sibling edges. When adding components, keep
-their collapsed graph acyclic as well as their individual package graph.
+The overlay profiles, registry and lifecycle components have no sibling edges.
+When adding components, keep their collapsed graph acyclic as well as their
+individual package graph.
 Production imports are checked for the supported Linux/amd64 default build context;
 new build tags/platforms require corresponding verification.
 
@@ -71,7 +72,7 @@ Run `bash tests/host/verify.sh` on the supported rootless Podman host. The canon
 development container runs Go checks, component/process tests, explicit Feature
 packaging/publication and target-sibling runtime assertions. No host Go or OpenCode
 installation is needed. Runtime auth discovery uses the actual tools Feature.
-Component tests and their controlled-tool fixtures live under `components/profiles`
+Component tests and their controlled-tool fixtures live under `components/overlayprofiles`
 and run independently of assembled output. CLI/settings cases stay with the command;
 architecture policy stays under `architecture`. Live publication, lifecycle and
 artifact-exclusion assertions stay with their broader interaction owner under `tests/`.

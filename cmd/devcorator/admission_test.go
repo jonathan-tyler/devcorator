@@ -45,7 +45,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for _, operation := range [][]string{{"up", "--workspace-folder", workspace, "--profile", profile}, {"build"}, {"exec", "printf", "hello"}, {"features", "info", "example.test/features/proof:1"}, {"templates", "apply", "--template-id", "example.test/template:1"}, {"read-configuration"}, {"set-up"}, {"run-user-commands"}, {"outdated"}, {"upgrade"}} {
+			for _, operation := range [][]string{{"up", "--workspace-folder", workspace, "--overlay", profile}, {"build"}, {"exec", "printf", "hello"}, {"features", "info", "example.test/features/proof:1"}, {"templates", "apply", "--template-id", "example.test/template:1"}, {"read-configuration"}, {"set-up"}, {"run-user-commands"}, {"outdated"}, {"upgrade"}} {
 				command := exec.Command(binary, operation...)
 				command.Dir = workspace
 				command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "TMPDIR=" + temporary}

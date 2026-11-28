@@ -1,11 +1,11 @@
 # Enter a customized project development environment
 
 Use this route for a trusted local Linux/WSL amd64 checkout whose canonical Go
-development environment needs an explicitly selected, published profile. Bootstrap
+development environment needs an explicitly selected, published overlay profile. Bootstrap
 the executable independently, launch with explicit inputs, then verify readiness
 before entering the exact returned container. Successful `up` is not readiness.
 
-## Bootstrap without the profile
+## Bootstrap without an overlay profile
 
 Follow [the canonical development setup](development-environment.md#prerequisites-and-usage)
 using the standard host Dev Container CLI, not Devcorator. Save the bootstrap
@@ -26,11 +26,11 @@ Do not use the unproved customized route to obtain its own first executable.
 
 ## Select and launch deliberately
 
-Prepare a trusted profile using separately published tools and dotfiles Features;
-see [profile application](profile-application.md) and
+Prepare a trusted overlay profile using separately published tools and dotfiles Features;
+see [overlay profile application](overlay-profile-application.md) and
 [Feature publication](feature-publication.md). Use registry digest references in
-the profile's `features` map when reproducible consumer identity matters. Keep the
-tools reference unchanged for a dotfiles-only update. The profile adds Features
+the overlay profile's `features` map when reproducible consumer identity matters. Keep the
+tools reference unchanged for a dotfiles-only update. The overlay profile adds Features
 and optional explicit runtime mounts; the project's Containerfile, development
 target, user, workspace and declared
 engine facilities remain the project definition.
@@ -40,7 +40,7 @@ From the bootstrap environment, use absolute paths and the canonical config:
 ```bash
 repo=$(git rev-parse --show-toplevel)
 config=$repo/.devcontainer/devcontainer.json
-profile=/absolute/path/to/trusted-published-profile
+overlay_profile=/absolute/path/to/trusted-overlay-profile
 binary=$repo/tests/output/devcorator
 ```
 
@@ -60,7 +60,7 @@ podman ps -aq --no-trunc \
 ```
 
 Account separately for legacy workspace-only candidates described in
-[native reuse](profile-application.md#native-profile-application). If supplying
+[native reuse](overlay-profile-application.md#native-overlay-profile-application). If supplying
 native `--id-label`, inventory that **complete exact label set** instead; include
 the workspace and config constraints explicitly. Record initial ownership and
 state. Multiple candidates, unexpected ownership or contradictory identity mean
@@ -72,7 +72,7 @@ After that preflight permits the intended launch:
 
 ```bash
 "$binary" up --workspace-folder "$repo" --config "$config" \
-  --profile "$profile" --docker-path podman \
+  --overlay "$overlay_profile" --docker-path podman \
   --docker-compose-path /usr/bin/false > tests/output/customized-up.json
 target=$(jq -er '.containerId' tests/output/customized-up.json)
 ```
@@ -103,7 +103,7 @@ private configuration or useful-work completion. Do not copy broad host/private
 configuration or start another worker to manufacture readiness.
 
 A native-created container can retain its exact ID when reused through Devcorator
-and emit the expected warning while lacking every requested profile facility.
+and emit the expected warning while lacking every requested overlay profile facility.
 Fail the route's entry gate in that case. Ordinary `up` intentionally retains
 native reuse/duplicate semantics: it is not an installer update or readiness
 validator. Correct the missing facility through an explicitly owned rebuild/new
@@ -121,7 +121,7 @@ devcontainer exec --workspace-folder "$repo" --config "$config" \
   --container-id "$target" bash
 ```
 
-Do not pass `--profile` to `exec`, rediscover a target by name or treat exec as an
+Do not pass `--overlay` to `exec`, rediscover a target by name or treat exec as an
 attach lifecycle. Repeat identity/readiness checks if the subject or inputs change.
 Failure means no ordinary entry or host-side check fallback. Report the exact
 missing input/facility; do not widen mounts or silently select another subject.

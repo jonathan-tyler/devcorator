@@ -35,7 +35,7 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			settings := `{"dockerPath":"./configured tools/engine","dockerComposePath":"compose-on-path","profilesDirectory":"../private profiles","authSecret":"not-for-build"}`
+			settings := `{"dockerPath":"./configured tools/engine","dockerComposePath":"compose-on-path","overlayProfilesDirectory":"../private profiles","authSecret":"not-for-build"}`
 			config := filepath.Join(settingsDirectory, "config.jsonc")
 
 			if err := os.WriteFile(config, []byte(settings), 0600); err != nil {
@@ -78,7 +78,7 @@ func TestRuntimeSettingsPathsAndPrecedence(t *testing.T) {
 func TestMalformedRuntimeSettingsRejectBeforeDelegation(t *testing.T) {
 	binary := forwardingBinary(t)
 
-	for _, key := range []string{"dockerPath", "dockerComposePath", "profilesDirectory"} {
+	for _, key := range []string{"dockerPath", "dockerComposePath", "overlayProfilesDirectory"} {
 		for _, value := range []any{"", " ", nil, 42, "bad\npath"} {
 			command, path := controlledCommand(t, binary, "features", "info", "example.test/features/proof:1")
 			home := strings.TrimPrefix(command.Env[1], "HOME=")

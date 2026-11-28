@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestProfileMetadataStagingBytes(t *testing.T) {
+func TestOverlayProfileMetadataStagingBytes(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
@@ -24,9 +24,9 @@ func TestProfileMetadataStagingBytes(t *testing.T) {
 			} {
 				t.Run(operation+"/"+root+"/"+scenario.name, func(t *testing.T) {
 					profile := t.TempDir()
-					command, observation := controlledCommand(t, binary, operation, "--profile", profile)
+					command, observation := controlledCommand(t, binary, operation, "--overlay", profile)
 					bin := strings.TrimPrefix(command.Env[0], "PATH=")
-					podman, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
+					podman, err := os.ReadFile(filepath.Join("..", "..", "components", "overlayprofiles", "tests", "fixtures", "native-tools", "podman"))
 
 					if err != nil {
 						t.Fatal(err)

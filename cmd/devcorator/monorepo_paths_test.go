@@ -63,7 +63,7 @@ func TestMonorepoChildBuildPreservesOriginalPathBases(t *testing.T) {
 				command.Args = append(command.Args,
 					"--workspace-folder", "./monorepo/child",
 					"--config", "./monorepo/child/"+layout.config,
-					"--profile", "./synthetic profile", "--log-level=trace")
+					"--overlay", "./synthetic profile", "--log-level=trace")
 
 				if output, err := command.CombinedOutput(); err != nil {
 					t.Fatalf("%s: %v %s", operation, err, output)

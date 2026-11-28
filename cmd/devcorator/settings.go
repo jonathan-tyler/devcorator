@@ -12,10 +12,10 @@ import (
 )
 
 type settings struct {
-	DockerPath        string
-	DockerComposePath string
-	ProfilesDirectory string
-	AuthSecret        string
+	DockerPath               string
+	DockerComposePath        string
+	OverlayProfilesDirectory string
+	AuthSecret               string
 }
 
 // Settings remain CLI input, not profile policy or a writable credential store.
@@ -39,7 +39,7 @@ func readSettings() (settings, error) {
 		return settings{}, err
 	}
 
-	result := settings{DockerPath: "podman", DockerComposePath: "podman-compose", ProfilesDirectory: filepath.Join(base, "profiles")}
+	result := settings{DockerPath: "podman", DockerComposePath: "podman-compose", OverlayProfilesDirectory: filepath.Join(base, "overlay-profiles")}
 	data, err := os.ReadFile(path)
 
 	if os.IsNotExist(err) {
@@ -56,7 +56,7 @@ func readSettings() (settings, error) {
 		return settings{}, fmt.Errorf("parse settings %s: %w", path, err)
 	}
 
-	for key, target := range map[string]*string{"dockerPath": &result.DockerPath, "dockerComposePath": &result.DockerComposePath, "profilesDirectory": &result.ProfilesDirectory} {
+	for key, target := range map[string]*string{"dockerPath": &result.DockerPath, "dockerComposePath": &result.DockerComposePath, "overlayProfilesDirectory": &result.OverlayProfilesDirectory} {
 		raw, supplied := object[key]
 
 		if !supplied {
@@ -69,7 +69,7 @@ func readSettings() (settings, error) {
 			return settings{}, fmt.Errorf("settings %s: %s must be a nonempty path or executable name", path, key)
 		}
 
-		if !filepath.IsAbs(value) && (key == "profilesDirectory" || strings.ContainsRune(value, filepath.Separator)) {
+		if !filepath.IsAbs(value) && (key == "overlayProfilesDirectory" || strings.ContainsRune(value, filepath.Separator)) {
 			value = filepath.Join(base, value)
 		}
 

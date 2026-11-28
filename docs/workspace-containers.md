@@ -2,7 +2,7 @@
 
 Use `list`, `stop`, `down` and `exec` to inspect or act on one existing
 single-container workspace. These commands do not create an environment, install
-profiles, select a profile, or remember a previous choice.
+overlay profiles, select an overlay profile, or remember a previous choice.
 
 ```console
 devcorator list --json

@@ -191,10 +191,12 @@ func TestWorkspaceContainerList(t *testing.T) {
 			wrapped := subject("a-wrapped", workspace, "/temporary/effective.json", "running")
 			wrapped.Config.Labels["devcorator.source-config"] = workspace + "/original.json"
 			wrapped.Config.Labels["devcorator.effective-config"] = "/temporary/effective.json"
+			unknown := subject("c-unknown", workspace, "/temporary/without-source.json", "running")
+			unknown.Config.Labels["devcorator.overlay_profile_folder"] = workspace + "/overlay"
 			subjects := []runtimeSubject{
 				wrapped,
 				subject("b-native", workspace, workspace+"/.devcontainer/devcontainer.json", "running"),
-				subject("c-unknown", workspace, "", "running"),
+				unknown,
 				subject("d-stopped", workspace, workspace+"/stopped.json", "exited"),
 				subject("other", workspace+"-other", workspace+"/shared.json", "running"),
 				subject("nested", workspace+"/nested", workspace+"/shared.json", "running"),
@@ -590,7 +592,7 @@ func TestLifecycleProviderSettingsAndSourcePreservation(t *testing.T) {
 			}
 
 			engine, compose := filepath.Join(bin, "podman"), "/configured/compose"
-			settings := fmt.Sprintf(`{"dockerPath":%q,"dockerComposePath":%q,"profilesDirectory":"/missing/profiles","authSecret":"unused-secret"}`, engine, compose)
+			settings := fmt.Sprintf(`{"dockerPath":%q,"dockerComposePath":%q,"overlayProfilesDirectory":"/missing/profiles","authSecret":"unused-secret"}`, engine, compose)
 			path := filepath.Join(settingsDir, "config.jsonc")
 
 			if err := os.WriteFile(path, []byte(settings), 0600); err != nil {
@@ -608,14 +610,14 @@ func TestLifecycleProviderSettingsAndSourcePreservation(t *testing.T) {
 				command.Args = append(command.Args, "--docker-path", "./chosen engine", "--docker-compose-path", compose)
 			}
 
-			command.Args = append(command.Args, "printf", "--profile", "opaque")
+			command.Args = append(command.Args, "printf", "--profile", "opaque", "--overlay", "", "two words")
 			output, err := command.CombinedOutput()
 
 			if err != nil {
 				t.Fatalf("provider selection: %v %s", err, output)
 			}
 
-			expected := []string{"exec", "--docker-path", engine, "--docker-compose-path", compose, "--container-id", "selected", "printf", "--profile", "opaque"}
+			expected := []string{"exec", "--docker-path", engine, "--docker-compose-path", compose, "--container-id", "selected", "printf", "--profile", "opaque", "--overlay", "", "two words"}
 
 			if observed := observe(t, native); !reflect.DeepEqual(observed.Args, expected) {
 				t.Fatalf("provider precedence: %q want %q", observed.Args, expected)

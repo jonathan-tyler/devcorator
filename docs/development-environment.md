@@ -51,7 +51,7 @@ The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
 and tool pins live in that source, except the Dev Container CLI baseline: installation and
 the source-independent native executable consume
-`components/profiles/internal/core/devcontainer-cli-version.txt`. RPM repositories are rolling,
+`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`. RPM repositories are rolling,
 so rebuilds are not promised bit-identical. The root `.containerignore` allows
 only the build definition, installed probes and application source/module inputs;
 tests, examples, output, Git state and credentials are not image inputs. The separate
@@ -326,10 +326,10 @@ Another participant can also win an acquisition between the release checks; exit
 
 ## Verification and troubleshooting
 
-For independent bootstrap followed by a published profile, readiness checks and
+For independent bootstrap followed by a published overlay profile, readiness checks and
 exact-ID entry into this project's customized development environment, use
 [the project development entry route](project-development-entry.md). Native reuse
-alone does not establish installed profile readiness.
+alone does not establish installed overlay profile readiness.
 
 On the **physical host**, run the host-only bootstrap:
 

@@ -163,7 +163,7 @@ func protectBuildInputs(t *testing.T, root string) {
 	}
 }
 
-func TestProfileBuildKeepsNativeInputBoundary(t *testing.T) {
+func TestOverlayProfileBuildKeepsNativeInputBoundary(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, scenario := range []struct {
@@ -179,7 +179,7 @@ func TestProfileBuildKeepsNativeInputBoundary(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			config := "monorepo/child/.devcontainer/devcontainer.json"
 			command, _ := controlledCommand(t, binary, "build", "--workspace-folder", "./monorepo/child",
-				"--config", "./"+config, "--profile", "./profile", "--additional-features", `{"./extra":{}}`)
+				"--config", "./"+config, "--overlay", "./profile", "--additional-features", `{"./extra":{}}`)
 			root := command.Dir
 			context := filepath.Join(root, "monorepo")
 			stage := t.TempDir()

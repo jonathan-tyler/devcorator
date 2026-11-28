@@ -9,14 +9,14 @@ import (
 	"testing"
 )
 
-func TestProfileMountsReachNativeOperationsWithoutChangingBases(t *testing.T) {
+func TestOverlayProfileMountsReachNativeOperationsWithoutChangingBases(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
 			command, observation, state := controlledUp(t, binary)
 			command.Args[1] = operation
-			command.Args = append(command.Args, "--workspace-folder", "./selected", "--config", "./selected/.devcontainer/named/devcontainer.json", "--override-config", "./override.json", "--profile", "./profile", "--additional-features", `{"example.test/features/selected:1":{"profile":true}}`, "--native-option=preserved value", "--", "opaque", "--profile", "untouched")
+			command.Args = append(command.Args, "--workspace-folder", "./selected", "--config", "./selected/.devcontainer/named/devcontainer.json", "--override-config", "./override.json", "--overlay", "./profile", "--additional-features", `{"example.test/features/selected:1":{"profile":true}}`, "--native-option=preserved value", "--", "opaque", "--profile", "untouched", "--overlay", "", "with spaces")
 			workspace := filepath.Join(command.Dir, "selected")
 			config := projectFile(t, command.Dir, "selected/.devcontainer/named/devcontainer.json", `{"image":"source-identity"}`)
 			project := `{"build":{"context":"../..","dockerfile":"../../Containerfile"},"remoteUser":"nonroot","containerEnv":{"KEEP":"facility"},"postStartCommand":"preserve-hook","workspaceFolder":"/project","workspaceMount":"source=${localWorkspaceFolder},target=/project,type=bind","mounts":["source=project-cache,target=/cache,type=volume","source=/synthetic/socket,target=/run/service.sock,type=bind,readonly"],"features":{"example.test/features/selected:1":{"project":true}}}`
@@ -78,7 +78,7 @@ func TestProfileMountsReachNativeOperationsWithoutChangingBases(t *testing.T) {
 
 			argv := strings.Join(observed.Args, "|")
 
-			if !strings.Contains(argv, "--native-option=preserved value") || !strings.HasSuffix(argv, "--|opaque|--profile|untouched") || (operation == "up" && !strings.Contains(argv, "devcontainer.config_file="+config)) {
+			if !strings.Contains(argv, "--native-option=preserved value") || !strings.HasSuffix(argv, "--|opaque|--profile|untouched|--overlay||with spaces") || (operation == "up" && !strings.Contains(argv, "devcontainer.config_file="+config)) {
 				t.Fatalf("native argv or original identity lost: %q", observed.Args)
 			}
 
@@ -102,7 +102,7 @@ func projectFileContents(t *testing.T, path string) string {
 	return string(data)
 }
 
-func TestProfileMountConflictsRejectBeforeNativeMutation(t *testing.T) {
+func TestOverlayProfileMountConflictsRejectBeforeNativeMutation(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
@@ -125,7 +125,7 @@ func TestProfileMountConflictsRejectBeforeNativeMutation(t *testing.T) {
 			{"runArgs short volume", `{"runArgs":["-v/synthetic/socket:/run/service.sock:ro"]}`, `["source=/synthetic,target=/run,type=bind"]`},
 		} {
 			t.Run(operation+"/"+scenario.name, func(t *testing.T) {
-				command, observation, state := controlledUp(t, binary, "--profile", "./profile", "--remove-existing-container")
+				command, observation, state := controlledUp(t, binary, "--overlay", "./profile", "--remove-existing-container")
 				command.Args[1] = operation
 				projectContents := `{"image":"synthetic",` + strings.TrimPrefix(scenario.project, "{")
 				project := projectFile(t, command.Dir, ".devcontainer.json", projectContents)
@@ -162,12 +162,12 @@ func TestProfileMountConflictsRejectBeforeNativeMutation(t *testing.T) {
 	}
 }
 
-func TestProfileMountsProtectNativeAdditionalMounts(t *testing.T) {
+func TestOverlayProfileMountsProtectNativeAdditionalMounts(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
-			command, observation, _ := controlledUp(t, binary, "--profile", "./profile", "--mount", "type=bind,source=/synthetic/socket,target=/run/service.sock,readonly")
+			command, observation, _ := controlledUp(t, binary, "--overlay", "./profile", "--mount", "type=bind,source=/synthetic/socket,target=/run/service.sock,readonly")
 			command.Args[1] = operation
 
 			projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{},"mounts":["type=bind,source=/synthetic,target=/run,readonly"]}`)

@@ -1,0 +1,13 @@
+#!/bin/sh
+case "$1" in
+  info) printf 'true amd64\n' ;;
+  ps)
+    if [ -n "$OVERLAY_PROFILE_TEST_EXISTING" ]; then
+      printf 'controlled-container\n'
+    fi
+    ;;
+  inspect)
+    printf '{"devcorator.effective":"%s","devcorator.effective-config":"%s/.devcontainer/devcontainer.json","devcorator.auth-secret":"%s"}\n' "$OVERLAY_PROFILE_TEST_EXISTING" "$OVERLAY_PROFILE_TEST_EXISTING" "$OVERLAY_PROFILE_TEST_AUTH"
+    ;;
+  *) exit 99 ;;
+esac

@@ -23,10 +23,10 @@ func TestOrdinaryNativeLookupDoesNotDiscoverOrPrompt(t *testing.T) {
 					projectFile(t, command.Dir, "nested/.devcontainer.json", `{"image":"nested-decoy"}`)
 					projectFile(t, command.Dir, ".devcontainer/named/devcontainer.json", `{"image":"named-decoy"}`)
 					home := strings.TrimPrefix(command.Env[1], "HOME=")
-					projectFile(t, home, "devcorator/profiles", "not a directory; scanning must fail")
+					projectFile(t, home, "devcorator/overlay-profiles", "not a directory; scanning must fail")
 
 					if profile {
-						command.Args = append(command.Args, "--profile", "./profile")
+						command.Args = append(command.Args, "--overlay", "./profile")
 						projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
 					}
 
@@ -45,7 +45,7 @@ func TestOrdinaryNativeLookupDoesNotDiscoverOrPrompt(t *testing.T) {
 					command.Stdout = &stdout
 					transcript, err := terminalChoices(t, command, nil)
 
-					if strings.Contains(transcript, "Select project configuration") || strings.Contains(transcript, "Select profile") || strings.Contains(transcript, "ignored project candidate") || strings.Contains(transcript, "profile collection") {
+					if strings.Contains(transcript, "Select project configuration") || strings.Contains(transcript, "Select overlay profile") || strings.Contains(transcript, "ignored project candidate") || strings.Contains(transcript, "overlay profile collection") {
 						t.Fatalf("ordinary lookup discovered or prompted: %q", transcript)
 					}
 
@@ -78,7 +78,7 @@ func TestExternalDefinitionKeepsExplicitCallerWorkspace(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
-		command, observation := controlledCommand(t, binary, operation, "--workspace-folder", ".", "--config", "./definitions/.devcontainer/devcontainer.json", "--profile", "./profiles/agent")
+		command, observation := controlledCommand(t, binary, operation, "--workspace-folder", ".", "--config", "./definitions/.devcontainer/devcontainer.json", "--overlay", "./profiles/agent")
 		installControlledEngine(t, command)
 		sources := map[string]string{
 			"definitions/.devcontainer/devcontainer.json":                 `{"image":"external-image","remoteUser":"developer","features":{"./feature":{}}}`,

@@ -7,7 +7,7 @@ loader. Keep local references relative to that file, under `features/tools` and
 `features/dotfiles`. The directories contain native Feature metadata and installers;
 their metadata IDs remain `tools-agent` and `dotfiles-agent`.
 An environment consumer supplies its own base, user, workspace and runtime policy.
-Native application is described in [Profile application](profile-application.md);
+Native application is described in [Overlay profile application](overlay-profile-application.md);
 publication remains an explicit external CLI operation, not part of `up`.
 
 ## Tools and synthetic files
@@ -75,10 +75,10 @@ settings, including unknown keys and external profile-directory preferences,
 and unrelated profiles stay unchanged. Different existing intended resources or
 destination links fail before copying; inspect and reconcile them yourself rather
 than using this helper as an updater. Identical resources permit a repeat run.
-There is no profile picker, default-profile selection or new settings schema.
-The current executable accepts an explicit directory, not a `profilesDirectory`
-setting; if you keep profiles elsewhere, select that directory explicitly and
-preserve the local Feature trees beside its `devcontainer.json`.
+Select this seeded directory explicitly with `--overlay`, as shown below. The
+CLI's `--pick` default collection is `overlay-profiles/` beside `config.jsonc`;
+the seed helper does not change `overlayProfilesDirectory`. Keep the local
+Feature trees beside the overlay profile's `devcontainer.json`.
 
 The installed layout is self-contained beneath the selected configuration root:
 
@@ -106,7 +106,7 @@ Build and invoke the native executable inside the authoring lab:
 ```bash
 go build -o tests/output/devcorator ./cmd/devcorator
 tests/output/devcorator up --workspace-folder /absolute/target-project \
-  --profile "$XDG_CONFIG_HOME/devcorator/profiles/agent"
+  --overlay "$XDG_CONFIG_HOME/devcorator/profiles/agent"
 ```
 
 Only the target sibling receives these Features. Neither named lab is overlaid.

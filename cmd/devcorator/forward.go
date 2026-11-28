@@ -12,24 +12,24 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 type invocation struct {
-	args              []string
-	profile           string
-	additional        []string
-	workspace         string
-	config            string
-	override          string
-	engine            string
-	compose           string
-	help              bool
-	buildPath         int
-	workspaceExplicit bool
-	pick              bool
-	engineExplicit    bool
-	composeExplicit   bool
+	args                 []string
+	overlayProfileFolder string
+	additional           []string
+	workspace            string
+	config               string
+	override             string
+	engine               string
+	compose              string
+	help                 bool
+	buildPath            int
+	workspaceExplicit    bool
+	pick                 bool
+	engineExplicit       bool
+	composeExplicit      bool
 }
 
 func supportsFeatures(command string) bool {
@@ -86,7 +86,7 @@ func parseInvocation(args []string) (invocation, error) {
 			return result, fmt.Errorf("flag provided but not defined: -auth-secret")
 		}
 
-		owned := (supportsFeatures(command) && (key == "--profile" || key == "--additional-features"))
+		owned := (supportsFeatures(command) && (key == "--overlay" || key == "--additional-features"))
 		observed := (usesRuntime(command) || command == "outdated") && (key == "--workspace-folder" || key == "--config" || key == "--override-config" || key == "--docker-path" || key == "--docker-compose-path")
 
 		if owned || observed {
@@ -125,8 +125,8 @@ func parseInvocation(args []string) (invocation, error) {
 			}
 
 			switch key {
-			case "--profile":
-				result.profile = value
+			case "--overlay":
+				result.overlayProfileFolder = value
 			case "--additional-features":
 				result.additional = append(result.additional, value)
 			case "--workspace-folder":
@@ -184,7 +184,13 @@ func forward(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if invocation.help {
-		fmt.Fprintf(stdout, "Usage: devcorator %s [native options]\nUse the installed devcontainer %s --help for detailed native options.\n", args[0], args[0])
+		wrapperOptions := ""
+
+		if supportsFeatures(args[0]) {
+			wrapperOptions = " [--pick] [--overlay DIR]"
+		}
+
+		fmt.Fprintf(stdout, "Usage: devcorator %s%s [native options]\nUse the installed devcontainer %s --help for detailed native options.\n", args[0], wrapperOptions, args[0])
 		return 0
 	}
 
@@ -210,7 +216,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		invocation.compose = settings.DockerComposePath
 	}
 
-	if err := profiles.AdmitInstalledCLI(context.Background(), stderr); err != nil {
+	if err := overlayprofiles.AdmitInstalledCLI(context.Background(), stderr); err != nil {
 		fmt.Fprintf(stderr, "devcorator: %v\n", err)
 		return 1
 	}
@@ -220,7 +226,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 			return reportProcessError(err, stderr)
 		}
 
-		if err := selectProfile(&invocation, settings.ProfilesDirectory, stderr); err != nil {
+		if err := selectOverlayProfile(&invocation, settings.OverlayProfilesDirectory, stderr); err != nil {
 			return reportProcessError(err, stderr)
 		}
 	}
@@ -228,10 +234,10 @@ func forward(args []string, stdout, stderr io.Writer) int {
 	additional := ""
 	releaseFeatures := func() {}
 
-	if args[0] != "up" && (invocation.profile != "" || len(invocation.additional) > 0) {
-		var effective profiles.ProfilesDefinition
-		effective, additional, releaseFeatures, err = profiles.PrepareCommand(context.Background(), profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
+	if args[0] != "up" && (invocation.overlayProfileFolder != "" || len(invocation.additional) > 0) {
+		var effective overlayprofiles.OverlayProfilesDefinition
+		effective, additional, releaseFeatures, err = overlayprofiles.PrepareCommand(context.Background(), overlayprofiles.OverlayProfilesApplyRequest{
+			WorkspaceFolder: invocation.workspace, OverlayProfileFolder: invocation.overlayProfileFolder, Config: invocation.config, OverrideConfig: invocation.override,
 			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}, featureDiagnostics{stderr})
 
@@ -250,14 +256,14 @@ func forward(args []string, stdout, stderr io.Writer) int {
 	defer releaseFeatures()
 
 	if args[0] == "up" {
-		request := profiles.ProfilesApplyRequest{
-			WorkspaceFolder: invocation.workspace, ProfileFolder: invocation.profile, Config: invocation.config, OverrideConfig: invocation.override,
+		request := overlayprofiles.OverlayProfilesApplyRequest{
+			WorkspaceFolder: invocation.workspace, OverlayProfileFolder: invocation.overlayProfileFolder, Config: invocation.config, OverrideConfig: invocation.override,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
 			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}
 
-		result, err := profiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
-		var delegated profiles.DelegatedFailure
+		result, err := overlayprofiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
+		var delegated overlayprofiles.DelegatedFailure
 
 		if err != nil && !errors.As(err, &delegated) {
 			fmt.Fprintf(stderr, "devcorator: %v\n", err)
@@ -267,9 +273,9 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			switch result.Reuse {
 			case "reused":
-				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected profile's Features are not installed anew, runtime mounts are not updated and installed customization may differ.\n", result.ContainerID)
+				fmt.Fprintf(featureDiagnostics{stderr}, "Warning: using existing container %s; the selected overlay profile's Features are not installed anew, runtime mounts are not updated and installed customization may differ.\n", result.ContainerID)
 			case "unknown":
-				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected profile's Features were installed anew or runtime mounts were applied.")
+				fmt.Fprintln(featureDiagnostics{stderr}, "Warning: could not establish whether native up created or reused the returned container; do not assume the selected overlay profile's Features were installed anew or runtime mounts were applied.")
 			}
 		}
 
