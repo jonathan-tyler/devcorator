@@ -17,10 +17,16 @@ import (
 	"github.com/creack/pty"
 )
 
+type runtimeBindMount struct {
+	Type, Source, Destination string
+}
+
 type runtimeSubject struct {
 	ID, Name string
 	State    struct{ Status string }
 	Config   struct{ Labels map[string]string }
+
+	Mounts []runtimeBindMount `json:",omitempty"`
 }
 
 func subject(id, workspace, config, state string) runtimeSubject {

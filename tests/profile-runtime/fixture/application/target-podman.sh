@@ -14,4 +14,79 @@ if [ "$1" = run ]; then
         --pids-limit=128 --security-opt=no-new-privileges "$@"
 fi
 
+# Keep the native CLI's non-BuildKit scratch image inside this fixture's claim.
+if [ "$1" = build ]; then
+    shift
+    : "${APPLICATION_OWNED_TAGS:?Select the owned image claim journal}"
+    remaining=$#
+    content_image=
+    tag_value=false
+
+    while [ "$remaining" -gt 0 ]; do
+        argument=$1
+        shift
+
+        case "$argument" in
+            dev_container_feature_content_temp)
+                argument="${APPLICATION_SUBJECT_NAME:?Supply the exclusively owned target name}-feature-content"
+                ;;
+            _DEV_CONTAINERS_FEATURE_CONTENT_SOURCE=dev_container_feature_content_temp)
+                content_image="${APPLICATION_SUBJECT_NAME:?Supply the exclusively owned target name}-feature-content"
+                argument="_DEV_CONTAINERS_FEATURE_CONTENT_SOURCE=$content_image"
+                ;;
+        esac
+
+        if [ "$tag_value" = true ]; then
+            tag=$argument
+            tag_value=false
+        else
+            tag=
+
+            case "$argument" in
+                -t|--tag) tag_value=true ;;
+                --tag=*) tag=${argument#--tag=} ;;
+            esac
+        fi
+
+        if [ -n "$tag" ]; then
+            tag=${tag#localhost/}
+
+            case "$tag" in
+                vsc-*|devcorator-feature-content-devcorator-effective-*|"${APPLICATION_SUBJECT_NAME:?}-feature-content") ;;
+                *) printf 'Refusing unexpected fixture image tag: %s\n' "$tag" >&2; exit 1 ;;
+            esac
+
+            tag="localhost/$tag"
+
+            case "$tag" in
+                *:*) ;;
+                *) tag="$tag:latest" ;;
+            esac
+
+            if ! grep -Fxq -- "$tag" "$APPLICATION_OWNED_TAGS"; then
+                exists=0
+                podman image exists "$tag" || exists=$?
+
+                if [ "$exists" -ne 1 ]; then
+                    printf 'Cannot claim fixture image tag %s (exists exit %s)\n' "$tag" "$exists" >&2
+                    exit 1
+                fi
+
+                printf '%s\n' "$tag" >> "$APPLICATION_OWNED_TAGS"
+            fi
+        fi
+
+        set -- "$@" "$argument"
+        remaining=$((remaining - 1))
+    done
+
+    [ "$tag_value" = false ] || exit 1
+
+    if [ -n "$content_image" ]; then
+        set -- --build-context "dev_container_feature_content_temp=container-image://$content_image" "$@"
+    fi
+
+    exec podman build "$@"
+fi
+
 exec podman "$@"

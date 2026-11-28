@@ -34,7 +34,9 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	l.Setenv("XDG_CONFIG_HOME", l.Path("settings"))
 	l.Setenv("DOCKER_CONFIG", l.Path("docker"))
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
+	l.Setenv("APPLICATION_OWNED_TAGS", l.Path("owned-image-tags"))
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
+	l.Write("owned-image-tags", nil, 0600)
 	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.90.0")
 	l.Run("engine-version", "podman", "version")
 	l.Run("engine-info", "podman", "info")
@@ -46,19 +48,52 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	}
 
 	base := "localhost/" + l.Owner + "-base:latest"
+	tagFilter := func(tag string) []string {
+		return []string{"images", "-q", "--no-trunc", "--filter", "reference=" + tag}
+	}
+
+	selector := []string{"ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof=" + l.Owner}
+
+	l.Equal(l.Run("initial-target-claim", "podman", selector...), "")
+	l.Equal(l.Run("initial-base-tag", "podman", tagFilter(base)...), "")
+	l.Equal(l.Run("initial-project-tag", "podman", tagFilter(p.image)...), "")
+
+	t.Cleanup(func() {
+		tags := append(strings.Fields(string(l.Read("owned-image-tags"))), p.image, base)
+		var disposition []map[string]string
+
+		for _, tag := range tags {
+			id := l.Cleanup("podman", tagFilter(tag)...)
+
+			if id != "" {
+				l.Cleanup("podman", "image", "untag", id, tag)
+			}
+
+			remaining := l.Cleanup("podman", tagFilter(tag)...)
+
+			l.Equal(remaining, "")
+			disposition = append(disposition, map[string]string{"tag": tag, "imageID": id, "remaining": remaining})
+		}
+
+		l.JSON("image-cleanup.json", disposition)
+	})
+
 	l.Run("base-build", "podman", "build", "--jobs=1", "--memory=512m", "-t", base, p.fixture)
 	l.Run("project-image-build", "podman", "build", "--jobs=1", "--memory=512m", "--build-arg", "BASE="+base,
 		"--build-arg", "IDENTITY=project-image", "-t", p.image, filepath.Join(p.fixture, "application"))
 	l.Run("project-image-identity", "podman", "image", "inspect", p.image)
 
 	t.Cleanup(func() {
-		ids := strings.Fields(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+l.Owner))
+		ids := strings.Fields(l.Cleanup("podman", selector...))
 
 		for _, id := range ids {
 			l.Cleanup("podman", "rm", "-f", id)
 			l.Equal(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id), "")
 			t.Logf("removed owned disposable target %s", id)
 		}
+
+		l.Equal(l.Cleanup("podman", selector...), "")
+		l.JSON("container-cleanup.json", ids)
 	})
 
 	images := strings.Fields(l.Run("images-before", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}"))
@@ -108,6 +143,8 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	t.Run("overlay-profile-selection", p.selection)
 	t.Run("Collection", p.collection)
 	t.Run("NativeLookup", p.nativeLookup)
+	t.Run("CallerPaths", p.callerPaths)
+	t.Run("MixedPaths", p.mixedPaths)
 }
 
 func (p *applicationProof) definition(name string, build, external bool) definition {

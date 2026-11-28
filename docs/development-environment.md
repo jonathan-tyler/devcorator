@@ -161,7 +161,7 @@ For verification, change `config` to the verification definition and use it for
 both `up` and `exec`. Keep the selected source stable for the session and recreate
 the subject to change it. Save each returned container ID for exact-ID shutdown.
 
-The selected root, including `config.jsonc` and sibling `profiles/`, is mounted at
+The selected root, including `config.jsonc` and sibling `overlay-profiles/`, is mounted at
 `/home/nonroot/.config/devcorator` with `XDG_CONFIG_HOME=/home/nonroot/.config`.
 Mounting the whole selected root preserves profile-relative resources. Authoring
 writes there change the host source; verification writes through that mount fail.
