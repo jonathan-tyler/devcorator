@@ -89,16 +89,21 @@ printf 'Native target: initial=absent owner=%s workspace=%s profile=%s\n' \
 "$OVERLAY_PROFILE_BINARY" up --workspace-folder "$workspace" --overlay "$AGENT_CONFIG_ROOT/overlay-profiles/agent" \
   > "$run/up.json" 2> "$run/up.log"
 id=$(jq -er .containerId "$run/up.json")
-effective=$(jq -er .effectiveWorkspace "$run/up.json")
-config=$(jq -er .effectiveConfig "$run/up.json")
+[[ "$id" =~ ^[0-9a-f]{64}$ ]]
 printf 'Native target ID: %s\n' "$id"
 podman inspect "$id" | jq '.[0] | {Id,Image,Mounts,User:.Config.User,Labels:.Config.Labels,HostConfig}' > "$run/identity.json"
-jq -e --arg workspace "$workspace" --arg profile "$AGENT_CONFIG_ROOT/overlay-profiles/agent" '
+jq -e --arg id "$id" --arg workspace "$workspace" '
+  .Id == $id and .Labels["devcontainer.local_folder"] == $workspace and
+  .Labels["devcontainer.config_file"] == ($workspace + "/.devcontainer/devcontainer.json") and
   (.Mounts | length) == 1 and .Mounts[0].Source == $workspace and
-  .Mounts[0].Destination == $workspace and .Labels["devcorator.overlay_profile_folder"] == $profile and
+  .Mounts[0].Destination == $workspace and
   .User == "nonroot" and .HostConfig.Privileged == false and
   .HostConfig.Memory == 1073741824 and .HostConfig.PidsLimit == 256
 ' "$run/identity.json" >/dev/null
+
+effective=$(jq -er '.Labels["devcorator.effective"]' "$run/identity.json")
+config=$(jq -er '.Labels["devcorator.effective-config"]' "$run/identity.json")
+[[ "$effective" == /* && "$config" == "$effective/.devcontainer/devcontainer.json" ]]
 devcontainer exec --workspace-folder "$effective" --config "$config" --container-id "$id" \
   --docker-path "$effective/podman-provider" --docker-compose-path /usr/bin/false \
   .devcontainer/agent-capabilities | tee "$run/assert.log"

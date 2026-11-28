@@ -41,7 +41,7 @@ func TestLocalProfileRuntime(t *testing.T) {
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/overlay-profiles/agent"), profile)
 	l.Run("build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
 
-	t.Cleanup(func() { l.ProfileCleanup(profile, image) })
+	t.Cleanup(func() { l.ProfileCleanup(project, image) })
 
 	sources := []string{filepath.Join(project, ".devcontainer"), profile}
 	before := l.Snapshot(sources...)

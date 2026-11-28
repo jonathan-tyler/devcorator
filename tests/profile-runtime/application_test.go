@@ -124,6 +124,7 @@ func (p *applicationProof) definition(name string, build, external bool) definit
 		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
 		"workspaceFolder":   d.workspace,
 		"workspaceMount":    "source=${localWorkspaceFolder},target=" + d.workspace + ",type=bind",
+		"runArgs":           []string{"--label=devcorator.application-proof=" + p.Owner},
 		"mounts":            []string{"source=" + configDir + "/resource,target=/definition-resource,type=bind,readonly"},
 		"initializeCommand": []string{"sh", "-c", "test \"$(cat '" + configDir + "/resource')\" = 'original definition resource' && printf 'initialize|%s\\n' \"$PWD\" > initialize-event"},
 		"postCreateCommand": []string{"sh", "-c", "test \"$(cat /definition-resource)\" = 'original definition resource' && printf '%s|%s|%s\\n' \"$(id -un)\" \"$HOME\" \"$PWD\" > create-event"},
@@ -215,7 +216,7 @@ func (p *applicationProof) exercise(d definition) {
 	}
 
 	up := append([]string{"up"}, args...)
-	up = append(up, "--id-label", "devcontainer.local_folder="+d.project, "--id-label", "devcorator.application-proof="+p.Owner, "--buildkit=never")
+	up = append(up, "--buildkit=never")
 	explicitUp := append(append([]string{}, up...), "--overlay", p.profile)
 	var output []byte
 
@@ -250,8 +251,7 @@ func (p *applicationProof) observe(d definition, id string) {
 	p.Equal(containers[0].ID, id)
 	p.Equal(containers[0].Config.User, "nonroot")
 	p.Equal(containers[0].Config.Labels["devcontainer.local_folder"], d.project)
-	p.Equal(containers[0].Config.Labels["devcorator.source-config"], d.config)
-	p.Equal(containers[0].Config.Labels["devcorator.overlay_profile_folder"], p.profile)
+	p.Equal(containers[0].Config.Labels["devcontainer.config_file"], d.config)
 
 	limits := labtest.Decode[[]struct {
 		Name       string

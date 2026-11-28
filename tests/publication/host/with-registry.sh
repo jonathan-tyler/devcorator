@@ -42,7 +42,7 @@ image=registry.access.redhat.com/hi/distribution@sha256:49122e4ad65b77fd4c62207a
 
 finish() {
   local exit_code=$?
-  local profile id tag ids
+  local project id tag ids
   trap - EXIT
 
   if [[ -n "$coordination" ]]; then
@@ -73,8 +73,9 @@ finish() {
   fi
 
   # The stopped lab cannot race this backstop if host entry was interrupted before Go cleanup.
-  for profile in "$FEATURE_OUTPUT/overlay-profiles/agent" "$FEATURE_OUTPUT/local-profile/overlay-profiles/agent"; do
-    ids=$(podman ps -aq --no-trunc --filter "label=devcorator.overlay_profile_folder=$profile") || exit_code=1
+  for project in "$FEATURE_OUTPUT/target-project" "$FEATURE_OUTPUT/local-profile/target-project"; do
+    ids=$(podman ps -aq --no-trunc --filter "label=devcontainer.local_folder=$project" \
+      --filter "label=devcontainer.config_file=$project/.devcontainer/devcontainer.json") || exit_code=1
 
     for id in $ids; do
       podman rm -f "$id" >/dev/null || exit_code=1

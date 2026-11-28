@@ -71,7 +71,7 @@ func (p *applicationProof) selection(t *testing.T) {
 	chosen.config, chosen.project, chosen.name = selection+"/b/.devcontainer/devcontainer.json", selection+"/b", "chosen"
 	child.Repo = selection
 	child.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-chosen")
-	up := []string{"up", "--pick", "--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false", "--id-label", "devcorator.application-proof=" + p.Owner, "--id-label", "devcontainer.local_folder=" + chosen.project, "--buildkit=never"}
+	up := []string{"up", "--pick", "--docker-path", p.engine, "--docker-compose-path", "/usr/bin/false", "--buildkit=never"}
 	result, transcript := child.terminal("chosen-up", up, []string{"Select project configuration", "Select overlay profile"}, []string{"\x1b[B\x1b[B\x1b[B\r", "\r"}, true)
 	launched := labtest.Decode[struct{ Outcome, ContainerID string }](t, result)
 

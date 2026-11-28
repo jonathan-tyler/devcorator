@@ -29,10 +29,10 @@ func nativeConsumerLab(t *testing.T) (*Lab, string, string, string, Container) {
 	container := Container{ID: observedID}
 	container.Config.User = "nonroot"
 	container.Config.Labels = map[string]string{
-		"devcontainer.local_folder":         project,
-		"devcorator.overlay_profile_folder": profile,
-		"devcorator.effective":              workspace,
-		"devcorator.effective-config":       filepath.Join(workspace, ".devcontainer", "devcontainer.json"),
+		"devcontainer.local_folder":   project,
+		"devcontainer.config_file":    filepath.Join(project, ".devcontainer/devcontainer.json"),
+		"devcorator.effective":        workspace,
+		"devcorator.effective-config": filepath.Join(workspace, ".devcontainer", "devcontainer.json"),
 	}
 
 	container.Mounts = append(container.Mounts, struct{ Source, Destination string }{project, project})
@@ -46,7 +46,7 @@ case "$1" in
   ps)
     [ "$#" -eq 7 ] && [ "$2" = -aq ] && [ "$3" = --no-trunc ] || exit 81
     [ "$4" = --filter ] && [ "$5" = "label=devcontainer.local_folder=$PROJECT" ] || exit 82
-    [ "$6" = --filter ] && [ "$7" = "label=devcorator.overlay_profile_folder=$PROFILE" ] || exit 83
+    [ "$6" = --filter ] && [ "$7" = "label=devcontainer.config_file=$PROJECT/.devcontainer/devcontainer.json" ] || exit 83
     exec /bin/cat "$OBSERVATIONS/$state-select"
     ;;
   inspect)
@@ -105,7 +105,7 @@ func TestNativeUpConsumerRejectsUnprovenIdentity(t *testing.T) {
 	for _, name := range []string{
 		"malformed stdout", "failed outcome", "missing native ID", "short native ID", "nonhex native ID",
 		"native mismatch", "missing target", "ambiguous target", "short observed ID", "malformed inspection",
-		"missing inspection", "multiple inspections", "inspect mismatch", "wrong project", "wrong profile",
+		"missing inspection", "multiple inspections", "inspect mismatch", "wrong project", "wrong source config",
 		"missing effective workspace", "outside effective workspace", "unclean effective workspace",
 		"missing effective config", "contradictory effective config", "wrong user", "missing source mount",
 		"wrong mount destination", "ambiguous prior target", "missing prior metadata", "replacement", "changed effective identity",
@@ -139,8 +139,8 @@ func TestNativeUpConsumerRejectsUnprovenIdentity(t *testing.T) {
 				inspected[0].ID = otherID
 			case "wrong project":
 				container.Config.Labels["devcontainer.local_folder"] = profile
-			case "wrong profile":
-				container.Config.Labels["devcorator.overlay_profile_folder"] = project
+			case "wrong source config":
+				container.Config.Labels["devcontainer.config_file"] = filepath.Join(project, ".devcontainer/other.json")
 			case "missing effective workspace":
 				delete(container.Config.Labels, "devcorator.effective")
 			case "outside effective workspace":

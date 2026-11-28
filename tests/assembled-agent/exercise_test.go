@@ -49,7 +49,7 @@ func TestPublishedAgent(t *testing.T) {
 	l.Run("image-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/agent-features/fixture/target-project/.devcontainer")
 	l.Run("project-image", "podman", "image", "inspect", image)
 
-	t.Cleanup(func() { l.ProfileCleanup(s.profile, image) })
+	t.Cleanup(func() { l.ProfileCleanup(s.project, image) })
 
 	sentinel := strings.TrimSpace(l.Run("sentinel-create", "podman", "create", "--name", l.Owner+"-agent-sentinel", "--label", "devcorator.test-consumer="+l.Owner, labtest.Base))
 

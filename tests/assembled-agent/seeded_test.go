@@ -61,7 +61,7 @@ func TestSeededLocalAgent(t *testing.T) {
 	definition["runArgs"] = append(definition["runArgs"].([]any), "--tmpfs=/tmp:rw,mode=1777,size=64m")
 	l.JSON(projectDefinition, definition)
 	l.Run("image-build", "podman", "build", "--jobs=1", "--memory=512m", "--build-arg", "FIXTURE_OWNER="+l.Owner, "--tag", image, "tests/agent-features/fixture/target-project/.devcontainer")
-	t.Cleanup(func() { l.ProfileCleanup(profile, image) })
+	t.Cleanup(func() { l.ProfileCleanup(project, image) })
 	projectBefore := l.Snapshot(filepath.Join(project, ".devcontainer"))
 	l.JSON("project.before.json", projectBefore)
 	t.Cleanup(func() { l.Equal(l.Snapshot(filepath.Join(project, ".devcontainer")), projectBefore) })
