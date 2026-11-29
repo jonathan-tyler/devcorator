@@ -10,7 +10,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/jonathan-tyler/devcorator/components/lifecycle"
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 type lifecycleInvocation struct {
@@ -134,7 +134,7 @@ func parseLifecycle(args []string) (lifecycleInvocation, error) {
 				}
 			}
 		default:
-			if action != "exec" || key == "--profile" || key == "--auth-secret" || key == "--additional-features" || key == "--id-label" {
+			if action != "exec" || key == "--overlay" || key == "--auth-secret" || key == "--additional-features" || key == "--id-label" {
 				return result, fmt.Errorf("unsupported %s option %q", action, key)
 			}
 
@@ -249,7 +249,7 @@ func runLifecycle(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 
-		if err := profiles.AdmitInstalledCLI(ctx, stderr); err != nil {
+		if err := overlayprofiles.AdmitInstalledCLI(ctx, stderr); err != nil {
 			return reportProcessError(err, stderr)
 		}
 	}

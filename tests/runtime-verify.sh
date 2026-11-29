@@ -11,6 +11,10 @@ run=$(mktemp -d "$repo/tests/output/${TEST_RUN_PREFIX:-devcorator}-runtime.XXXXX
 owner=$(basename "$run")
 image=localhost/devcorator-runtime:$owner
 
+[[ $(podman info --format '{{.Host.Security.Rootless}} {{.Host.Arch}}') == 'true amd64' ]]
+claimed=$(podman images -q --no-trunc --filter "reference=$image")
+[[ -z "$claimed" ]]
+
 finish() {
   local exit_code=$?
   trap - EXIT
@@ -21,8 +25,13 @@ finish() {
   done
 
   if podman image exists "$image"; then
-    podman image rm --no-prune "$image" >/dev/null || exit_code=1
+    podman image untag "$image" "$image" >/dev/null || exit_code=1
   fi
+
+  local remaining
+
+  remaining=$(podman images -q --no-trunc --filter "reference=$image") || exit_code=1
+  [[ -z "$remaining" ]] || exit_code=1
 
   printf 'Runtime output: %s; owned containers/tag removed; exit=%s\n' "$run" "$exit_code"
   exit "$exit_code"
@@ -32,7 +41,6 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-[[ $(podman info --format '{{.Host.Security.Rootless}} {{.Host.Arch}}') == 'true amd64' ]]
 podman build --no-cache --jobs=1 --memory=4g --target runtime --tag "$image" . > "$run/build.log" 2>&1
 podman image inspect "$image" | jq '.[0] | {Id,Digest,Architecture,Os,User:.Config.User,Entrypoint:.Config.Entrypoint,Cmd:.Config.Cmd}' | tee "$run/image.json"
 jq -e '.Architecture == "amd64" and .Os == "linux" and .User == "65532:65532"' "$run/image.json" >/dev/null

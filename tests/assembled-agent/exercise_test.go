@@ -38,8 +38,8 @@ func TestPublishedAgent(t *testing.T) {
 
 	image := "localhost/" + l.Owner + "-project:latest"
 	secret := l.Owner + "-auth"
-	l.Setenv("PROFILE_IMAGE", image)
-	l.Setenv("PROFILE_SUBJECT_NAME", l.Owner+"-subject")
+	l.Setenv("OVERLAY_PROFILE_IMAGE", image)
+	l.Setenv("OVERLAY_PROFILE_SUBJECT_NAME", l.Owner+"-subject")
 	l.Setenv("TMPDIR", l.Path("tmp"))
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
 	l.Setenv("XDG_CONFIG_HOME", l.Path("settings"))
@@ -49,7 +49,7 @@ func TestPublishedAgent(t *testing.T) {
 	l.Run("image-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/agent-features/fixture/target-project/.devcontainer")
 	l.Run("project-image", "podman", "image", "inspect", image)
 
-	t.Cleanup(func() { l.ProfileCleanup(s.profile, image) })
+	t.Cleanup(func() { l.ProfileCleanup(s.project, image) })
 
 	sentinel := strings.TrimSpace(l.Run("sentinel-create", "podman", "create", "--name", l.Owner+"-agent-sentinel", "--label", "devcorator.test-consumer="+l.Owner, labtest.Base))
 
@@ -233,7 +233,7 @@ func (s *agentScenario) lifecycle(t *testing.T) {
 	assertNativeLifecycle(t, l.Dir)
 	l.Write("target-project/fail-required-hook", nil, 0600)
 	l.Run("stop-for-failure", "podman", "stop", id)
-	l.Reject("failure", "Synthetic required hook failure", s.binary, "up", "--workspace-folder", s.project, "--profile", s.profile)
+	l.Reject("failure", "Synthetic required hook failure", s.binary, "up", "--workspace-folder", s.project, "--overlay", s.profile)
 	labtest.Must(t, os.Remove(filepath.Join(s.project, "fail-required-hook")))
 }
 
@@ -320,11 +320,11 @@ func (s *agentScenario) rejectedAuth(t *testing.T) {
 	l := s.l
 	l.Run("remove-before-auth", "podman", "rm", "-f", s.subject.ContainerID)
 	l.JSON("settings/devcorator/config.jsonc", map[string]string{"authSecret": l.Owner + "-auth-missing"})
-	l.Reject("missing", "cannot access named Podman auth secret", s.binary, "up", "--workspace-folder", s.project, "--profile", s.profile)
+	l.Reject("missing", "cannot access named Podman auth secret", s.binary, "up", "--workspace-folder", s.project, "--overlay", s.profile)
 	l.Write("settings/devcorator/config.jsonc", []byte(`{"authSecret":42}`), 0600)
-	l.Reject("invalid", "authSecret", s.binary, "up", "--workspace-folder", s.project, "--profile", s.profile)
+	l.Reject("invalid", "authSecret", s.binary, "up", "--workspace-folder", s.project, "--overlay", s.profile)
 	l.JSON("settings/devcorator/config.jsonc", map[string]string{"authSecret": "/synthetic/auth.json"})
-	l.Reject("invalid-name", "authSecret", s.binary, "up", "--workspace-folder", s.project, "--profile", s.profile)
+	l.Reject("invalid-name", "authSecret", s.binary, "up", "--workspace-folder", s.project, "--overlay", s.profile)
 }
 
 func (s *agentScenario) configuredAuth(t *testing.T, secret string) {

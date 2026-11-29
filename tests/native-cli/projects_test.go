@@ -89,7 +89,7 @@ func (parent *campaign) projectConfigurations(t *testing.T) {
 
 				if mode == "wrapped" {
 					program = c.binary
-					options = []string{"--profile", relative(t, caller, profile), "--config", relative(t, caller, fixture.config), "--workspace-folder", relative(t, caller, fixture.project)}
+					options = []string{"--overlay", relative(t, caller, profile), "--config", relative(t, caller, fixture.config), "--workspace-folder", relative(t, caller, fixture.project)}
 				}
 
 				c.protect(name, caller, profile)
@@ -179,7 +179,7 @@ func (parent *campaign) projectDiscovery(t *testing.T) {
 	c.T.Cleanup(func() { labtest.Must(t, os.Remove(c.Path(root+"/linked"))) })
 	runner := c.with(t)
 	runner.Lab.Repo = c.Path(root)
-	args := []string{"read-configuration", "--profile", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
+	args := []string{"read-configuration", "--overlay", profile, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 	pickArgs := append(append([]string{}, args...), "--pick")
 	before := c.Run("discovery-containers-before", "podman", "ps", "-aq", "--no-trunc")
 	images := c.Run("discovery-images-before", "podman", "images", "-aq", "--no-trunc")

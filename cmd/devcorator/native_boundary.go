@@ -8,7 +8,7 @@ import (
 // These are boundary exceptions, not a native option or validity catalogue. Provenance:
 // @devcontainers/cli's admitted release, dist/spec-node/devContainersSpecCLI.js builders and
 // its bundled yargs-parser consumption rules; see docs/profile-application.md. Admission and
-// the sole version pin remain in profiles. Offline help necessarily uses these static facts.
+// the sole version pin remain in overlayprofiles. Offline help necessarily uses these static facts.
 // Entries include hidden booleans because they also delimit exec's opaque child. No generic
 // --no-* rule applies: the native CLI disables boolean negation. All other long options use
 // scalar consumption, including allow-cross-origin-auth-host (array with nargs: 1).

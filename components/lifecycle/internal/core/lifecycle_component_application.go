@@ -67,7 +67,7 @@ func identify(record Container) (Target, error) {
 
 	if source != "" {
 		config = source
-	} else if native == record.Labels["devcorator.effective-config"] || record.Labels["devcorator.profile"] != "" {
+	} else if native == record.Labels["devcorator.effective-config"] || record.Labels["devcorator.overlay_profile_folder"] != "" {
 		// An effective config is not evidence of the original source config.
 		config = ""
 	}

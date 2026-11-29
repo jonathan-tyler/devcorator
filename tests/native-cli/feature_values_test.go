@@ -94,7 +94,7 @@ func (parent *campaign) featureValues(t *testing.T) {
 					options = append(options, "--additional-features", selection)
 				} else if mode != "direct" {
 					program = c.binary
-					options = []string{"--profile", profile}
+					options = []string{"--overlay", profile}
 
 					if mode == "additional" {
 						options = []string{"--additional-features", selection, "--additional-features", selection}

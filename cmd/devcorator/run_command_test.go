@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 const existingRunID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -134,7 +134,7 @@ func freshNative(args []string, state, mode string) int {
 		if mode == "unsupported-cli" {
 			fmt.Println("0.0.1")
 		} else {
-			fmt.Println(profiles.SupportedDevContainerCLI())
+			fmt.Println(overlayprofiles.SupportedDevContainerCLI())
 		}
 
 		return 0
@@ -415,6 +415,93 @@ func TestRunFreshInvocationsAndStreams(t *testing.T) {
 	}
 }
 
+func TestRunWithOverlayPreservesCommandAndOwnership(t *testing.T) {
+	binary := forwardingBinary(t)
+	child := []string{"tool", "--overlay", "arg with spaces", "", "--", "--rm", "$(not a shell)"}
+
+	for _, scenario := range []struct {
+		name    string
+		flags   []string
+		states  []string
+		actions []string
+	}{
+		{name: "retain", states: []string{"exited"}, actions: []string{"stop"}},
+		{name: "remove", flags: []string{"--rm"}, actions: []string{"stop", "rm"}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			const project = `{"image":"ordinary-project-image"}`
+			const overlay = `{"features":{"opaque:overlay-marker":{"label":"selected overlay"}}}`
+			args := append([]string{"--overlay", "./overlay"}, scenario.flags...)
+			args = append(args, "--")
+			args = append(args, child...)
+			command, state := freshProcess(t, binary, "streams", args...)
+			projectPath := projectFile(t, command.Dir, ".devcontainer.json", project)
+			overlayPath := projectFile(t, command.Dir, "overlay/devcontainer.json", overlay)
+			var stdout, stderr bytes.Buffer
+
+			command.Stdin = strings.NewReader("from stdin\n")
+			command.Stdout, command.Stderr = &stdout, &stderr
+
+			requireFreshStatus(t, command.Run(), 27, stderr.Bytes())
+
+			if stdout.String() != "from stdin\n" || stderr.String() != "child stderr\n" {
+				t.Fatalf("streams changed: stdout=%q stderr=%q", &stdout, &stderr)
+			}
+
+			var definition runDefinition
+
+			readFreshJSON(state+".definition", &definition)
+			expectedFeatures := map[string]any{"opaque:overlay-marker": map[string]any{"label": "selected overlay"}}
+
+			if definition.Image != "ordinary-project-image" || !reflect.DeepEqual(definition.Features, expectedFeatures) {
+				t.Fatalf("native launch did not preserve project and apply overlay: %+v", definition)
+			}
+
+			for file, want := range map[string]string{projectPath: project, overlayPath: overlay} {
+				if data, err := os.ReadFile(file); err != nil || string(data) != want {
+					t.Fatalf("source changed: %s: %v", file, err)
+				}
+			}
+
+			const freshID = "0000000000000000000000000000000000000000000000000000000000000002"
+			targets := assertFreshDisposition(t, state, scenario.states...)
+			var execCount int
+			var actions []string
+
+			if len(targets) != 0 && targets[0].ID != freshID {
+				t.Fatalf("retained the wrong target: %+v", targets)
+			}
+
+			for _, event := range freshEvents(t, state) {
+				if slices.Contains(event.Args, existingRunID) {
+					t.Fatalf("addressed the unrelated target: %+v", event)
+				}
+
+				switch event.Args[0] {
+				case "exec":
+					execCount++
+					boundary := slices.Index(event.Args, "--")
+
+					if event.Tool != "devcontainer" || optionValue(event.Args, "--container-id") != freshID ||
+						boundary < 0 || !slices.Equal(event.Args[boundary+1:], child) {
+						t.Fatalf("wrong exec target or child argv: %+v", event)
+					}
+				case "stop", "rm":
+					if event.Tool != "podman" || !slices.Equal(event.Args, []string{event.Args[0], freshID}) {
+						t.Fatalf("wrong disposition target or options: %+v", event)
+					}
+
+					actions = append(actions, event.Args[0])
+				}
+			}
+
+			if execCount != 1 || !slices.Equal(actions, scenario.actions) {
+				t.Fatalf("unexpected exec count or disposition: exec=%d actions=%q", execCount, actions)
+			}
+		})
+	}
+}
+
 func TestRunCleanupAndLaunchFailures(t *testing.T) {
 	binary := forwardingBinary(t)
 
@@ -636,18 +723,18 @@ func TestRunSelectionAndTerminals(t *testing.T) {
 		assertFreshDisposition(t, state)
 	})
 
-	t.Run("project before profile", func(t *testing.T) {
+	t.Run("project before overlay profile", func(t *testing.T) {
 		command, state := freshProcess(t, binary, "", "--pick", "--rm", "--", "tool")
 		projectFile(t, command.Dir, "another/.devcontainer.json", `{"name":"Another","image":"selected-project"}`)
 		home := strings.TrimPrefix(command.Env[1], "HOME=")
-		projectFile(t, home, "devcorator/profiles/first/devcontainer.json", `{"name":"First","features":{}}`)
-		projectFile(t, home, "devcorator/profiles/second/devcontainer.json", `{"name":"Second","features":{"opaque:profile":{}}}`)
+		projectFile(t, home, "devcorator/overlay-profiles/first/devcontainer.json", `{"name":"First","features":{}}`)
+		projectFile(t, home, "devcorator/overlay-profiles/second/devcontainer.json", `{"name":"Second","features":{"opaque:profile":{}}}`)
 		var stdout bytes.Buffer
 		command.Stdout = &stdout
 
 		transcript, err := terminalChoices(t, command, []terminalInput{
 			{"Select project configuration", "\x1b[B\r"},
-			{"Select profile", "\x1b[B\r"},
+			{"Select overlay profile", "\x1b[B\r"},
 		})
 
 		if err != nil || stdout.String() != "child stdout\n" {
@@ -694,7 +781,7 @@ func TestRunSelectionAndTerminals(t *testing.T) {
 	})
 }
 
-func TestRunExplicitDefinitionAndProfileForwarding(t *testing.T) {
+func TestRunExplicitDefinitionAndOverlayForwarding(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, customized := range []bool{false, true} {
@@ -703,7 +790,7 @@ func TestRunExplicitDefinitionAndProfileForwarding(t *testing.T) {
 				"--override-config", "./external/override.json", "--log-level=trace", "--rm"}
 
 			if customized {
-				args = append(args, "--profile", "./profile", "--additional-features", `{"opaque:additional":{}}`)
+				args = append(args, "--overlay", "./profile", "--additional-features", `{"opaque:additional":{}}`)
 			}
 
 			command, state := freshProcess(t, binary, "", append(args, "--", "tool")...)

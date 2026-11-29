@@ -120,7 +120,7 @@ func (parent *campaign) reuseOverrideRoots(t *testing.T) {
 
 			c.protect(name+"-sources", workspace, c.Path(name+" contents"), profile)
 			args := []string{"--workspace-folder", workspace, "--override-config", override,
-				"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--profile", profile}
+				"--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--overlay", profile}
 
 			if sourceArg != "" {
 				args = append(args, "--config", sourceArg)
@@ -129,7 +129,7 @@ func (parent *campaign) reuseOverrideRoots(t *testing.T) {
 			c.Run(name+"-read", c.binary, append([]string{"read-configuration"}, args...)...)
 			c.Run(name+"-build", c.binary, append([]string{"build", "--buildkit=never"}, args...)...)
 			id := c.observedUp(name+"-fresh", c.binary, workspace, sourceArg, false,
-				"--profile", profile, "--override-config", override)
+				"--overlay", profile, "--override-config", override)
 			before := c.inspectSubject(name+"-before", id)
 
 			c.Equal(before.Config.Labels["devcontainer.config_file"], config)
@@ -144,7 +144,7 @@ func (parent *campaign) reuseOverrideRoots(t *testing.T) {
 
 			c.protect(name+"-other-override", c.Path(name+" other contents"))
 			c.Equal(c.observedUp(name+"-wrapped-reuse", c.binary, workspace, sourceArg, true,
-				"--profile", profile, "--override-config", otherOverride), id)
+				"--overlay", profile, "--override-config", otherOverride), id)
 			c.Equal(c.Run(name+"-retained-markers", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), installed)
 			c.Equal(c.inspectSubject(name+"-after", id).Image, before.Image)
 		})
@@ -168,7 +168,7 @@ func (parent *campaign) reuseHistories(t *testing.T) {
 			if origin == "native-profile" {
 				options = []string{"--additional-features", additionalA}
 			} else if origin == "wrapped-profile" {
-				program, options = c.binary, []string{"--profile", profileA}
+				program, options = c.binary, []string{"--overlay", profileA}
 			}
 
 			c.protect("reuse-"+origin, workspace)
@@ -194,7 +194,7 @@ func (parent *campaign) reuseHistories(t *testing.T) {
 						c.Equal(strings.TrimSpace(c.Run(name+"-stopped", "podman", "inspect", "--format", "{{.State.Status}}", id)), "exited")
 					}
 
-					c.Equal(c.observedUp(name, c.binary, workspace, config, true, "--profile", profile), id)
+					c.Equal(c.observedUp(name, c.binary, workspace, config, true, "--overlay", profile), id)
 					c.Equal(c.Run(name+"-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), want)
 					c.Equal(c.inspectSubject(name+"-after", id).Image, before.Image)
 				}
@@ -203,7 +203,7 @@ func (parent *campaign) reuseHistories(t *testing.T) {
 			c.Equal(c.observedUp(origin+"-back-to-native", "devcontainer", workspace, config, true), id)
 			c.Equal(before.Config.Labels["devcontainer.local_folder"], workspace)
 			c.Equal(before.Config.Labels["devcontainer.config_file"], config)
-			c.Equal(before.Config.Labels["devcorator.profile"], "")
+			c.Equal(before.Config.Labels["devcorator.overlay_profile_folder"], "")
 		})
 	}
 }
@@ -213,16 +213,16 @@ func (parent *campaign) reuseAssociation(t *testing.T) {
 	workspace, config := c.reuseProject("association")
 	otherWorkspace, _ := c.reuseProject("association-other")
 	profile, _ := c.markerProfile("association", "first")
-	id := c.observedUp("association-first", c.binary, workspace, config, false, "--profile", profile)
+	id := c.observedUp("association-first", c.binary, workspace, config, false, "--overlay", profile)
 	definition := labtest.Decode[map[string]any](t, c.Read("association project/.devcontainer/devcontainer.json"))
 
 	definition["name"] = "Changed display name"
 	c.JSON("association project/.devcontainer/alternate.json", definition)
 	otherConfig := filepath.Join(workspace, ".devcontainer/alternate.json")
-	otherID := c.observedUp("association-other-config", c.binary, workspace, otherConfig, false, "--profile", profile)
+	otherID := c.observedUp("association-other-config", c.binary, workspace, otherConfig, false, "--overlay", profile)
 
 	c.Equal(otherID == id, false)
-	thirdID := c.observedUp("association-other-workspace", c.binary, otherWorkspace, config, false, "--profile", profile)
+	thirdID := c.observedUp("association-other-workspace", c.binary, otherWorkspace, config, false, "--overlay", profile)
 
 	c.Equal(thirdID == id || thirdID == otherID, false)
 	c.Equal(c.inspectSubject("association-third", thirdID).Config.Labels["devcontainer.local_folder"], otherWorkspace)
@@ -232,7 +232,7 @@ func (parent *campaign) reuseAssociation(t *testing.T) {
 	c.JSON("association project/.devcontainer/devcontainer.json", definition)
 	c.markerProfile("association", "changed-at-same-path")
 	c.protect("association-changed", workspace, otherWorkspace, profile)
-	c.Equal(c.observedUp("association-changed-contents", c.binary, workspace, config, true, "--profile", profile), id)
+	c.Equal(c.observedUp("association-changed-contents", c.binary, workspace, config, true, "--overlay", profile), id)
 	c.Equal(c.Run("association-retained-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), "common:first\n")
 	c.Equal(c.observedUp("association-direct-after-change", "devcontainer", workspace, config, true), id)
 }
@@ -252,7 +252,7 @@ func (parent *campaign) reuseLabels(t *testing.T) {
 	c.Equal(before.Config.Labels["devcontainer.local_folder"], "")
 	c.Equal(before.Config.Labels["devcontainer.config_file"], "")
 	c.Equal(before.Config.Labels["synthetic.subject"], c.Owner+"-explicit")
-	options = append(append([]string{}, labels...), "--profile", profile)
+	options = append(append([]string{}, labels...), "--overlay", profile)
 	c.Equal(c.observedUp("explicit-wrapped-other-source", c.binary, otherWorkspace, otherConfig, true, options...), id)
 	c.Equal(c.Run("explicit-retained-bytes", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers"), "common:native\n")
 	legacyWorkspace, legacyConfig := c.reuseProject("legacy-labels")
@@ -263,7 +263,7 @@ func (parent *campaign) reuseLabels(t *testing.T) {
 
 	c.Equal(c.inspectSubject("legacy-before", legacy).Config.Labels["devcontainer.config_file"], "")
 	c.Run("legacy-stop", "podman", "stop", legacy)
-	c.Equal(c.observedUp("legacy-wrapped", c.binary, legacyWorkspace, legacyConfig, true, "--profile", profile), legacy)
+	c.Equal(c.observedUp("legacy-wrapped", c.binary, legacyWorkspace, legacyConfig, true, "--overlay", profile), legacy)
 	c.Equal(c.inspectSubject("legacy-after", legacy).Config.Labels["devcontainer.config_file"], "")
 }
 
@@ -277,9 +277,9 @@ func (parent *campaign) reuseReplacement(t *testing.T) {
 	c.JSON("duplicates project/.devcontainer/other.json", definition)
 	c.protect("duplicates-sources", workspace, profileA, profileB)
 	sameWorkspace := c.observedUp("duplicates-other-config", c.binary, workspace,
-		filepath.Join(workspace, ".devcontainer/other.json"), false, "--profile", profileA)
+		filepath.Join(workspace, ".devcontainer/other.json"), false, "--overlay", profileA)
 
-	first := c.observedUp("duplicates-first", c.binary, workspace, config, false, "--profile", profileA)
+	first := c.observedUp("duplicates-first", c.binary, workspace, config, false, "--overlay", profileA)
 	image := c.inspectSubject("duplicates-first-image", first).Image
 	second := strings.TrimSpace(c.Run("duplicates-second-create", "podman", "run", "-d",
 		"--label", "devcontainer.local_folder="+workspace, "--label", "devcontainer.config_file="+config,
@@ -289,7 +289,7 @@ func (parent *campaign) reuseReplacement(t *testing.T) {
 	c.Equal(second == first, false)
 	c.inspectSubject("duplicates-second", second)
 	native := c.observedUp("duplicates-native-selection", "devcontainer", workspace, config, true)
-	wrapped := c.observedUp("duplicates-wrapped-selection", c.binary, workspace, config, true, "--profile", profileB)
+	wrapped := c.observedUp("duplicates-wrapped-selection", c.binary, workspace, config, true, "--overlay", profileB)
 
 	c.Equal(wrapped, native)
 	c.Equal(wrapped == first || wrapped == second, true)
@@ -300,11 +300,11 @@ func (parent *campaign) reuseReplacement(t *testing.T) {
 	c.JSON("replacement project/.devcontainer/other.json", replaceDefinition)
 	c.protect("replacement-sources", replaceWorkspace)
 	retained := c.observedUp("replacement-different-config", c.binary, replaceWorkspace,
-		filepath.Join(replaceWorkspace, ".devcontainer/other.json"), false, "--profile", profileA)
-	old := c.observedUp("replacement-original", c.binary, replaceWorkspace, replaceConfig, false, "--profile", profileA)
+		filepath.Join(replaceWorkspace, ".devcontainer/other.json"), false, "--overlay", profileA)
+	old := c.observedUp("replacement-original", c.binary, replaceWorkspace, replaceConfig, false, "--overlay", profileA)
 
 	replacement := c.observedUp("replacement-explicit", c.binary, replaceWorkspace, replaceConfig, false,
-		"--profile", profileB, "--remove-existing-container")
+		"--overlay", profileB, "--remove-existing-container")
 
 	c.Equal(replacement == old, false)
 	c.Equal(c.Run("replacement-installed-bytes", "podman", "exec", replacement, "cat", "/usr/local/share/native-feature-markers"), "common:new\n")

@@ -35,7 +35,7 @@ func openCampaign(t *testing.T, directory string) *campaign {
 	c := &campaign{Lab: l, binary: l.Binary(""), image: "localhost/" + l.Owner + "-project:latest",
 		root: os.Getenv("FEATURE_REGISTRY") + "/native-proof"}
 
-	required, err := os.ReadFile(filepath.Join(l.Repo, "components/profiles/internal/core/devcontainer-cli-version.txt"))
+	required, err := os.ReadFile(filepath.Join(l.Repo, "components/overlayprofiles/internal/core/devcontainer-cli-version.txt"))
 
 	labtest.Must(t, err)
 	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), strings.TrimSpace(string(required)))

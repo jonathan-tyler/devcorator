@@ -78,14 +78,15 @@ func (l *Lab) observeUp(binary, phase, project, profile string) (NativeResult, e
 		return NativeResult{}, err
 	}
 
-	before, err := l.observedTarget(phase+"-before", project, profile)
+	sourceConfig := filepath.Join(project, ".devcontainer/devcontainer.json")
+	before, err := l.observedTarget(phase+"-before", project, sourceConfig)
 
 	if err != nil {
 		return NativeResult{}, err
 	}
 
 	// Explicit selectors bind this consumer to its owned project and ordinary definition.
-	arguments := []string{"up", "--workspace-folder", project, "--config", filepath.Join(project, ".devcontainer/devcontainer.json"), "--profile", profile}
+	arguments := []string{"up", "--workspace-folder", project, "--config", sourceConfig, "--overlay", profile}
 	file, err := os.OpenFile(l.Path("native-arguments.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 
 	Must(l.T, err)
@@ -108,7 +109,7 @@ func (l *Lab) observeUp(binary, phase, project, profile string) (NativeResult, e
 		return NativeResult{}, fmt.Errorf("%s: missing successful exact native target identity", phase)
 	}
 
-	after, err := l.observedTarget(phase+"-after", project, profile)
+	after, err := l.observedTarget(phase+"-after", project, sourceConfig)
 
 	if err != nil {
 		return NativeResult{}, err
@@ -134,9 +135,9 @@ func exactContainerID(id string) bool {
 	return len(id) == 64 && err == nil && strings.ToLower(id) == id
 }
 
-func (l *Lab) observedTarget(phase, project, profile string) (NativeResult, error) {
+func (l *Lab) observedTarget(phase, project, sourceConfig string) (NativeResult, error) {
 	ids := strings.Fields(l.Run(phase+"-select", "podman", "ps", "-aq", "--no-trunc",
-		"--filter", "label=devcontainer.local_folder="+project, "--filter", "label=devcorator.profile="+profile))
+		"--filter", "label=devcontainer.local_folder="+project, "--filter", "label=devcontainer.config_file="+sourceConfig))
 
 	if len(ids) == 0 {
 		return NativeResult{}, nil
@@ -161,7 +162,7 @@ func (l *Lab) observedTarget(phase, project, profile string) (NativeResult, erro
 	workspace := labels["devcorator.effective"]
 	config := labels["devcorator.effective-config"]
 
-	if labels["devcontainer.local_folder"] != project || labels["devcorator.profile"] != profile ||
+	if labels["devcontainer.local_folder"] != project || labels["devcontainer.config_file"] != sourceConfig ||
 		container.Config.User != "nonroot" || !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace ||
 		!strings.HasPrefix(workspace, l.Path("tmp")+string(filepath.Separator)) ||
 		config != filepath.Join(workspace, ".devcontainer", "devcontainer.json") {
@@ -213,18 +214,25 @@ func (l *Lab) Target(phase, id, workspace string) Container {
 	return container
 }
 
-// ProfileCleanup selects only this invocation's unique synthetic profile; exact IDs are logged.
+// ProfileCleanup selects only this invocation's owned project definition; exact IDs are logged.
 // It also catches a target created just before a failed native response.
-func (l *Lab) ProfileCleanup(profile, image string) {
+func (l *Lab) ProfileCleanup(project, image string) {
 	l.T.Helper()
 
-	ids := strings.Fields(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.profile="+profile))
+	sourceConfig := filepath.Join(project, ".devcontainer/devcontainer.json")
+	ids := strings.Fields(l.Cleanup("podman", "ps", "-aq", "--no-trunc",
+		"--filter", "label=devcontainer.local_folder="+project, "--filter", "label=devcontainer.config_file="+sourceConfig))
 
 	for _, id := range ids {
+		if !exactContainerID(id) {
+			l.T.Errorf("refusing to remove inexact target %q", id)
+			continue
+		}
+
 		l.Cleanup("podman", "rm", "-f", id)
 		l.Equal(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id), "")
 		l.T.Logf("owned target removed: %s", id)
 	}
 
-	l.Cleanup("podman", "image", "untag", image)
+	l.Cleanup("podman", "image", "untag", image, image)
 }

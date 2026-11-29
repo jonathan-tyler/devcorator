@@ -19,7 +19,7 @@ func TestExecOptionBoundariesPreserveOpaqueChild(t *testing.T) {
 		{"--mountWorkspaceGitRoot"},
 		{"--mount-workspace-git-root=false"},
 		{"--mount-workspace-git-root", "false"},
-		{"--remote-env", "VALUE=with spaces", "--remote-env=--profile=not-selected"},
+		{"--remote-env", "VALUE=with spaces", "--remote-env=--overlay=not-selected"},
 		{"--allow-cross-origin-auth-host", "registry.test=auth.test"},
 		{"--allow-cross-origin-auth-host=registry.test=auth.test"},
 		{"--remote-env", "-1"},
@@ -111,9 +111,9 @@ func TestNativeInvalidOptionsRemainDelegated(t *testing.T) {
 	}
 
 	// No endpoint observation is a distinct oracle from a native failure status.
-	command, path := controlledCommand(t, binary, "build", "--profile")
+	command, path := controlledCommand(t, binary, "build", "--overlay")
 
-	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "--profile requires a value") {
+	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "--overlay requires a value") {
 		t.Fatalf("missing wrapper value accepted: %v %s", err, output)
 	}
 
@@ -151,16 +151,37 @@ func TestNativeEmptyPathValuesReachNative(t *testing.T) {
 	}
 }
 
-func TestNativeSelectorValuesAndGenuineProfileEffects(t *testing.T) {
+func TestLegacyProfileOptionIsNotAWrapperSelector(t *testing.T) {
+	binary := forwardingBinary(t)
+	command, observation := controlledCommand(t, binary, "read-configuration", "--profile", "./legacy")
+	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"ordinary-image"}`)
+	projectFile(t, command.Dir, "legacy/devcontainer.json", `{"features":{"example.test/features/legacy:1":true}}`)
+	command.Env = append(command.Env, "ENDPOINT_EXIT=41")
+	output, err := command.CombinedOutput()
+	exit, exited := err.(*exec.ExitError)
+
+	if !exited || exit.ExitCode() != 41 || !strings.Contains(string(output), "native diagnostics") {
+		t.Fatalf("legacy option was not delegated: %v %s", err, output)
+	}
+
+	want := []string{"read-configuration", "--docker-path", "podman", "--docker-compose-path", "podman-compose", "--profile", "./legacy"}
+	got := observe(t, observation)
+
+	if !slices.Equal(got.Args, want) || len(got.Features) != 0 {
+		t.Fatalf("legacy option was interpreted by the wrapper: %+v", got)
+	}
+}
+
+func TestNativeSelectorValuesAndGenuineOverlayProfileEffects(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, selected := range []bool{false, true} {
 		t.Run(map[bool]string{false: "native values only", true: "genuine selector"}[selected], func(t *testing.T) {
-			args := []string{"read-configuration", "--user-data-folder=--profile=not-selected", "--remote-env=--additional-features=not-json"}
+			args := []string{"read-configuration", "--user-data-folder=--overlay=not-selected", "--remote-env=--additional-features=not-json"}
 			profile := t.TempDir()
 
 			if selected {
-				args = append(args, "--profile", profile)
+				args = append(args, "--overlay", profile)
 			}
 
 			command, path := controlledCommand(t, binary, args...)
@@ -187,7 +208,7 @@ func TestNativeSelectorValuesAndGenuineProfileEffects(t *testing.T) {
 				}
 			}
 
-			if slices.Contains(got.Args, "--profile") {
+			if slices.Contains(got.Args, "--overlay") {
 				t.Fatalf("genuine selector was not extracted: %q", got.Args)
 			}
 

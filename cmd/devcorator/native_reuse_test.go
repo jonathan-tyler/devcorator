@@ -141,7 +141,7 @@ func TestNativeUpOutcomeCorrelation(t *testing.T) {
 		"exact before legacy", "legacy behind other config", "legacy replacement false", "removing candidate", "profile override identity", "synthetic profile",
 	} {
 		t.Run(name, func(t *testing.T) {
-			command, observation, state := controlledUp(t, binary, "--profile", "./profile")
+			command, observation, state := controlledUp(t, binary, "--overlay", "./profile")
 			config := filepath.Join(command.Dir, ".devcontainer.json")
 			container := nativeState("controlled-container", command.Dir, config, "running")
 			scenario := engineScenario{Before: []engineContainer{container}, After: []engineContainer{container}}
@@ -153,10 +153,10 @@ func TestNativeUpOutcomeCorrelation(t *testing.T) {
 			case "native stopped":
 				scenario.Before[0].State.Status = "exited"
 			case "same profile", "different profile":
-				scenario.Before[0].Config.Labels["devcorator.profile"] = filepath.Join(command.Dir, "profile")
+				scenario.Before[0].Config.Labels["devcorator.overlay_profile_folder"] = filepath.Join(command.Dir, "profile")
 
 				if name == "different profile" {
-					scenario.Before[0].Config.Labels["devcorator.profile"] = "/another/profile"
+					scenario.Before[0].Config.Labels["devcorator.overlay_profile_folder"] = "/another/profile"
 				}
 			case "changed content":
 				projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{"example.test/features/changed:2":true}}`)
@@ -368,7 +368,7 @@ func TestNativeUpOutcomeCorrelation(t *testing.T) {
 				t.Fatalf("unexpected replacement effect: %s", log)
 			}
 
-			if strings.Contains(args, "devcorator.profile=") || strings.Contains(args, "devcorator.source-config=") {
+			if strings.Contains(args, "devcorator.overlay_profile_folder=") || strings.Contains(args, "devcorator.source-config=") {
 				t.Fatalf("wrapper context added identity axes: %q", observed.Args)
 			}
 
@@ -388,7 +388,7 @@ func nativeState(id, workspace, config, status string) engineContainer {
 
 func TestNativeUpReportsCorrelatedReuseWithoutChangingIdentity(t *testing.T) {
 	binary := forwardingBinary(t)
-	command, observation := controlledCommand(t, binary, "up", "--profile", "./profile")
+	command, observation := controlledCommand(t, binary, "up", "--overlay", "./profile")
 	projectFile(t, command.Dir, ".devcontainer.json", `{"image":"synthetic","workspaceFolder":"/different/path"}`)
 	projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
 	bin := strings.TrimPrefix(command.Env[0], "PATH=")
@@ -427,7 +427,7 @@ func TestNativeUpReportsCorrelatedReuseWithoutChangingIdentity(t *testing.T) {
 	observed := observe(t, observation)
 	args := strings.Join(observed.Args, "|")
 
-	if !strings.Contains(args, "--id-label|devcontainer.local_folder="+command.Dir) || !strings.Contains(args, "--id-label|devcontainer.config_file="+config) || strings.Contains(args, "devcorator.profile=") {
+	if !strings.Contains(args, "--id-label|devcontainer.local_folder="+command.Dir) || !strings.Contains(args, "--id-label|devcontainer.config_file="+config) || strings.Contains(args, "devcorator.overlay_profile_folder=") {
 		t.Fatalf("profile or temporary config became identity: %q", observed.Args)
 	}
 }
@@ -440,7 +440,7 @@ func TestCommandsWithoutInstanceSelectionDoNotProbeOrWarnAboutReuse(t *testing.T
 			options := []string{}
 
 			if operation == "build" || operation == "read-configuration" {
-				options = []string{"--profile", "./profile"}
+				options = []string{"--overlay", "./profile"}
 			}
 
 			command, _, state := controlledUp(t, binary, options...)

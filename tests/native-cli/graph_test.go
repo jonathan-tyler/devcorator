@@ -78,7 +78,7 @@ func (parent *campaign) graph(t *testing.T) {
 
 		if mode == "wrapped" {
 			program = c.binary
-			args = []string{"--profile", profile}
+			args = []string{"--overlay", profile}
 		}
 
 		id := c.start("graph-"+mode, program, project, args...)
@@ -121,7 +121,7 @@ func (parent *campaign) graph(t *testing.T) {
 
 			if mode == "wrapped" {
 				program = c.binary
-				args = append(args[:len(args)-2], "--profile", profile)
+				args = append(args[:len(args)-2], "--overlay", profile)
 			}
 
 			c.protect(name, project, profile)

@@ -13,7 +13,7 @@ func TestOverrideContentsKeepSourceRelativeInputsAndLockfile(t *testing.T) {
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
-			command, observation, state := controlledUp(t, binary, "--profile", "./profile")
+			command, observation, state := controlledUp(t, binary, "--overlay", "./profile")
 			command.Args[1] = operation
 			source := projectFile(t, command.Dir, ".devcontainer/named/devcontainer.json", `{"image":"source-image","features":{"example.test/features/shared:1":{"mode":"source"}}}`)
 			override := projectFile(t, command.Dir, "other/override.json", `{"build":{"dockerfile":"Containerfile","context":"."},"features":{"./local":{},"example.test/features/shared:1":{"mode":"override"}}}`)
@@ -72,7 +72,7 @@ func TestOverrideOnlyUsesNativeDefaultSourceLocation(t *testing.T) {
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
-			command, observation, state := controlledUp(t, binary, "--profile", "./profile")
+			command, observation, state := controlledUp(t, binary, "--overlay", "./profile")
 			command.Args[1] = operation
 
 			if err := os.Remove(filepath.Join(command.Dir, ".devcontainer.json")); err != nil {

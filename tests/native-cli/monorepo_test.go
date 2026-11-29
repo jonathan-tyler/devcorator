@@ -97,7 +97,7 @@ func (parent *campaign) monorepoParentBuilds(t *testing.T) {
 
 				if mode == "wrapped" {
 					program = c.binary
-					args = append(args, "--profile", relative(t, caller, profile))
+					args = append(args, "--overlay", relative(t, caller, profile))
 				} else {
 					args = append(args, "--no-lockfile")
 				}
@@ -126,7 +126,7 @@ func (parent *campaign) monorepoParentBuilds(t *testing.T) {
 				c.Equal(container.Config.Labels["devcontainer.local_folder"], fixture.project)
 				c.Equal(container.Config.Labels["devcorator.test-consumer"], c.Owner)
 				// Explicit native lookup labels must not gain a profile identity axis.
-				c.Equal(container.Config.Labels["devcorator.profile"], "")
+				c.Equal(container.Config.Labels["devcorator.overlay_profile_folder"], "")
 				c.Equal(strings.TrimSpace(c.Run(name+"-state", "podman", "inspect", "--format", "{{.Id}} {{.State.Status}}", result.ContainerID)), result.ContainerID+" running")
 				c.Run(name+"-image", "podman", "image", "inspect", container.Image)
 

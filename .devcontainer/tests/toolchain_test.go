@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 func command(t *testing.T, name string, args ...string) string {
@@ -78,8 +78,8 @@ func TestToolchainCompilesAndRuns(t *testing.T) {
 }
 
 func TestInstalledCLIMatchesAdmission(t *testing.T) {
-	if installed := command(t, "devcontainer", "--version"); installed != profiles.SupportedDevContainerCLI() {
-		t.Fatalf("installed CLI %q differs from admitted %q", installed, profiles.SupportedDevContainerCLI())
+	if installed := command(t, "devcontainer", "--version"); installed != overlayprofiles.SupportedDevContainerCLI() {
+		t.Fatalf("installed CLI %q differs from admitted %q", installed, overlayprofiles.SupportedDevContainerCLI())
 	}
 }
 
