@@ -442,7 +442,12 @@ func TestRunWithOverlayPreservesCommandAndOwnership(t *testing.T) {
 			command.Stdin = strings.NewReader("from stdin\n")
 			command.Stdout, command.Stderr = &stdout, &stderr
 
-			requireFreshStatus(t, command.Run(), 27, stderr.Bytes())
+			err := command.Run()
+			var exit *exec.ExitError
+
+			if !errors.As(err, &exit) || exit.ExitCode() != 27 {
+				t.Fatalf("child status changed: %v; stderr=%q", err, &stderr)
+			}
 
 			if stdout.String() != "from stdin\n" || stderr.String() != "child stderr\n" {
 				t.Fatalf("streams changed: stdout=%q stderr=%q", &stdout, &stderr)
@@ -486,18 +491,25 @@ func TestRunWithOverlayPreservesCommandAndOwnership(t *testing.T) {
 						boundary < 0 || !slices.Equal(event.Args[boundary+1:], child) {
 						t.Fatalf("wrong exec target or child argv: %+v", event)
 					}
+
+					t.Logf("exec ID=%s child argv=%q", optionValue(event.Args, "--container-id"), event.Args[boundary+1:])
 				case "stop", "rm":
 					if event.Tool != "podman" || !slices.Equal(event.Args, []string{event.Args[0], freshID}) {
 						t.Fatalf("wrong disposition target or options: %+v", event)
 					}
 
 					actions = append(actions, event.Args[0])
+					t.Logf("runtime %q", event.Args)
 				}
 			}
 
 			if execCount != 1 || !slices.Equal(actions, scenario.actions) {
 				t.Fatalf("unexpected exec count or disposition: exec=%d actions=%q", execCount, actions)
 			}
+
+			t.Logf("native image=%q features=%v; stdout=%q stderr=%q exit=%d",
+				definition.Image, definition.Features, stdout.String(), stderr.String(), exit.ExitCode())
+			t.Logf("unrelated ID=%s still running and never targeted; owned targets remaining=%d", existingRunID, len(targets))
 		})
 	}
 }
