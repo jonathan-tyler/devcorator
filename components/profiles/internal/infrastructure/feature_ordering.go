@@ -90,6 +90,17 @@ func rewriteFeatureOrdering(directory string, references map[string]string) erro
 		return nil
 	}
 
+	info, err := os.Stat(path)
+
+	if err != nil {
+		return err
+	}
+
+	// Replace the owned staged file rather than truncating a potentially read-only copy.
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+
 	rewritten.Write(data[copied:])
-	return os.WriteFile(path, rewritten.Bytes(), 0600)
+	return os.WriteFile(path, rewritten.Bytes(), info.Mode().Perm())
 }
