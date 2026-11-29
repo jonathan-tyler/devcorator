@@ -97,7 +97,7 @@ func TestOverlayProfileHelpScope(t *testing.T) {
 		{[]string{"build", "--help"}, true},
 		{[]string{"read-configuration", "--help"}, true},
 		{[]string{"exec", "--help"}, false},
-		{[]string{"run", "--help"}, false},
+		{[]string{"run", "--help"}, true},
 	} {
 		command := exec.Command(binary, scenario.args...)
 		command.Env = []string{"PATH=/nonexistent", "HOME=" + t.TempDir()}
