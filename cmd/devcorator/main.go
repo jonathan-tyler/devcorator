@@ -51,15 +51,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	_, err := io.WriteString(stdout, `Devcorator — Development environment decoration.
 
 Usage: devcorator <devcontainer command> [native options]
-       devcorator <up|build|read-configuration> [--pick] [--profile DIR] [native options]
-       devcorator run [--rm] [--pick] [--profile DIR] [native up options] -- COMMAND [ARGS...]
+       devcorator <up|build|read-configuration> [--pick] [--overlay DIR] [native options]
+       devcorator run [--rm] [--pick] [--overlay DIR] [native up options] -- COMMAND [ARGS...]
        devcorator list [--workspace-folder DIR] [--all] [--json]
        devcorator <stop|down|exec> [--pick] [--workspace-folder DIR] [--config FILE] [--container-id ID] [options]
        devcorator registry <build|start|stop|status> [options]
 
 Ordinary calls use native configuration lookup without selection UI.
---pick assists unresolved configuration, profile or existing-container choices using stdin/stderr terminals.
---profile DIR selects a Feature profile; explicit selectors bypass their respective choices.
+--pick assists unresolved configuration, overlay profile or existing-container choices using stdin/stderr terminals.
+--overlay DIR applies an overlay profile with native Features and optional mounts; explicit selectors bypass their respective choices.
 Forwards the installed supported Dev Container CLI command surface without a shell.
 Workspace lifecycle selects inspected instances; exec forwards using the selected exact ID.
 Ambiguous lifecycle calls require --pick or explicit selectors such as --container-id for scripts.

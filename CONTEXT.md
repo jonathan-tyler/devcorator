@@ -31,5 +31,6 @@ A configuration and the adjacent resources needed to materialize it. It is disti
 from the effective configuration and the resulting container.
 
 **Overlay profile**:
-Selectable personal customization expressed as native Features. A separate ordinary
-Dev Container definition supplies the environment.
+A selectable customization containing native Features, optional native runtime mounts
+and an optional display name. A separate ordinary Dev Container definition supplies
+the environment.

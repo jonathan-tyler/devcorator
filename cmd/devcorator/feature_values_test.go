@@ -29,7 +29,7 @@ func TestFeatureValuesReachNativeConsumer(t *testing.T) {
 				fragment := `{"features":` + values + `}`
 
 				if source != "additional" {
-					command.Args = append(command.Args, "--profile", profile)
+					command.Args = append(command.Args, "--overlay", profile)
 					projectFile(t, profile, "devcontainer.json", fragment)
 				}
 
@@ -44,7 +44,7 @@ func TestFeatureValuesReachNativeConsumer(t *testing.T) {
 				settings := filepath.Join(strings.TrimPrefix(command.Env[2], "XDG_CONFIG_HOME="), "devcorator", "config.jsonc")
 				sources := map[string]string{config: project,
 					filepath.Join(command.Dir, ".devcontainer-lock.json"): lock,
-					settings: `{"profilesDirectory":"unused"}`}
+					settings: `{"overlayProfilesDirectory":"unused"}`}
 
 				if source != "additional" {
 					sources[filepath.Join(profile, "devcontainer.json")] = fragment
@@ -249,7 +249,7 @@ func TestFeatureInputFailuresHaveNoEffects(t *testing.T) {
 		{name: "profile array", profile: `{"features":[]}`, diagnostic: "features must be an object"},
 		{name: "profile scalar", profile: `{"features":42}`, diagnostic: "features must be an object"},
 		{name: "profile malformed", profile: `{"features":`, diagnostic: "parse"},
-		{name: "profile unsupported field", profile: `{"features":{},"image":"unexpected"}`, diagnostic: "unsupported profile field"},
+		{name: "profile unsupported field", profile: `{"features":{},"image":"unexpected"}`, diagnostic: "unsupported overlay profile field"},
 		{name: "additional null", input: `null`, diagnostic: "requires a JSON object"},
 		{name: "additional array", input: `[]`, diagnostic: "requires a JSON object"},
 		{name: "additional scalar", input: `42`, diagnostic: "requires a JSON object"},
@@ -274,7 +274,7 @@ func TestFeatureInputFailuresHaveNoEffects(t *testing.T) {
 				project = `{"image":"synthetic","features":{}}`
 			}
 
-			command, path := controlledCommand(t, binary, "read-configuration", "--profile", profile, "--additional-features", input)
+			command, path := controlledCommand(t, binary, "read-configuration", "--overlay", profile, "--additional-features", input)
 			sources := map[string]string{
 				filepath.Join(profile, "devcontainer.json"):           fragment,
 				filepath.Join(command.Dir, ".devcontainer.json"):      project,

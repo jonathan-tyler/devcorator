@@ -25,7 +25,7 @@ RUN dnf install -y --setopt=install_weak_deps=False \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
       --home-dir /home/nonroot --shell /bin/bash nonroot
 
-COPY components/profiles/internal/core/devcontainer-cli-version.txt /tmp/devcontainer-version.txt
+COPY components/overlayprofiles/internal/core/devcontainer-cli-version.txt /tmp/devcontainer-version.txt
 RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/cli@$(tr -d '\n' < /tmp/devcontainer-version.txt)" && \
     npm cache clean --force && \
     GOBIN=/usr/local/bin go install golang.org/x/tools/gopls@v0.24.0 && \

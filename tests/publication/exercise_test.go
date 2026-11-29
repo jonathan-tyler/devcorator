@@ -22,7 +22,7 @@ func TestPublicationAndTrust(t *testing.T) {
 
 	provider := l.Path("podman-provider")
 
-	l.Copy(filepath.Join(l.Repo, "components/profiles/internal/infrastructure/podman-provider.sh"), provider)
+	l.Copy(filepath.Join(l.Repo, "components/overlayprofiles/internal/infrastructure/podman-provider.sh"), provider)
 	labtest.Must(t, os.Chmod(provider, 0700))
 	l.Run("base-pull", "podman", "pull", labtest.Base)
 

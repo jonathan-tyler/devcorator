@@ -74,6 +74,31 @@ controlled command tests still cover settings, admission, offline help and wrapp
 composition more exhaustively. This focused comparison is not an upstream grammar
 certification or a replacement for broader Feature/runtime interoperability checks.
 
+### Focused build-input boundaries
+
+Use the same prepared development lab and host-held coordination lock as above.
+The focused run requires the pinned Hummingbird `core-runtime` fixture base
+already present in the local Podman image store. It does not publish Features or
+pull a replacement base. Inside the lab, from the repository root:
+
+```bash
+run=$(mktemp -d "$PWD/tests/output/build-inputs.XXXXXX")
+FEATURE_OUTPUT="$run" FEATURE_OWNER="$(basename "$run")" \
+  bash tests/native-cli/build-inputs.sh
+```
+
+The check compares direct native and wrapped `up` for conflicting ignore files,
+`.dockerignore` alone, and a child context that cannot copy a parent-only file.
+The native CLI and Podman providers execute normally after recording the
+selected context and inspecting wrapper staging for synthetic marker bytes.
+The driver probes input write access as the lab user and the actual read-only
+target workspace mount. It compares pre- and post-run source snapshots,
+including lockfiles and Git state.
+
+Output under `tests/output/` retains the commands, outcomes, source snapshots,
+staging inventories and exact engine cleanup records. Only owned target
+containers and tags are removed; the lab must be stopped separately by exact ID.
+
 ### Full interoperability campaign
 
 Ignored `tests/output/` contains the effective lab configuration, exact subject ID,

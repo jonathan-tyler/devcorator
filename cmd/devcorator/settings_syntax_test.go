@@ -51,7 +51,7 @@ func TestSettingsSyntaxContract(t *testing.T) {
 				}
 			}
 
-			command := exec.Command(binary, "up", "--workspace-folder", workspace, "--profile", profile)
+			command := exec.Command(binary, "up", "--workspace-folder", workspace, "--overlay", profile)
 			command.Env = []string{"HOME=" + t.TempDir(), "XDG_CONFIG_HOME=" + root, "PATH=/nonexistent"}
 			output, err := command.CombinedOutput()
 			exit, ok := err.(*exec.ExitError)

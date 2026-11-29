@@ -2,7 +2,7 @@
 
 Use `list`, `stop`, `down` and `exec` to inspect or act on one existing
 single-container workspace. These commands do not create an environment, install
-profiles, select a profile, or remember a previous choice.
+overlay profiles, select an overlay profile, or remember a previous choice.
 
 ```console
 devcorator list --json
@@ -100,8 +100,9 @@ devcorator run --config /absolute/checkout/.devcontainer.json -- printf '%s\n' -
 
 Put all child arguments after `--`. Devcorator does not add a shell. Use the
 ordinary native configuration selectors and runtime settings, or pass
-`--profile DIR` for customization. `--pick` requires stdin and stderr terminals and resolves
-the project configuration before the profile; canceling does not launch anything.
+`--overlay DIR` to apply an [overlay profile](overlay-profile-application.md) to the
+ordinary definition. `--pick` requires stdin and stderr terminals and resolves the
+project configuration before the overlay profile; canceling does not launch anything.
 
 Each run has its own identity, separate from ordinary workspace selection. A
 fixed Podman name already in use fails; the run does not take over the existing

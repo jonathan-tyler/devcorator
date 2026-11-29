@@ -96,7 +96,7 @@ case "$1" in
 esac
 `, 0700)
 
-			args := []string{"up", "--workspace-folder", workspace, "--config", filepath.Join(workspace, ".devcontainer.json"), "--profile", profile}
+			args := []string{"up", "--workspace-folder", workspace, "--config", filepath.Join(workspace, ".devcontainer.json"), "--overlay", profile}
 			command := exec.Command(binary, args...)
 			command.Env = []string{"HOME=" + home, "PATH=" + bin}
 
@@ -142,7 +142,7 @@ func TestAuthOverrideIsUnsupported(t *testing.T) {
 	}
 
 	for _, option := range [][]string{{"--auth-secret", "selected"}, {"--auth-secret="}, {"--auth-secret=selected"}} {
-		args := append([]string{"up", "--workspace-folder", t.TempDir(), "--profile", t.TempDir()}, option...)
+		args := append([]string{"up", "--workspace-folder", t.TempDir(), "--overlay", t.TempDir()}, option...)
 		command := exec.Command(binary, args...)
 		command.Env = []string{"HOME=" + t.TempDir(), "XDG_CONFIG_HOME=" + t.TempDir(), "PATH=/nonexistent"}
 		output, err := command.CombinedOutput()

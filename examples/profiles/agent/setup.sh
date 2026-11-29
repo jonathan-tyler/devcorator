@@ -9,10 +9,10 @@ fi
 
 selected=$(realpath -e -- "$1")
 source_dir=$(realpath -e -- "$(dirname -- "${BASH_SOURCE[0]}")")
-profile="$selected/profiles/agent"
+profile="$selected/overlay-profiles/agent"
 
 # Validate every destination before copying anything. Existing settings are never merged or replaced.
-for relative in config.jsonc profiles profiles/agent; do
+for relative in config.jsonc overlay-profiles overlay-profiles/agent; do
   destination="$selected/$relative"
 
   if [[ -L "$destination" || ( -e "$destination" && "$relative" != config.jsonc && ! -d "$destination" ) ||
@@ -65,4 +65,4 @@ if [[ ! -e "$selected/config.jsonc" ]]; then
   (set -o noclobber; printf '{}\n' > "$selected/config.jsonc")
 fi
 
-printf 'Synthetic agent profile ready: %s\nSelect explicitly with --profile; no environment was modified.\n' "$profile"
+printf 'Synthetic agent profile ready: %s\nSelect explicitly with --overlay; no environment was modified.\n' "$profile"

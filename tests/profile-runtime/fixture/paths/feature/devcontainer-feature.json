@@ -1,0 +1,8 @@
+{
+  "id": "path-resource",
+  "version": "1.0.0",
+  "name": "Synthetic path resource",
+  "options": {
+    "kind": { "type": "string", "default": "profile" }
+  }
+}

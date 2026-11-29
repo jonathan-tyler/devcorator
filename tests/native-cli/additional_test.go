@@ -19,7 +19,7 @@ func (parent *campaign) additional(t *testing.T) {
 
 	labtest.Must(t, err)
 	c.protect("additional", project, profile)
-	options := []string{"--profile", relative(t, c.Repo, profile), "--additional-features", string(additional), "--additional-features", string(additional)}
+	options := []string{"--overlay", relative(t, c.Repo, profile), "--additional-features", string(additional), "--additional-features", string(additional)}
 	read := []string{"read-configuration", "--workspace-folder", relative(t, c.Repo, project), "--include-features-configuration"}
 	read = append(read, options...)
 	out, diagnostics, err := c.Command(labtest.Context(), "additional-read", c.binary, read...)
@@ -61,7 +61,7 @@ func (parent *campaign) additional(t *testing.T) {
 
 	labtest.Must(t, err)
 	c.Reject("additional-conflict", "conflicting", c.binary, "build", "--workspace-folder", project,
-		"--profile", profile, "--additional-features", string(conflict))
+		"--overlay", profile, "--additional-features", string(conflict))
 	c.Setenv("TERM", "xterm")
 	c.terminalWarning(read)
 	var structured map[string]any

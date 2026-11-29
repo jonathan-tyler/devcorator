@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 type processObservation struct {
@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 		}
 
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
-			fmt.Println(profiles.SupportedDevContainerCLI())
+			fmt.Println(overlayprofiles.SupportedDevContainerCLI())
 			os.Exit(0)
 		}
 
@@ -137,6 +137,13 @@ func TestMain(m *testing.M) {
 			}
 		}
 
+		if log := os.Getenv("BUILD_OBSERVATIONS"); log != "" {
+			if err := recordBuildCall(log, observation); err != nil {
+				fmt.Fprintf(os.Stderr, "controlled build observation: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		data, _ := json.Marshal(observation)
 		_ = os.WriteFile(os.Getenv("OBSERVATION"), data, 0600)
 
@@ -175,15 +182,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
+func TestOverlayProfileOperationsStageLocalFeaturesAndPreserveSources(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"up", "build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
 			profile := t.TempDir()
-			command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", `{"https://example.test/extra.tgz?version=1":true,"./extra":{}}`)
+			command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--overlay", profile, "--additional-features", `{"https://example.test/extra.tgz?version=1":true,"./extra":{}}`)
 			bin := strings.TrimPrefix(command.Env[0], "PATH=")
-			podman, err := os.ReadFile(filepath.Join("..", "..", "components", "profiles", "tests", "fixtures", "native-tools", "podman"))
+			podman, err := os.ReadFile(filepath.Join("..", "..", "components", "overlayprofiles", "tests", "fixtures", "native-tools", "podman"))
 
 			if err != nil {
 				t.Fatal(err)
@@ -331,13 +338,13 @@ func forwardingBinary(t *testing.T) string {
 	return binary
 }
 
-func TestProfileNativeReferenceFailurePreservesStreamsAndStatus(t *testing.T) {
+func TestOverlayProfileNativeReferenceFailurePreservesStreamsAndStatus(t *testing.T) {
 	binary := forwardingBinary(t)
 
 	for _, operation := range []string{"build", "read-configuration"} {
 		t.Run(operation, func(t *testing.T) {
 			profile := t.TempDir()
-			command, path := controlledCommand(t, binary, operation, "--profile", profile,
+			command, path := controlledCommand(t, binary, operation, "--overlay", profile,
 				"--native-option=unchanged", "--additional-features", `{"https://example.test/not-an-archive":{}}`)
 			project := `{"image":"example.test/project:1"}`
 			config := filepath.Join(command.Dir, ".devcontainer.json")
@@ -505,7 +512,7 @@ func forwardedSignal(t *testing.T, operation string) {
 		command, _ = controlledCommand(t, binary, operation)
 	} else if operation == "profile up" {
 		var state string
-		command, _, state = controlledUp(t, binary, "--profile", "./profile")
+		command, _, state = controlledUp(t, binary, "--overlay", "./profile")
 		data, _ := json.Marshal(engineScenario{})
 
 		if err := os.WriteFile(state, data, 0600); err != nil {
@@ -579,7 +586,7 @@ func TestFeatureNormalizationAndProjectPrecedence(t *testing.T) {
 						input = fmt.Sprintf(`{%q:{"mode":"conflict"}}`, shared)
 					}
 
-					command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--profile", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
+					command, path := controlledCommand(t, binary, operation, "--config", "./.devcontainer.json", "--overlay", profile, "--additional-features", input, "--additional-features={\"example.test/features/other:2\":true}")
 					config := filepath.Join(command.Dir, ".devcontainer.json")
 					project := fmt.Sprintf(`{"image":"example.test/image:1","features":{%q:{"mode":"project"}}}`, shared)
 

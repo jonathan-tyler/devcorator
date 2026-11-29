@@ -27,7 +27,10 @@ type inspected struct {
 		ExitCode                      int
 	}
 	Config struct{ Labels map[string]string }
-	Mounts []struct{ Source, Destination string }
+	Mounts []struct {
+		Type, Name, Source, Destination string
+		RW                              bool
+	}
 }
 
 type scene struct {
@@ -50,19 +53,62 @@ func TestWorkspaceLifecycle(t *testing.T) {
 
 	binary := l.Binary("")
 	image := "localhost/" + l.Owner + ":latest"
+	alias := "localhost/" + l.Owner + "-alias:latest"
+	tagFilter := func(tag string) []string {
+		return []string{"images", "-q", "--no-trunc", "--filter", "reference=" + tag}
+	}
 
 	l.Run("engine-version", "podman", "version")
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
 	l.Run("cli-version", "devcontainer", "--version")
+	l.Equal(l.Run("initial-fixture-tag", "podman", tagFilter(image)...), "")
+	l.Equal(l.Run("initial-fixture-alias", "podman", tagFilter(alias)...), "")
+
+	t.Cleanup(func() {
+		fixtureID := l.Cleanup("podman", tagFilter(image)...)
+		aliasID := l.Cleanup("podman", tagFilter(alias)...)
+
+		if fixtureID == "" && aliasID == "" {
+			return
+		}
+
+		// Omitting the explicit tag would remove other names on the same image.
+		if fixtureID != "" {
+			l.Cleanup("podman", "image", "untag", fixtureID, image)
+		}
+
+		remaining := l.Cleanup("podman", tagFilter(image)...)
+		survivingAlias := l.Cleanup("podman", tagFilter(alias)...)
+
+		if aliasID != "" && survivingAlias == aliasID {
+			l.Cleanup("podman", "image", "untag", aliasID, alias)
+		}
+
+		finalAlias := l.Cleanup("podman", tagFilter(alias)...)
+
+		l.JSON("image-cleanup.json", map[string]string{
+			"removedTag": image, "originalImageID": fixtureID, "remainingTagImageID": remaining,
+			"alias": alias, "aliasBefore": aliasID, "aliasAfterTagRemoval": survivingAlias, "aliasAfterOwnCleanup": finalAlias,
+		})
+		l.Equal(remaining, "")
+		l.Equal(survivingAlias, aliasID)
+		l.Equal(finalAlias, "")
+	})
+
 	l.Run("fixture-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
 	l.Run("fixture-image", "podman", "image", "inspect", image)
-	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image) })
+	l.Run("fixture-alias", "podman", "image", "tag", image, alias)
+	fixtureID := l.Run("fixture-tag-id", "podman", tagFilter(image)...)
+
+	l.Equal(len(strings.TrimSpace(fixtureID)) > 0, true)
+	l.Equal(l.Run("fixture-alias-id", "podman", tagFilter(alias)...), fixtureID)
 
 	for _, test := range []struct {
 		name string
 		run  func(*scene)
 	}{
 		{"Inventory", inventory},
+		{"Overlapping", overlapping},
 		{"Selectors", selectors},
 		{"Actions", actions},
 		{"Exec", execute},
@@ -97,6 +143,7 @@ func (s *scene) command(label, cwd string, args ...string) (string, string, erro
 	l := *s.Lab
 
 	l.Repo = cwd
+	s.T.Logf("%s: caller=%q argv=%q", label, cwd, args)
 	return l.Command(labtest.Context(), s.name(label), s.binary, args...)
 }
 
@@ -108,7 +155,7 @@ func (s *scene) ok(label, cwd string, args ...string) string {
 		s.T.Fatalf("%s: %v stdout=%q stderr=%q", label, err, out, diagnostics)
 	}
 
-	for _, unexpected := range []string{"Select profile", "Select project", "warning: reusing"} {
+	for _, unexpected := range []string{"Select overlay profile", "Select project", "warning: reusing"} {
 		if strings.Contains(out+diagnostics, unexpected) {
 			s.T.Fatalf("existing-container operation emitted %q", unexpected)
 		}
@@ -117,7 +164,7 @@ func (s *scene) ok(label, cwd string, args ...string) string {
 	return out
 }
 
-func (s *scene) reject(label, cwd string, args ...string) {
+func (s *scene) reject(label, cwd string, args ...string) string {
 	s.T.Helper()
 	before := s.states()
 	out, diagnostics, err := s.command(label, cwd, args...)
@@ -128,6 +175,7 @@ func (s *scene) reject(label, cwd string, args ...string) {
 
 	s.Equal(s.states(), before)
 	s.preserved(label)
+	return diagnostics
 }
 
 func (s *scene) inspect(id string) inspected {
@@ -206,7 +254,7 @@ func (s *scene) prepare() {
 	s.Setenv("DOCKER_CONFIG", s.Path("docker"))
 	s.Setenv("REGISTRY_AUTH_FILE", s.Path("auth.json"))
 	s.Write("auth.json", []byte("{}\n"), 0600)
-	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "profilesDirectory": s.Path("absent-profiles")})
+	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "overlayProfilesDirectory": s.Path("absent-profiles")})
 	s.T.Cleanup(s.dispose)
 	s.engine("volume-create", "volume", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.volume)
 	s.volumeCreated = true
@@ -451,7 +499,7 @@ func inventory(s *scene) {
 	s.T.Cleanup(func() { s.Equal(s.Snapshot(a, b, s.Path("profile"), s.Path("settings")), protected) })
 
 	native := s.start("native", "devcontainer", a, config)
-	wrapped := s.start("wrapped", s.binary, b, other, "--profile", s.Path("profile"))
+	wrapped := s.start("wrapped", s.binary, b, other, "--overlay", s.Path("profile"))
 
 	// Native workspace-only lookup can reuse a wrapped subject; specify both canonical labels.
 	shared := s.start("native-shared-config", "devcontainer", b, config,

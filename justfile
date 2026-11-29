@@ -5,7 +5,7 @@ test:
     go test -count=1 ./tests/agent-profile/...
 
 # Inside the authoring environment: seed only missing synthetic profile resources.
-profile-setup $selected="/home/nonroot/.config/devcorator":
+overlay-profile-setup $selected="/home/nonroot/.config/devcorator":
     bash examples/profiles/agent/setup.sh "$selected"
 
 # Inside the development environment: build the native CLI and portable target checker.

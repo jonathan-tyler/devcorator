@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/jonathan-tyler/devcorator/components/lifecycle"
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
-const freshUsage = `Usage: devcorator run [--rm] [--pick] [--profile DIR] [native up options] -- COMMAND [ARGS...]
+const freshUsage = `Usage: devcorator run [--rm] [--pick] [--overlay DIR] [native up options] -- COMMAND [ARGS...]
 
 Create a fresh single-container environment, execute COMMAND and stop the container.
 --rm removes the stopped container, not volumes or writes to the mounted workspace.
@@ -117,7 +117,7 @@ func runFresh(args []string, stdout, stderr io.Writer) int {
 		return reportProcessError(err, stderr)
 	}
 
-	if err := selectProfile(&selected, settings.ProfilesDirectory, stderr); err != nil {
+	if err := selectOverlayProfile(&selected, settings.OverlayProfilesDirectory, stderr); err != nil {
 		return reportProcessError(err, stderr)
 	}
 
@@ -136,23 +136,23 @@ func runFresh(args []string, stdout, stderr io.Writer) int {
 		}
 	}()
 
-	if err := profiles.AdmitInstalledCLI(ctx, stderr); err != nil {
+	if err := overlayprofiles.AdmitInstalledCLI(ctx, stderr); err != nil {
 		return freshExitCode(ctx, err, nil, stderr)
 	}
 
-	request := profiles.ProfilesApplyRequest{
+	request := overlayprofiles.OverlayProfilesApplyRequest{
 		WorkspaceFolder: selected.workspace, Config: selected.config, OverrideConfig: selected.override,
-		ProfileFolder: selected.profile, AdditionalInputs: selected.additional, AuthSecret: settings.AuthSecret,
+		OverlayProfileFolder: selected.overlayProfileFolder, AdditionalInputs: selected.additional, AuthSecret: settings.AuthSecret,
 		DockerPath: selected.engine, DockerComposePath: selected.compose, Arguments: selected.args[1:],
 	}
 
 	component := lifecycle.CreateRuntimeLifecycleComponent(selected.engine, stderr)
-	var environment profiles.FreshEnvironment
+	var environment overlayprofiles.FreshEnvironment
 
 	err, cleanupErr := component.RunFresh(ctx, remove,
 		func(ctx context.Context, label string) (string, bool, error) {
 			var launchErr error
-			environment, launchErr = profiles.LaunchFresh(ctx, request, label, featureDiagnostics{stderr})
+			environment, launchErr = overlayprofiles.LaunchFresh(ctx, request, label, featureDiagnostics{stderr})
 			return environment.ContainerID, environment.AllocationAttempted, launchErr
 		},
 		func(ctx context.Context, id string) error {

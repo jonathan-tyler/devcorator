@@ -21,12 +21,12 @@ func (parent *campaign) commandEffects(t *testing.T) {
 	definition["postStartCommand"] = []string{"sh", "-c", "printf 'started\\n' >> /tmp/explicit-start"}
 	c.JSON("effects project/.devcontainer/devcontainer.json", definition)
 	c.protect("effects-sources", workspace, profileA, profileB)
-	id := c.observedUp("effects-created", c.binary, workspace, config, false, "--profile", profileA, "--skip-post-create")
+	id := c.observedUp("effects-created", c.binary, workspace, config, false, "--overlay", profileA, "--skip-post-create")
 	before := c.inspectSubject("effects-before", id)
 	installed := c.Run("effects-installed-before", "podman", "exec", id, "cat", "/usr/local/share/native-feature-markers")
 	args := []string{"--workspace-folder", workspace, "--config", config, "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false"}
 	read := append([]string{"read-configuration"}, args...)
-	read = append(read, "--profile", profileB, "--include-features-configuration")
+	read = append(read, "--overlay", profileB, "--include-features-configuration")
 	out, diagnostics, err := c.Command(labtest.Context(), "effects-read", c.binary, read...)
 
 	labtest.Must(t, err)
@@ -37,7 +37,7 @@ func (parent *campaign) commandEffects(t *testing.T) {
 	c.Equal(configuration.Configuration.Features[c.ref("common")]["value"], "built")
 	c.noRoutineReuse(diagnostics)
 	build := append([]string{"build"}, args...)
-	build = append(build, "--profile", profileB, "--buildkit=never")
+	build = append(build, "--overlay", profileB, "--buildkit=never")
 	out, diagnostics, err = c.Command(labtest.Context(), "effects-build", c.binary, build...)
 
 	labtest.Must(t, err)

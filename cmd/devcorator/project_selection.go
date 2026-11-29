@@ -5,12 +5,12 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 func selectProject(invocation *invocation, diagnostics io.Writer) error {
 	if invocation.config != "" || invocation.override != "" {
-		if invocation.profile == "" && !invocation.pick && len(invocation.additional) == 0 {
+		if invocation.overlayProfileFolder == "" && !invocation.pick && len(invocation.additional) == 0 {
 			return nil
 		}
 
@@ -26,7 +26,7 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 			workspace = invocation.workspace
 		}
 
-		project, err := profiles.ResolveProject(path, workspace)
+		project, err := overlayprofiles.ResolveProject(path, workspace)
 
 		if err != nil {
 			return err
@@ -40,7 +40,7 @@ func selectProject(invocation *invocation, diagnostics io.Writer) error {
 		return nil
 	}
 
-	projects, issues, err := profiles.DiscoverProjects(invocation.workspace)
+	projects, issues, err := overlayprofiles.DiscoverProjects(invocation.workspace)
 
 	if err != nil {
 		return err

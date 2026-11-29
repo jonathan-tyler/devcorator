@@ -51,7 +51,7 @@ The root `Containerfile` owns the shared `build-base` and tool-equipped
 `development` stages; `.devcontainer/devcontainer.json` selects the latter. Image
 and tool pins live in that source, except the Dev Container CLI baseline: installation and
 the source-independent native executable consume
-`components/profiles/internal/core/devcontainer-cli-version.txt`. RPM repositories are rolling,
+`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`. RPM repositories are rolling,
 so rebuilds are not promised bit-identical. The root `.containerignore` allows
 only the build definition, installed probes and application source/module inputs;
 tests, examples, output, Git state and credentials are not image inputs. The separate
@@ -161,7 +161,7 @@ For verification, change `config` to the verification definition and use it for
 both `up` and `exec`. Keep the selected source stable for the session and recreate
 the subject to change it. Save each returned container ID for exact-ID shutdown.
 
-The selected root, including `config.jsonc` and sibling `profiles/`, is mounted at
+The selected root, including `config.jsonc` and sibling `overlay-profiles/`, is mounted at
 `/home/nonroot/.config/devcorator` with `XDG_CONFIG_HOME=/home/nonroot/.config`.
 Mounting the whole selected root preserves profile-relative resources. Authoring
 writes there change the host source; verification writes through that mount fail.
@@ -196,7 +196,7 @@ argument), e.g., the coordination-file override above. Keep named security, user
 and mount properties intact when supplying one.
 Stop and retain owned labs from the host as described under scoped cleanup.
 
-Inside authoring, `just profile-setup` delegates to
+Inside authoring, `just overlay-profile-setup` delegates to
 `bash examples/profiles/agent/setup.sh /home/nonroot/.config/devcorator`. It seeds
 missing synthetic resources without replacing existing settings or conflicts.
 Use synthetic input, not personal settings or authentication, for automated proof.
@@ -216,10 +216,10 @@ directory under this checkout's `tests/output/`, run:
 ```bash
 AGENT_CONFIG_ROOT=/home/nonroot/.config/devcorator \
 AGENT_PROOF_DIR="$PWD/tests/output/devcorator-agent-proof-unique" \
-PROFILE_BINARY="$PWD/tests/output/devcorator" bash tests/agent-profile/exercise.sh
+OVERLAY_PROFILE_BINARY="$PWD/tests/output/devcorator" bash tests/agent-profile/exercise.sh
 ```
 
-`just devcontainer profile-check "$proof" "$binary"` is the same operation. It
+`just devcontainer overlay-profile-check "$proof" "$binary"` is the same operation. It
 applies the mounted synthetic profile to a disposable sibling, runs the portable
 checker there as `nonroot`, compares source/project hashes and removes only its
 owned disposable resources. Serialize engine-heavy work and retain the emitted
@@ -326,10 +326,10 @@ Another participant can also win an acquisition between the release checks; exit
 
 ## Verification and troubleshooting
 
-For independent bootstrap followed by a published profile, readiness checks and
+For independent bootstrap followed by a published overlay profile, readiness checks and
 exact-ID entry into this project's customized development environment, use
 [the project development entry route](project-development-entry.md). Native reuse
-alone does not establish installed profile readiness.
+alone does not establish installed overlay profile readiness.
 
 On the **physical host**, run the host-only bootstrap:
 

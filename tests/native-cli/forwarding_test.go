@@ -104,7 +104,7 @@ func (parent *campaign) settings(t *testing.T) {
   // Paths with a filesystem component are relative to this settings directory.
   "dockerPath": "./tools/engine with spaces",
   "dockerComposePath": "./absent compose provider",
-  "profilesDirectory": "./profiles with spaces",
+  "overlayProfilesDirectory": "./profiles with spaces",
 }`), 0600)
 	c.Setenv("ENGINE_OBSERVATIONS", c.Path("configured-engine.txt"))
 	c.protect("settings-config", c.Path("settings/devcorator"), c.Path("caller tools"))

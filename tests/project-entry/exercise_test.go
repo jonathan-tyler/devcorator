@@ -243,7 +243,7 @@ func (r *route) launch(phase, subject, program, expected string) (string, error)
 		"--id-label", "project.entry.subject="+subject)
 
 	if program == r.binary {
-		args = append(args, "--profile", r.profile)
+		args = append(args, "--overlay", r.profile)
 	}
 
 	l.T.Logf("development subject workspace=%s config=%s subject=%s initial=%q owner=%s", l.Repo, r.config, subject, candidates, l.Owner)

@@ -14,7 +14,7 @@ func TestUpUsage(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 
-	for _, args := range [][]string{{"up", "--profile"}, {"up", "--profile", ""}} {
+	for _, args := range [][]string{{"up", "--overlay"}, {"up", "--overlay", ""}} {
 		output, err := exec.Command(binary, args...).CombinedOutput()
 		exit, ok := err.(*exec.ExitError)
 

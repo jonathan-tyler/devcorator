@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestRegistryIgnoresProfileSettingsAndCLIAdmission(t *testing.T) {
+func TestRegistryIgnoresOverlayProfileSettingsAndCLIAdmission(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "devcorator")
 
 	if output, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
@@ -82,6 +82,31 @@ func TestHelpProcess(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOverlayProfileHelpScope(t *testing.T) {
+	binary := forwardingBinary(t)
+
+	for _, scenario := range []struct {
+		args         []string
+		wantSelector bool
+	}{
+		{[]string{"--help"}, true},
+		{[]string{"up", "--help"}, true},
+		{[]string{"build", "--help"}, true},
+		{[]string{"read-configuration", "--help"}, true},
+		{[]string{"exec", "--help"}, false},
+		{[]string{"run", "--help"}, false},
+	} {
+		command := exec.Command(binary, scenario.args...)
+		command.Env = []string{"PATH=/nonexistent", "HOME=" + t.TempDir()}
+		output, err := command.CombinedOutput()
+		help := string(output)
+
+		if err != nil || strings.Contains(help, "--overlay DIR") != scenario.wantSelector || strings.Contains(help, "--profile") {
+			t.Fatalf("help for %q: %v\n%s", scenario.args, err, help)
+		}
 	}
 }
 

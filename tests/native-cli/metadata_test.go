@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jonathan-tyler/devcorator/components/profiles"
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 	"github.com/jonathan-tyler/devcorator/tests/internal/labtest"
 )
 
@@ -32,7 +32,7 @@ func TestNativeMetadata(t *testing.T) {
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
 	c := &campaign{Lab: l, binary: l.Binary(""), image: "localhost/" + l.Owner + "-metadata:latest"}
-	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), profiles.SupportedDevContainerCLI())
+	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), overlayprofiles.SupportedDevContainerCLI())
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
 	l.Run("engine-version", "podman", "version")
 	images := strings.Fields(l.Run("images-before", "podman", "images", "-aq", "--no-trunc"))
@@ -122,7 +122,7 @@ func (parent *campaign) untouchedMetadata(t *testing.T) {
 
 					if mode == "wrapped" {
 						program = c.binary
-						options = []string{"--profile", profile, "--config", config}
+						options = []string{"--overlay", profile, "--config", config}
 						c.preparedMetadata(name, project, profile, map[string]string{root + "-proof\n": metadata}, nil)
 					}
 
@@ -223,7 +223,7 @@ func (parent *campaign) localInstalledOrder(t *testing.T) {
 
 	c.protect("ordered", project, profile, mountSource)
 	c.preparedMetadata("ordered", project, profile, originals, edges)
-	id := c.start("ordered", c.binary, project, "--profile", profile)
+	id := c.start("ordered", c.binary, project, "--overlay", profile)
 	installed := strings.Fields(c.Run("ordered-installed", "podman", "exec", id, "cat", "/usr/local/share/local-feature-markers"))
 	sorted := slices.Clone(installed)
 	slices.Sort(sorted)
@@ -248,8 +248,8 @@ func (parent *campaign) localInstalledOrder(t *testing.T) {
 }
 
 func (c *campaign) preparedMetadata(name, project, profile string, originals, edges map[string]string) {
-	effective, _, release, err := profiles.PrepareCommand(labtest.Context(), profiles.ProfilesApplyRequest{
-		WorkspaceFolder: project, ProfileFolder: profile,
+	effective, _, release, err := overlayprofiles.PrepareCommand(labtest.Context(), overlayprofiles.OverlayProfilesApplyRequest{
+		WorkspaceFolder: project, OverlayProfileFolder: profile,
 	}, io.Discard)
 
 	labtest.Must(c.T, err)

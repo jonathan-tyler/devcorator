@@ -41,9 +41,9 @@ func requireBytes(t *testing.T, path, value string) {
 
 func TestSetupSeedsRelativeResourcesAndPreservesExistingState(t *testing.T) {
 	directory := t.TempDir()
-	settings := "{ // Preserve unknown settings and an external profiles directory.\n\"profilesDirectory\":\"/other/profiles\",\n}\n"
+	settings := "{ // Preserve unknown settings and an external profiles directory.\n\"overlayProfilesDirectory\":\"/other/profiles\",\n}\n"
 	write(t, filepath.Join(directory, "config.jsonc"), settings)
-	write(t, filepath.Join(directory, "profiles/other/sentinel"), "keep\n")
+	write(t, filepath.Join(directory, "overlay-profiles/other/sentinel"), "keep\n")
 
 	for attempt := 0; attempt < 2; attempt++ {
 		if output, err := seed(t, directory); err != nil {
@@ -52,7 +52,7 @@ func TestSetupSeedsRelativeResourcesAndPreservesExistingState(t *testing.T) {
 	}
 
 	requireBytes(t, filepath.Join(directory, "config.jsonc"), settings)
-	requireBytes(t, filepath.Join(directory, "profiles/other/sentinel"), "keep\n")
+	requireBytes(t, filepath.Join(directory, "overlay-profiles/other/sentinel"), "keep\n")
 
 	for _, relative := range []string{
 		"devcontainer.json", "features/tools/devcontainer-feature.json",
@@ -67,11 +67,11 @@ func TestSetupSeedsRelativeResourcesAndPreservesExistingState(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		requireBytes(t, filepath.Join(directory, "profiles/agent", relative), string(source))
+		requireBytes(t, filepath.Join(directory, "overlay-profiles/agent", relative), string(source))
 	}
 
 	for _, relative := range []string{".devcontainer", "setup.sh", "tools-agent", "dotfiles-agent"} {
-		if _, err := os.Lstat(filepath.Join(directory, "profiles/agent", relative)); !os.IsNotExist(err) {
+		if _, err := os.Lstat(filepath.Join(directory, "overlay-profiles/agent", relative)); !os.IsNotExist(err) {
 			t.Fatalf("unexpected installed resource %s: %v", relative, err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestSetupCreatesMissingSettingsAndRefusesConflictsBeforeCopying(t *testing.
 
 	requireBytes(t, filepath.Join(directory, "config.jsonc"), "{}\n")
 	conflicted := t.TempDir()
-	path := filepath.Join(conflicted, "profiles/agent/features/tools/install.sh")
+	path := filepath.Join(conflicted, "overlay-profiles/agent/features/tools/install.sh")
 	write(t, path, "do not overwrite\n")
 	output, err := seed(t, conflicted)
 
@@ -96,7 +96,7 @@ func TestSetupCreatesMissingSettingsAndRefusesConflictsBeforeCopying(t *testing.
 
 	requireBytes(t, path, "do not overwrite\n")
 
-	for _, relative := range []string{"config.jsonc", "profiles/agent/devcontainer.json"} {
+	for _, relative := range []string{"config.jsonc", "overlay-profiles/agent/devcontainer.json"} {
 		if _, err := os.Stat(filepath.Join(conflicted, relative)); !os.IsNotExist(err) {
 			t.Fatalf("conflict partially populated %s: %v", relative, err)
 		}
@@ -105,9 +105,9 @@ func TestSetupCreatesMissingSettingsAndRefusesConflictsBeforeCopying(t *testing.
 
 func TestSetupRefusesDestinationLinks(t *testing.T) {
 	for _, relative := range []string{
-		"config.jsonc", "profiles", "profiles/agent/features",
-		"profiles/agent/features/dotfiles/home",
-		"profiles/agent/features/dotfiles/home/.vimrc",
+		"config.jsonc", "overlay-profiles", "overlay-profiles/agent/features",
+		"overlay-profiles/agent/features/dotfiles/home",
+		"overlay-profiles/agent/features/dotfiles/home/.vimrc",
 	} {
 		t.Run(relative, func(t *testing.T) {
 			directory := t.TempDir()
@@ -142,7 +142,7 @@ func TestPopulatedProfileKeepsNativeIdentitiesAndOrdering(t *testing.T) {
 		t.Fatalf("setup: %v: %s", err, output)
 	}
 
-	profile := filepath.Join(directory, "profiles/agent")
+	profile := filepath.Join(directory, "overlay-profiles/agent")
 	data, err := os.ReadFile(filepath.Join(profile, "devcontainer.json"))
 
 	if err != nil {

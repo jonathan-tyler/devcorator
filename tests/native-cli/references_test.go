@@ -161,7 +161,7 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 				})
 
 				program := c.binary
-				options := []string{"--profile", relative(t, c.Repo, profile), "--additional-features", featureJSON(t, additionalFeatures)}
+				options := []string{"--overlay", relative(t, c.Repo, profile), "--additional-features", featureJSON(t, additionalFeatures)}
 
 				if mode == "direct" {
 					// Native has no profile flag. Author the equivalent local selection at its own config root.
@@ -241,7 +241,7 @@ func (parent *campaign) nativeReferences(t *testing.T) {
 					c.protect(name+"-reuse", reusedProfile)
 
 					reused := c.start(name+"-reuse", c.binary, project,
-						"--profile", reusedProfile, "--additional-features", featureJSON(t, additionalFeatures))
+						"--overlay", reusedProfile, "--additional-features", featureJSON(t, additionalFeatures))
 
 					c.Equal(reused, id)
 					c.Contains(string(c.Read(name+"-reuse.log")), "runtime mounts are not updated")
@@ -280,7 +280,7 @@ func (c *campaign) rejectReferences(origin string, requestCount func() int) {
 
 			if mode == "wrapped" {
 				program = c.binary
-				args = append(args, "--profile", profile)
+				args = append(args, "--overlay", profile)
 			}
 
 			beforeRequests := requestCount()
@@ -304,7 +304,7 @@ func (c *campaign) rejectReferences(origin string, requestCount func() int) {
 
 	beforeRequests := requestCount()
 	reference := origin + "/devcontainer-feature-https.tgz"
-	c.Reject("reference-conflict", "conflicting", c.binary, "build", "--workspace-folder", project, "--profile", profile,
+	c.Reject("reference-conflict", "conflicting", c.binary, "build", "--workspace-folder", project, "--overlay", profile,
 		"--additional-features", featureJSON(c.T, map[string]any{reference: map[string]any{"value": "one"}}),
 		"--additional-features", featureJSON(c.T, map[string]any{reference: map[string]any{"value": "two"}}))
 	c.Equal(requestCount(), beforeRequests)
