@@ -79,9 +79,13 @@ func TestProfileApplicationRuntime(t *testing.T) {
 		{"image", false, false}, {"build", true, false},
 		{"external-image", false, true}, {"external-build", true, true},
 	} {
+		definitions := *p
+		definitions.Lab = p.With(t)
+		definitions.Owner += "-" + scenario.name
+		d := definitions.definition(scenario.name, scenario.build, scenario.external)
+
 		passed := t.Run(scenario.name, func(t *testing.T) {
 			child := p.scoped(t, scenario.name)
-			d := child.definition(scenario.name, scenario.build, scenario.external)
 
 			child.protect(scenario.name+"-inputs", filepath.Dir(d.config), child.profile)
 			child.Repo = l.Path("caller")
@@ -156,14 +160,19 @@ func (p *applicationProof) failedLaunch(t *testing.T) {
 	args := append([]string{"up", "--buildkit=never", "--no-lockfile"}, p.pathArgs(d)...)
 	out, diagnostics, err := p.Command(labtest.Context(), "controlled-failure", "devcontainer", args...)
 
-	if _, ok := err.(*exec.ExitError); !ok {
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
 		t.Fatalf("expected native launch to fail in the fixture lifecycle hook, got %v", err)
 	}
 
-	p.Contains(out+diagnostics, "fixture controlled failure")
+	result := labtest.Decode[struct{ Outcome, Description, ContainerID string }](t, []byte(out))
+
+	p.Equal(result.Outcome, "error")
+	p.Equal(result.Description, "postCreateCommand from devcontainer.json failed.")
+	p.Contains(diagnostics, "failed with exit code 37")
 	id := strings.TrimSpace(p.Run("failed-launch-owned-container", "podman", "ps", "-aq", "--no-trunc",
 		"--filter", fmt.Sprintf("label=%s=%s", applicationOwnerLabel, p.Owner)))
 
+	p.Equal(id, result.ContainerID)
 	p.resources.TrackContainer(id)
 	p.T.Logf("native lifecycle hook failed after creating owned container %s", id)
 }
