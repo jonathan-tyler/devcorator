@@ -35,6 +35,7 @@ type inspected struct {
 
 type scene struct {
 	*labtest.Lab
+	fixture                        *labtest.FixtureResources
 	binary, image, volume, network string
 	running, stopped               string
 	ids                            []string
@@ -53,55 +54,15 @@ func TestWorkspaceLifecycle(t *testing.T) {
 
 	binary := l.Binary("")
 	image := "localhost/" + l.Owner + ":latest"
-	alias := "localhost/" + l.Owner + "-alias:latest"
-	tagFilter := func(tag string) []string {
-		return []string{"images", "-q", "--no-trunc", "--filter", "reference=" + tag}
-	}
 
+	l.Setenv("REGISTRY_AUTH_FILE", l.Path("auth.json"))
+	l.Write("auth.json", []byte("{}\n"), 0600)
 	l.Run("engine-version", "podman", "version")
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
-	l.Run("cli-version", "devcontainer", "--version")
-	l.Equal(l.Run("initial-fixture-tag", "podman", tagFilter(image)...), "")
-	l.Equal(l.Run("initial-fixture-alias", "podman", tagFilter(alias)...), "")
+	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.90.0")
+	fixture := l.OwnFixture("devcorator.lifecycle-proof")
 
-	t.Cleanup(func() {
-		fixtureID := l.Cleanup("podman", tagFilter(image)...)
-		aliasID := l.Cleanup("podman", tagFilter(alias)...)
-
-		if fixtureID == "" && aliasID == "" {
-			return
-		}
-
-		// Omitting the explicit tag would remove other names on the same image.
-		if fixtureID != "" {
-			l.Cleanup("podman", "image", "untag", fixtureID, image)
-		}
-
-		remaining := l.Cleanup("podman", tagFilter(image)...)
-		survivingAlias := l.Cleanup("podman", tagFilter(alias)...)
-
-		if aliasID != "" && survivingAlias == aliasID {
-			l.Cleanup("podman", "image", "untag", aliasID, alias)
-		}
-
-		finalAlias := l.Cleanup("podman", tagFilter(alias)...)
-
-		l.JSON("image-cleanup.json", map[string]string{
-			"removedTag": image, "originalImageID": fixtureID, "remainingTagImageID": remaining,
-			"alias": alias, "aliasBefore": aliasID, "aliasAfterTagRemoval": survivingAlias, "aliasAfterOwnCleanup": finalAlias,
-		})
-		l.Equal(remaining, "")
-		l.Equal(survivingAlias, aliasID)
-		l.Equal(finalAlias, "")
-	})
-
-	l.Run("fixture-build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
-	l.Run("fixture-image", "podman", "image", "inspect", image)
-	l.Run("fixture-alias", "podman", "image", "tag", image, alias)
-	fixtureID := l.Run("fixture-tag-id", "podman", tagFilter(image)...)
-
-	l.Equal(len(strings.TrimSpace(fixtureID)) > 0, true)
-	l.Equal(l.Run("fixture-alias-id", "podman", tagFilter(alias)...), fixtureID)
+	fixture.Build(image, "tests/profile-runtime/fixture")
 
 	for _, test := range []struct {
 		name string
@@ -115,7 +76,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		{"Terminal", terminal},
 		{"Providers", providers},
 	} {
-		t.Run(test.name, func(t *testing.T) {
+		if !t.Run(test.name, func(t *testing.T) {
 			child := *l.With(t)
 
 			child.Dir = l.Path(test.name)
@@ -126,7 +87,9 @@ func TestWorkspaceLifecycle(t *testing.T) {
 
 			s.prepare()
 			test.run(s)
-		})
+		}) {
+			t.FailNow()
+		}
 	}
 }
 
@@ -186,7 +149,7 @@ func (s *scene) inspect(id string) inspected {
 }
 
 func (s *scene) remember(id string) string {
-	s.Equal(len(id), 64)
+	s.fixture.TrackContainer(id)
 
 	for _, known := range s.ids {
 		if known == id {
@@ -211,7 +174,7 @@ func (s *scene) remember(id string) string {
 }
 
 func (s *scene) raw(name, workspace, config string, labels map[string]string, extra ...string) string {
-	args := []string{"run", "-d", "--name", s.Owner + "-" + name,
+	args := []string{"run", "-d", "--pull=never", "--name", s.Owner + "-" + name,
 		"--memory=128m", "--cpus=0.25", "--pids-limit=64", "--security-opt=no-new-privileges",
 		"--network", s.network, "--volume", s.volume + ":/data",
 		"--label", "devcorator.lifecycle-proof=" + s.Owner}
@@ -255,7 +218,10 @@ func (s *scene) prepare() {
 	s.Setenv("REGISTRY_AUTH_FILE", s.Path("auth.json"))
 	s.Write("auth.json", []byte("{}\n"), 0600)
 	s.JSON("settings/devcorator/config.jsonc", map[string]string{"dockerPath": "podman", "dockerComposePath": "/usr/bin/false", "overlayProfilesDirectory": s.Path("absent-profiles")})
-	s.T.Cleanup(s.dispose)
+	s.RequireAbsent("volume", s.volume)
+	s.RequireAbsent("network", s.network)
+	s.T.Cleanup(s.disposeResources)
+	s.fixture = s.OwnFixture("devcorator.lifecycle-proof")
 	s.engine("volume-create", "volume", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.volume)
 	s.volumeCreated = true
 	s.engine("network-create", "network", "create", "--label", "devcorator.lifecycle-proof="+s.Owner, s.network)
@@ -312,42 +278,7 @@ func (s *scene) resourceIdentities() map[string]string {
 	}
 }
 
-func (s *scene) dispose() {
-	// A failed native startup may have created an owned ID before returning its result.
-	discovered := strings.Fields(s.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.lifecycle-proof="+s.Owner))
-
-	for _, id := range discovered {
-		known := false
-
-		for _, recorded := range s.ids {
-			known = known || recorded == id
-		}
-
-		if !known {
-			s.ids = append(s.ids, id)
-		}
-	}
-
-	// Disposition is separate from product assertions; inspect ownership before every removal.
-	for _, id := range s.ids {
-		present := s.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id)
-
-		if present == "" {
-			continue
-		}
-
-		records := labtest.Decode[[]inspected](s.T, []byte(s.Cleanup("podman", "inspect", id)))
-
-		if len(records) != 1 || records[0].ID != id || records[0].Config.Labels["devcorator.lifecycle-proof"] != s.Owner {
-			s.T.Errorf("refusing disposal: ownership changed for %s", id)
-			continue
-		}
-
-		s.Cleanup("podman", "rm", "-f", id)
-		s.Equal(s.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id), "")
-		s.T.Logf("disposed owned target %s", id)
-	}
-
+func (s *scene) disposeResources() {
 	if s.volumeCreated {
 		s.disposeResource("volume", s.volume)
 	}
@@ -355,7 +286,6 @@ func (s *scene) dispose() {
 	if s.networkCreated {
 		s.disposeResource("network", s.network)
 	}
-	s.JSON("disposition.json", map[string]any{"ownedContainerIDs": s.ids, "removedVolume": s.volume, "removedNetwork": s.network})
 }
 
 func (s *scene) disposeResource(kind, name string) {
@@ -394,7 +324,7 @@ func (s *scene) project(name string) (string, string) {
 		"workspaceFolder": "${localWorkspaceFolder}",
 		"workspaceMount":  "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
 		"containerUser":   "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
-		"runArgs": []string{"--name=${localEnv:LIFECYCLE_SUBJECT}",
+		"runArgs": []string{"--name=${localEnv:LIFECYCLE_SUBJECT}", "--pull=never",
 			"--label=devcorator.lifecycle-proof=" + s.Owner, "--memory=128m", "--cpus=0.25", "--pids-limit=64", "--security-opt=label=disable"},
 	})
 

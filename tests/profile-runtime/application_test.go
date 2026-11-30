@@ -1,7 +1,9 @@
 package profileruntime_test
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,7 +14,10 @@ import (
 type applicationProof struct {
 	*labtest.Lab
 	binary, profile, image, engine, fixture string
+	resources                               *labtest.FixtureResources
 }
+
+const applicationOwnerLabel = "devcorator.application-proof"
 
 type definition struct {
 	name, config, project, workspace, origin string
@@ -34,9 +39,7 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	l.Setenv("XDG_CONFIG_HOME", l.Path("settings"))
 	l.Setenv("DOCKER_CONFIG", l.Path("docker"))
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
-	l.Setenv("APPLICATION_OWNED_TAGS", l.Path("owned-image-tags"))
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
-	l.Write("owned-image-tags", nil, 0600)
 	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.90.0")
 	l.Run("engine-version", "podman", "version")
 	l.Run("engine-info", "podman", "info")
@@ -48,69 +51,22 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	}
 
 	base := "localhost/" + l.Owner + "-base:latest"
-	tagFilter := func(tag string) []string {
-		return []string{"images", "-q", "--no-trunc", "--filter", "reference=" + tag}
-	}
+	fixture := l.OwnFixture(applicationOwnerLabel)
+	fixture.Build(base, p.fixture)
+	fixture.Build(p.image, "--build-arg", "BASE="+base, "--build-arg", "IDENTITY=project-image", filepath.Join(p.fixture, "application"))
 
-	selector := []string{"ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof=" + l.Owner}
+	sentinel := strings.TrimSpace(l.Run("sentinel-create", "podman", "run", "-d", "--pull=never", "--name", l.Owner+"-sentinel",
+		"--label", applicationOwnerLabel+"="+l.Owner, "--memory=128m", "--pids-limit=64", base, "sleep", "infinity"))
 
-	l.Equal(l.Run("initial-target-claim", "podman", selector...), "")
-	l.Equal(l.Run("initial-base-tag", "podman", tagFilter(base)...), "")
-	l.Equal(l.Run("initial-project-tag", "podman", tagFilter(p.image)...), "")
-
-	t.Cleanup(func() {
-		tags := append(strings.Fields(string(l.Read("owned-image-tags"))), p.image, base)
-		var disposition []map[string]string
-
-		for _, tag := range tags {
-			id := l.Cleanup("podman", tagFilter(tag)...)
-
-			if id != "" {
-				l.Cleanup("podman", "image", "untag", id, tag)
-			}
-
-			remaining := l.Cleanup("podman", tagFilter(tag)...)
-
-			l.Equal(remaining, "")
-			disposition = append(disposition, map[string]string{"tag": tag, "imageID": id, "remaining": remaining})
-		}
-
-		l.JSON("image-cleanup.json", disposition)
-	})
-
-	l.Run("base-build", "podman", "build", "--jobs=1", "--memory=512m", "-t", base, p.fixture)
-	l.Run("project-image-build", "podman", "build", "--jobs=1", "--memory=512m", "--build-arg", "BASE="+base,
-		"--build-arg", "IDENTITY=project-image", "-t", p.image, filepath.Join(p.fixture, "application"))
-	l.Run("project-image-identity", "podman", "image", "inspect", p.image)
-
-	t.Cleanup(func() {
-		ids := strings.Fields(l.Cleanup("podman", selector...))
-
-		for _, id := range ids {
-			l.Cleanup("podman", "rm", "-f", id)
-			l.Equal(l.Cleanup("podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id), "")
-			t.Logf("removed owned disposable target %s", id)
-		}
-
-		l.Equal(l.Cleanup("podman", selector...), "")
-		l.JSON("container-cleanup.json", ids)
-	})
-
-	images := strings.Fields(l.Run("images-before", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}"))
-	sentinel := strings.TrimSpace(l.Run("sentinel-create", "podman", "run", "-d", "--name", l.Owner+"-sentinel",
-		"--label", "devcorator.application-proof="+l.Owner, "--memory=128m", "--pids-limit=64", base, "sleep", "infinity"))
-
+	fixture.TrackContainer(sentinel)
 	l.Run("sentinel-write", "podman", "exec", sentinel, "sh", "-c", "printf 'preserved sentinel\\n' > /tmp/sentinel")
-	l.Run("sentinel-before", "podman", "inspect", sentinel)
-	t.Cleanup(func() {
-		l.Equal(strings.TrimSpace(l.Run("sentinel-after", "podman", "exec", sentinel, "cat", "/tmp/sentinel")), "preserved sentinel")
-		l.Equal(strings.TrimSpace(l.Run("sentinel-state", "podman", "inspect", "--format", "{{.State.Status}}", sentinel)), "running")
-		after := l.Run("images-after", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}")
+	imageID := l.Run("sentinel-tag-before", "podman", "image", "inspect", "--format", "{{.Id}}", base)
 
-		for _, image := range images {
-			l.Contains(after, image)
-		}
-	})
+	preserved := func(name string) {
+		l.Equal(l.Run(name+"-sentinel-bytes", "podman", "exec", sentinel, "cat", "/tmp/sentinel"), "preserved sentinel\n")
+		l.Equal(l.Run(name+"-sentinel-state", "podman", "container", "inspect", "--format", "{{.ID}} {{.State.Status}}", sentinel), sentinel+" running\n")
+		l.Equal(l.Run(name+"-sentinel-tag", "podman", "image", "inspect", "--format", "{{.Id}}", base), imageID)
+	}
 
 	l.Copy(filepath.Join(p.fixture, "application/profile"), p.profile)
 	l.Copy(filepath.Join(p.fixture, "application/target-podman.sh"), p.engine)
@@ -123,11 +79,9 @@ func TestProfileApplicationRuntime(t *testing.T) {
 		{"image", false, false}, {"build", true, false},
 		{"external-image", false, true}, {"external-build", true, true},
 	} {
-		d := p.definition(scenario.name, scenario.build, scenario.external)
-
-		t.Run(scenario.name, func(t *testing.T) {
-			child := *p
-			child.Lab = p.With(t)
+		passed := t.Run(scenario.name, func(t *testing.T) {
+			child := p.scoped(t, scenario.name)
+			d := child.definition(scenario.name, scenario.build, scenario.external)
 
 			child.protect(scenario.name+"-inputs", filepath.Dir(d.config), child.profile)
 			child.Repo = l.Path("caller")
@@ -138,13 +92,80 @@ func TestProfileApplicationRuntime(t *testing.T) {
 
 			child.exercise(d)
 		})
+		preserved(scenario.name)
+
+		if !passed {
+			t.FailNow()
+		}
 	}
 
-	t.Run("overlay-profile-selection", p.selection)
+	t.Run("overlay-profile-selection", func(t *testing.T) { p.scoped(t, "selection").selection(t) })
 	t.Run("Collection", p.collection)
 	t.Run("NativeLookup", p.nativeLookup)
-	t.Run("CallerPaths", p.callerPaths)
-	t.Run("MixedPaths", p.mixedPaths)
+
+	for _, test := range []struct {
+		name string
+		run  func(*applicationProof, *testing.T)
+	}{
+		{"CallerPaths", (*applicationProof).callerPaths},
+		{"MixedPaths", (*applicationProof).mixedPaths},
+		{"FailedLaunch", (*applicationProof).failedLaunch},
+	} {
+		passed := t.Run(test.name, func(t *testing.T) { test.run(p.scoped(t, strings.ToLower(test.name)), t) })
+		preserved(test.name)
+
+		if !passed {
+			t.FailNow()
+		}
+	}
+}
+
+func (p *applicationProof) scoped(t *testing.T, name string) *applicationProof {
+	child := *p
+	child.Lab = p.With(t)
+	child.Owner += "-" + name
+	temp := child.Path("tmp-" + name)
+
+	labtest.Must(t, os.Mkdir(temp, 0700))
+	child.Setenv("TMPDIR", temp)
+	child.resources = child.OwnFixture(applicationOwnerLabel)
+	return &child
+}
+
+func (p *applicationProof) readImage(name, image, file string) string {
+	p.T.Helper()
+	id := strings.TrimSpace(p.Run(name+"-create", "podman", "create", "--pull=never", "--name", p.Owner+"-"+name,
+		"--label", applicationOwnerLabel+"="+p.Owner, "--memory=128m", "--pids-limit=64",
+		"--security-opt=no-new-privileges", "--entrypoint", "cat", image, file))
+
+	p.resources.TrackContainer(id)
+	return p.Run(name+"-read", "podman", "start", "--attach", id)
+}
+
+func (p *applicationProof) failedLaunch(t *testing.T) {
+	project := p.Path("failed-launch")
+	config := filepath.Join(project, ".devcontainer/devcontainer.json")
+	d := p.pathDefinition("failed-launch", project, config)
+	data := labtest.Lab{T: t, Dir: filepath.Dir(config)}
+	definition := labtest.Decode[map[string]any](t, data.Read("devcontainer.json"))
+
+	definition["postCreateCommand"] = []string{"sh", "-c", "printf 'fixture controlled failure\\n' >&2; exit 37"}
+	definition["waitFor"] = "postCreateCommand"
+	data.JSON("devcontainer.json", definition)
+	p.Setenv("APPLICATION_SUBJECT_NAME", p.Owner)
+	args := append([]string{"up", "--buildkit=never", "--no-lockfile"}, p.pathArgs(d)...)
+	out, diagnostics, err := p.Command(labtest.Context(), "controlled-failure", "devcontainer", args...)
+
+	if _, ok := err.(*exec.ExitError); !ok {
+		t.Fatalf("expected native launch to fail in the fixture lifecycle hook, got %v", err)
+	}
+
+	p.Contains(out+diagnostics, "fixture controlled failure")
+	id := strings.TrimSpace(p.Run("failed-launch-owned-container", "podman", "ps", "-aq", "--no-trunc",
+		"--filter", fmt.Sprintf("label=%s=%s", applicationOwnerLabel, p.Owner)))
+
+	p.resources.TrackContainer(id)
+	p.T.Logf("native lifecycle hook failed after creating owned container %s", id)
 }
 
 func (p *applicationProof) definition(name string, build, external bool) definition {
@@ -247,9 +268,7 @@ func (p *applicationProof) exercise(d definition) {
 	p.Run(d.name+"-build-image-inspect", "podman", "image", "inspect", built.ImageName[0])
 
 	if d.origin == "final-project-stage" {
-		p.Equal(p.Run(d.name+"-build-image-resource", "podman", "run", "--rm", "--name", p.Owner+"-"+d.name+"-build-read",
-			"--label", "devcorator.application-proof="+p.Owner, "--memory=128m", "--pids-limit=64", "--security-opt=no-new-privileges",
-			"--entrypoint", "cat", built.ImageName[0], "/usr/local/share/project-build-resource"), "original relative build resource\n")
+		p.Equal(p.readImage(d.name+"-build-image-resource", built.ImageName[0], "/usr/local/share/project-build-resource"), "original relative build resource\n")
 	}
 
 	up := append([]string{"up"}, args...)
@@ -281,7 +300,7 @@ func (p *applicationProof) exercise(d definition) {
 }
 
 func (p *applicationProof) observe(d definition, id string) {
-	p.Equal(len(id), 64)
+	p.resources.TrackContainer(id)
 	containers := labtest.Decode[[]labtest.Container](p.T, []byte(p.Run(d.name+"-independent-inspect", "podman", "inspect", id)))
 
 	p.Equal(len(containers), 1)
