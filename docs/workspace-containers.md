@@ -106,15 +106,32 @@ project configuration before the overlay profile; canceling does not launch anyt
 
 Each run has its own identity, separate from ordinary workspace selection. A
 fixed Podman name already in use fails; the run does not take over the existing
-container. On exit it stops its own container and retains it unless `--rm` is
-set. Discover retained runs with `podman ps -a --no-trunc --filter label=devcorator.run`.
-Removing a container does not remove volumes or undo
-writes to the bind-mounted workspace. A cleanup error is reported separately
-without replacing a failing child status.
+container. When the command exits, even with a nonzero status, Devcorator stops
+its container and retains it unless `--rm` is set. `--rm` removes the stopped
+container, not volumes or files written through writable mounts. Read-only mounts
+retain their native access mode. Use a disposable workspace or a read-only mount
+where writes must not reach the source.
 
-Only single-container definitions are supported. Run owns the native identity,
-replacement and removal policy. A bare definition uses an existing lock read-only
-and does not generate a source lock. A customized definition uses a staged copy.
+If cleanup fails or Devcorator is forcibly interrupted, list candidates and
+inspect the full ID before taking action. Match the `devcorator.run` label and
+workspace mount to your invocation. If you cannot distinguish your instance
+from other runs, leave it alone. Do not act on names or remove every match.
+
+```console
+podman ps -a --no-trunc --filter label=devcorator.run
+podman inspect <full-id>
+podman stop <full-id>
+podman rm <full-id>
+```
+
+Stop only if the confirmed container is still running, and remove it only if
+you no longer need its writable layer. A cleanup error is reported separately
+and does not replace a failing command status.
+
+Run supports single-container image and build definitions on rootless Podman,
+not Compose. Devcorator owns the native identity, replacement and removal
+options. Without customization it uses an existing lock read-only and does not
+generate a source lock. A customized definition uses a staged copy.
 
 ## Verification boundary
 
