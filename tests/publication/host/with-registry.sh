@@ -34,6 +34,7 @@ registry=
 network=
 volume=
 lab=
+claims_verified=false
 provider=(--workspace-folder "$repo" --config "$repo/.devcontainer/devcontainer.json" --docker-path "$repo/.devcontainer/host/startup-podman.sh" --docker-compose-path /usr/bin/false)
 labels=(--id-label "devcontainer.local_folder=$repo" --id-label "devcorator.publication-lab=$FEATURE_OWNER")
 
@@ -52,7 +53,7 @@ finish() {
     fi
   fi
 
-  if [[ -z "$lab" ]]; then
+  if [[ -z "$lab" && "$claims_verified" == true ]]; then
     lab=$(podman ps -aq --no-trunc --filter "label=devcorator.publication-lab=$FEATURE_OWNER")
   fi
 
@@ -62,6 +63,11 @@ finish() {
   fi
 
   if [[ -n "$lab" ]]; then
+    if [[ ! "$lab" =~ ^[a-f0-9]{64}$ || $(podman inspect --format '{{.Id}} {{index .Config.Labels "devcorator.publication-lab"}}' "$lab") != "$lab $FEATURE_OWNER" ]]; then
+      printf 'Refusing shutdown of an unverified development subject: %s\n' "$lab" >&2
+      exit 1
+    fi
+
     if ! podman stop "$lab" 9<&- >/dev/null || [[ $(podman inspect --format '{{.State.Status}}' "$lab") != exited ]]; then
       printf 'Owned lab shutdown unverified: %s; refusing cleanup that could race its processes.\n' "$lab" >&2
       exit 1
@@ -106,16 +112,22 @@ finish() {
   done
 
   if [[ -n "$registry" ]]; then
-    podman logs "$registry" > "$FEATURE_OUTPUT/registry.log" 2>&1 || exit_code=1
-    podman rm -f "$registry" >/dev/null || exit_code=1
-    ! podman container exists "$registry" || exit_code=1
-    printf 'Disposable registry: %s removed\n' "$registry"
+    if [[ $(podman inspect --format '{{.Id}} {{index .Config.Labels "devcorator.publication"}}' "$registry") == "$registry $FEATURE_OWNER" ]]; then
+      podman logs "$registry" > "$FEATURE_OUTPUT/registry.log" 2>&1 || exit_code=1
+      podman rm -f "$registry" >/dev/null && require_absent container "$registry" || exit_code=1
+    else
+      printf 'Refusing cleanup of an unverified registry: %s\n' "$registry" >&2
+      exit_code=1
+    fi
   fi
 
   if [[ -n "$volume" ]]; then
-    podman volume rm "$volume" >/dev/null || exit_code=1
-    ! podman volume exists "$volume" || exit_code=1
-    printf 'Registry data volume: %s removed\n' "$volume"
+    if [[ $(podman volume inspect --format '{{index .Labels "devcorator.publication"}}' "$volume") == "$FEATURE_OWNER" ]]; then
+      podman volume rm "$volume" >/dev/null && require_absent volume "$volume" || exit_code=1
+    else
+      printf 'Refusing cleanup of an unverified registry volume: %s\n' "$volume" >&2
+      exit_code=1
+    fi
   fi
 
   if [[ -n "$network" ]]; then
@@ -124,7 +136,7 @@ finish() {
     printf 'Registry network: %s removed\n' "$network"
   fi
 
-  rm -f "$FEATURE_OUTPUT/tls/ca.key" "$FEATURE_OUTPUT/tls/ca.crt" \
+  rm -f "$FEATURE_OUTPUT/fixture-auth.json" "$FEATURE_OUTPUT/tls/ca.key" "$FEATURE_OUTPUT/tls/ca.crt" \
     "$FEATURE_OUTPUT/tls/server.key" "$FEATURE_OUTPUT/tls/server.crt" \
     "$FEATURE_OUTPUT/tls/server.csr" "$FEATURE_OUTPUT/tls/ca.srl" "$FEATURE_OUTPUT/tls/extensions"
   rmdir "$FEATURE_OUTPUT/tls" "$FEATURE_OUTPUT/docker" || exit_code=1
@@ -137,7 +149,26 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 mkdir "$FEATURE_OUTPUT/tls" "$FEATURE_OUTPUT/docker"
+export DOCKER_CONFIG=$FEATURE_OUTPUT/docker REGISTRY_AUTH_FILE=$FEATURE_OUTPUT/fixture-auth.json
+printf '{}\n' > "$REGISTRY_AUTH_FILE"
 chmod 700 "$FEATURE_OUTPUT/tls"
+
+require_absent() {
+  local code=0
+  podman "$1" exists "$2" || code=$?
+
+  if [[ "$code" != 1 ]]; then
+    printf 'Cannot claim %s %s (exists exit %s)\n' "$1" "$2" "$code" >&2
+    return 1
+  fi
+}
+
+require_absent container "$FEATURE_OWNER-registry"
+require_absent container "$FEATURE_OWNER-lab"
+require_absent network "$FEATURE_NETWORK"
+require_absent volume "$FEATURE_OWNER-data"
+[[ -z $(podman ps -aq --no-trunc --filter "label=devcorator.publication-lab=$FEATURE_OWNER") ]]
+claims_verified=true
 
 {
   date -u +%FT%TZ
