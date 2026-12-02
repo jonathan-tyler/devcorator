@@ -248,10 +248,15 @@ func (c *nativeOptions) dockerArgs(t *testing.T) {
 		return
 	}
 
-	for _, variant := range []struct{ name, executable string }{{"direct", c.native}, {"wrapped", c.binary}} {
+	for _, variant := range []struct{ name, executable, delegation string }{
+		{"direct", c.native, "1"},
+		{"wrapped", c.binary, ""},
+	} {
+		child.Setenv("NATIVE_CLI_DELEGATION", variant.delegation)
 		child.Setenv("ENGINE_ARGV", c.Path("docker-args-"+variant.name+".argv"))
 		child.Setenv("NATIVE_ARGV", c.Path("docker-args-wrapped-native.argv"))
 		result := child.outcome("docker-args-"+variant.name, variant.executable, args)
+
 		child.Equal(result.Code, 0)
 		started := labtest.Decode[struct{ Outcome, ContainerID string }](t, []byte(result.Stdout))
 
@@ -309,6 +314,7 @@ func (c *nativeOptions) failedUp(t *testing.T) {
 	t.Cleanup(func() {
 		child.Equal(child.Cleanup("podman", "secret", "inspect", "--format", "{{.ID}} {{.Spec.Name}}", secret), secretID+" "+secret)
 		child.Cleanup("podman", "secret", "rm", secretID)
+		child.RequireAbsent("secret", secret)
 		labtest.Must(t, os.Remove(dummy))
 	})
 
@@ -324,6 +330,7 @@ func (c *nativeOptions) failedUp(t *testing.T) {
 		observed := labtest.Decode[failure](t, []byte(result.Stdout))
 
 		child.Equal(observed.Outcome, "error")
+		child.Contains(observed.Message, marker)
 
 		if observed.ContainerID != "" {
 			fixture.TrackContainer(observed.ContainerID)
@@ -336,9 +343,14 @@ func (c *nativeOptions) failedUp(t *testing.T) {
 
 	child.JSON("settings/devcorator/config.jsonc", map[string]string{"authSecret": secret})
 	child.Setenv("NATIVE_ARGV", child.Path("failure-wrapped-native.argv"))
+	child.Setenv("NATIVE_UP_STDOUT", child.Path("failure-delegated.json"))
 	wrapped := run("managed", c.binary, append(append([]string{}, args...), "--overlay", profile))
 
-	child.Equal(wrapped, direct)
+	child.Equal(wrapped.Description, direct.Description)
+	child.Equal(wrapped.ContainerID, direct.ContainerID)
+	child.Equal(wrapped.ContainerID, "")
+	// Staging wraps initializeCommand to preserve its original cwd; retain the actual delegated JSON.
+	child.Equal(child.Read("failure-managed.json"), child.Read("failure-delegated.json"))
 	child.Equal(child.Run("failure-unexpected-targets", "podman", "ps", "-aq", "--filter", "label="+ownerLabel+"="+child.Owner), "")
 }
 

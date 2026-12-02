@@ -17,6 +17,7 @@ server=$owner-server
 volume=$owner-data
 server_id=
 client_cli_dir=
+
 if [[ -n ${DEV_TEST_CLI_PREFIX:-} ]]; then
   client_cli_dir=$(realpath -e "$DEV_TEST_CLI_PREFIX/node_modules/.bin")
   [[ "$mode" == client && "$client_cli_dir" == "$repo/tests/output/"* && -x "$client_cli_dir/devcontainer" && -n ${DEV_TEST_CLI_VERSION:-} ]]
@@ -101,6 +102,10 @@ jq --arg name "$owner-development" '.runArgs += ["--name="+$name]' \
   .devcontainer/devcontainer.json > "$run/lab-config.json"
 provider+=(--override-config "$run/lab-config.json")
 
+mkdir "$run/host-docker"
+export DOCKER_CONFIG=$run/host-docker REGISTRY_AUTH_FILE=$run/engine-auth.json
+printf '{}\n' > "$REGISTRY_AUTH_FILE"
+
 printf 'Registry lab: workspace=%s config=.devcontainer/devcontainer.json initial=absent owner=%s\n' "$repo" "$owner"
 export DEV_PODMAN_EVENTS_SINCE
 DEV_PODMAN_EVENTS_SINCE=$(date -u +%FT%TZ)
@@ -119,14 +124,15 @@ if [[ "$mode" == all || "$mode" == native ]]; then
 fi
 
 if [[ "$mode" == all || "$mode" == client ]]; then
-  printf '{}\n' > "$run/engine-auth.json"
-  "${entry[@]}" env "REGISTRY_AUTH_FILE=$run/engine-auth.json" podman build --layers=true --memory=1g --jobs=1 --label "devcorator.registry-fixture=$owner" \
+  "${entry[@]}" env "REGISTRY_AUTH_FILE=$REGISTRY_AUTH_FILE" podman build --layers=true --memory=1g --jobs=1 --label "devcorator.registry-fixture=$owner" \
     --tag "$image" registry > "$run/application-build.log" 2>&1
-  podman run --rm --network=none "$image" --version | tee "$run/server-version.log"
+  require_absent container "$server-version"
+  podman run --rm --name "$server-version" --label "devcorator.registry-fixture=$owner" --network=none "$image" --version | tee "$run/server-version.log"
+  require_absent container "$server-version"
   podman volume create --label "devcorator.registry-fixture=$owner" "$volume" >/dev/null
 
   # Allocate within the lab's network namespace; nothing is published on the host.
-  port=$("${entry[@]}" node -e 'const s=require("node:net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')
+  port=$("${entry[@]}" node tests/registry/allocate-port.mjs)
   [[ "$port" =~ ^[0-9]+$ ]]
   revision=$(git rev-parse HEAD)
   printf 'Standalone Feature fixture: revision=%s lab=%s owner=%s endpoint=127.0.0.1:%s\n' "$revision" "$outer" "$owner" "$port"
