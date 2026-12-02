@@ -248,7 +248,16 @@ func (l *Lab) Reject(name, diagnostic, program string, args ...string) {
 // Cleanup commands deliberately do not inherit the interrupted scenario context.
 func (l *Lab) Cleanup(program string, args ...string) string {
 	l.T.Helper()
+	out, err := l.cleanupCommand(program, args...)
 
+	if err != nil {
+		l.T.Errorf("cleanup %s %q: %v (output omitted; owned run %s)", program, args, err, l.Dir)
+	}
+
+	return out
+}
+
+func (l *Lab) cleanupCommand(program string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 
 	defer cancel()
@@ -260,11 +269,7 @@ func (l *Lab) Cleanup(program string, args ...string) string {
 
 	out, err := command.CombinedOutput()
 
-	if err != nil {
-		l.T.Errorf("cleanup %s %q: %v (output omitted; owned run %s)", program, args, err, l.Dir)
-	}
-
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), err
 }
 
 func (l *Lab) Copy(source, destination string) {

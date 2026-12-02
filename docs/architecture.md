@@ -64,13 +64,14 @@ new build tags/platforms require corresponding verification.
 ## Build and verification
 
 The root Containerfile shares `build-base` between `development` and `build`.
-The independent distroless `runtime` receives only the statically built executable
-and runs as UID/GID 65532. It does not include external Dev Container tools for
-product orchestration. Registry commands in that image diagnose missing Podman;
-they do not turn the help image into an engine-enabled environment. The
-build-context allowlist includes application source, the standalone registry's
-delivered build resources, its module file and the existing environment probes, not examples,
-verification fixtures, output, Git state or personal configuration.
+The `build` stage and the default Dev Container use the same
+[application compilation procedure](development-environment.md#compile-the-application).
+The independent distroless `runtime` receives the statically built executable and
+its license material and runs as UID/GID 65532. It does not include external Dev
+Container tools for product orchestration. Registry commands diagnose missing
+Podman; they do not turn the help image into an engine-enabled environment. The
+build-context allowlist includes application source and required build resources,
+not examples, verification fixtures, output, Git state or personal configuration.
 
 Run `bash tests/host/verify.sh` on the supported rootless Podman host. The canonical
 development container runs Go checks, component/process tests, explicit Feature

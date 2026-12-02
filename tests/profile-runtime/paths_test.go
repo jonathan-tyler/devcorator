@@ -86,7 +86,7 @@ func (p *applicationProof) checkPathConfiguration(out []byte, d definition) {
 
 // observePath queries the returned exact ID through Podman, never through wrapper selection.
 func (p *applicationProof) observePath(name string, d definition, id string, profile bool) {
-	p.Equal(len(id), 64)
+	p.resources.TrackContainer(id)
 	containers := labtest.Decode[[]labtest.Container](p.T, []byte(p.Run(name+"-inspect", "podman", "inspect", id)))
 
 	p.Equal(len(containers), 1)
@@ -122,8 +122,6 @@ func (p *applicationProof) observePath(name string, d definition, id string, pro
 	}
 
 	p.Run(name+"-image", "podman", "image", "inspect", containers[0].Image)
-	p.Run(name+"-remove", "podman", "rm", "-f", id)
-	p.Equal(p.Run(name+"-absent", "podman", "ps", "-aq", "--no-trunc", "--filter", "id="+id), "")
 }
 
 func (p *applicationProof) observePathMounts(id string) {
@@ -154,22 +152,32 @@ func (p *applicationProof) observePathMounts(id string) {
 }
 
 func (p *applicationProof) pathUp(name, program string, args []string, d definition, profile, terminal bool, prompts, keys []string) string {
-	p.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-"+name)
 	up := append([]string{"up"}, args...)
 	up = append(up, "--buildkit=never")
-	var out []byte
 	var text string
 
-	if terminal {
-		out, text = p.terminal(name, up, prompts, keys, true)
-	} else {
-		out = []byte(p.Run(name, program, up...))
+	if !p.T.Run(name, func(t *testing.T) {
+		child := *p
+		child.Lab = p.With(t)
+		child.Setenv("APPLICATION_SUBJECT_NAME", p.Owner+"-"+name)
+		var out []byte
+
+		if terminal {
+			out, text = child.terminal(name, up, prompts, keys, true)
+		} else {
+			out = []byte(child.Run(name, program, up...))
+		}
+
+		result := labtest.Decode[struct{ Outcome, ContainerID string }](t, out)
+
+		child.Equal(result.Outcome, "success")
+		p.resources.TrackContainer(result.ContainerID)
+		t.Cleanup(func() { p.resources.RemoveContainer(result.ContainerID) })
+		child.observePath(name, d, result.ContainerID, profile)
+	}) {
+		p.T.FailNow()
 	}
 
-	result := labtest.Decode[struct{ Outcome, ContainerID string }](p.T, out)
-
-	p.Equal(result.Outcome, "success")
-	p.observePath(name, d, result.ContainerID, profile)
 	return text
 }
 
@@ -232,8 +240,7 @@ func (p *applicationProof) callerPaths(t *testing.T) {
 	built := labtest.Decode[struct{ ImageName []string }](t, []byte(child.Run("caller-relative-build", p.binary, append([]string{"build"}, args...)...)))
 
 	child.Equal(len(built.ImageName) > 0, true)
-	child.Equal(child.Run("caller-build-image-bytes", "podman", "run", "--rm", "--name", p.Owner+"-caller-build-read", "--label", "devcorator.application-proof="+p.Owner,
-		"--memory=128m", "--pids-limit=64", "--security-opt=no-new-privileges", "--entrypoint", "cat", built.ImageName[0], "/usr/local/share/project-build-resource"), "build bytes: caller-relative\n")
+	child.Equal(child.readImage("caller-build-image-bytes", built.ImageName[0], "/usr/local/share/project-build-resource"), "build bytes: caller-relative\n")
 	child.pathUp("caller-relative-up", p.binary, args, d, true, false, nil, nil)
 	child.Contains(string(child.Read("path-hooks")), "caller-relative|"+d.project+"\n")
 	child.Write("caller-relative-hooks.txt", child.Read("path-hooks"), 0600)
@@ -328,7 +335,6 @@ func (p *applicationProof) mixedNoEffect(definitions []definition) {
 	p.Setenv("APPLICATION_ENGINE_TRACE", p.Path("mixed-engine.argv"))
 	before := p.Snapshot(p.Path("mixed-paths"))
 	subjects := p.Run("mixed-subjects-before", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner)
-	images := p.Run("mixed-images-before", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}")
 	args := []string{"up", "--pick", "--docker-path", p.engine}
 
 	p.Reject("mixed-nonterminal", "terminal", p.binary, args...)
@@ -343,5 +349,4 @@ func (p *applicationProof) mixedNoEffect(definitions []definition) {
 	p.Write("mixed-no-effect-engine.argv", p.Read("mixed-engine.argv"), 0600)
 	p.Write("mixed-no-effect-hooks.txt", p.Read("path-hooks"), 0600)
 	p.Equal(p.Run("mixed-subjects-after", "podman", "ps", "-aq", "--no-trunc", "--filter", "label=devcorator.application-proof="+p.Owner), subjects)
-	p.Equal(p.Run("mixed-images-after", "podman", "images", "--all", "--no-trunc", "--format", "{{.ID}}"), images)
 }

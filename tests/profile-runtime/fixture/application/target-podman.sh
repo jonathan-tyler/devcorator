@@ -10,7 +10,7 @@ fi
 if [ "$1" = run ]; then
     shift
     : "${APPLICATION_SUBJECT_NAME:?Supply the exclusively owned target name}"
-    exec podman run "--name=$APPLICATION_SUBJECT_NAME" --cpus=1 --memory=512m \
+    exec podman run --pull=never "--name=$APPLICATION_SUBJECT_NAME" --cpus=1 --memory=512m \
         --pids-limit=128 --security-opt=no-new-privileges "$@"
 fi
 
@@ -18,6 +18,7 @@ fi
 if [ "$1" = build ]; then
     shift
     : "${APPLICATION_OWNED_TAGS:?Select the owned image claim journal}"
+    : "${APPLICATION_FIXTURE_OWNER:?Supply the test image owner}"
     remaining=$#
     content_image=
     tag_value=false
@@ -63,15 +64,20 @@ if [ "$1" = build ]; then
                 *) tag="$tag:latest" ;;
             esac
 
-            if ! grep -Fxq -- "$tag" "$APPLICATION_OWNED_TAGS"; then
-                exists=0
-                podman image exists "$tag" || exists=$?
+            exists=0
+            podman image exists "$tag" || exists=$?
 
-                if [ "$exists" -ne 1 ]; then
-                    printf 'Cannot claim fixture image tag %s (exists exit %s)\n' "$tag" "$exists" >&2
+            if [ "$exists" -eq 0 ]; then
+                owner=$(podman image inspect --format '{{index .Labels "devcorator.fixture-owner"}}' "$tag")
+
+                if [ "$owner" != "$APPLICATION_FIXTURE_OWNER" ] || ! grep -Fxq -- "$tag" "$APPLICATION_OWNED_TAGS"; then
+                    printf 'Refusing to overwrite an unowned image tag: %s\n' "$tag" >&2
                     exit 1
                 fi
-
+            elif [ "$exists" -ne 1 ]; then
+                printf 'Cannot check fixture image tag %s (exists exit %s)\n' "$tag" "$exists" >&2
+                exit 1
+            elif ! grep -Fxq -- "$tag" "$APPLICATION_OWNED_TAGS"; then
                 printf '%s\n' "$tag" >> "$APPLICATION_OWNED_TAGS"
             fi
         fi
@@ -86,7 +92,14 @@ if [ "$1" = build ]; then
         set -- --build-context "dev_container_feature_content_temp=container-image://$content_image" "$@"
     fi
 
-    exec podman build "$@"
+    exec podman build --pull=never --network=none --label "devcorator.fixture-owner=$APPLICATION_FIXTURE_OWNER" "$@"
 fi
+
+case "$1 ${2:-}" in
+    'image pull'|'image push'|'image tag'|'image untag'|'image rm'|pull\ *|push\ *|tag\ *|rmi\ *)
+        printf 'Refusing off-scope fixture engine operation: %s %s\n' "$1" "${2:-}" >&2
+        exit 1
+        ;;
+esac
 
 exec podman "$@"
