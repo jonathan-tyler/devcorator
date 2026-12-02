@@ -53,7 +53,7 @@ if [ "$1" = build ]; then
             tag=${tag#localhost/}
 
             case "$tag" in
-                vsc-*|devcorator-feature-content-devcorator-effective-*|"${APPLICATION_SUBJECT_NAME:?}-feature-content") ;;
+                vsc-*|devcorator-feature-content-devcorator-effective-*|"${APPLICATION_SUBJECT_NAME:?}-feature-content"|"${APPLICATION_SUBJECT_NAME:?}-project:latest") ;;
                 *) printf 'Refusing unexpected fixture image tag: %s\n' "$tag" >&2; exit 1 ;;
             esac
 

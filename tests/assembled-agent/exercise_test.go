@@ -28,6 +28,7 @@ func TestPublishedAgent(t *testing.T) {
 
 	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "tmp", "packages") })
 	l.ProtectRepository()
+	l.CheckCLIVersion()
 
 	s := &agentScenario{
 		l: l, project: l.Path("target-project"), profile: l.Path("overlay-profiles/agent"),
