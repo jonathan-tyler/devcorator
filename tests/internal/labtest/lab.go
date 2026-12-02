@@ -26,6 +26,8 @@ import (
 
 const Base = "registry.access.redhat.com/hi/core-runtime@sha256:c6126191efaf01758b5d4ef1ce35e4f5cce5fa994ca0e9168c8699d4e46d7a5f"
 
+const supportedCLIPin = "components/overlayprofiles/internal/core/devcontainer-cli-version.txt"
+
 var runContext = context.Background()
 
 func Context() context.Context { return runContext }
@@ -363,10 +365,40 @@ func (l *Lab) ProtectRepository() {
 	l.T.Cleanup(func() { l.Equal(l.Snapshot(paths...), before) })
 }
 
+func (l *Lab) supportedCLIVersion() string {
+	l.T.Helper()
+	data, err := os.ReadFile(filepath.Join(l.Repo, supportedCLIPin))
+
+	Must(l.T, err)
+	return strings.TrimSpace(string(data))
+}
+
+func (l *Lab) ExpectedCLIVersion() string {
+	if expected := os.Getenv("DEV_TEST_CLI_VERSION"); expected != "" {
+		return expected
+	}
+
+	return l.supportedCLIVersion()
+}
+
+func (l *Lab) CheckCLIVersion() string {
+	l.T.Helper()
+	native, err := exec.LookPath("devcontainer")
+
+	Must(l.T, err)
+	l.Equal(strings.TrimSpace(l.Run("cli-version", native, "--version")), l.ExpectedCLIVersion())
+	return native
+}
+
 func (l *Lab) Binary(selected string) string {
 	l.T.Helper()
 
 	binary := selected
+	candidate := l.ExpectedCLIVersion() != l.supportedCLIVersion()
+
+	if candidate && binary == "" {
+		l.T.Fatal("candidate checks require an explicitly selected test-only binary")
+	}
 
 	if binary == "" {
 		binary = l.Path("devcorator")
@@ -391,7 +423,10 @@ func (l *Lab) Binary(selected string) string {
 	l.Equal(settings["vcs.revision"], revision)
 	l.Run("native-tracked-source", "git", "diff", "--exit-code", "--no-ext-diff", "--no-textconv", revision, "--")
 
-	if status == "" {
+	if candidate {
+		l.Equal(status, "")
+		l.Equal(settings["vcs.modified"], "true")
+	} else if status == "" {
 		l.Equal(settings["vcs.modified"], "false")
 	} else {
 		l.T.Log("working-tree status recorded; native revision and tracked source verified separately")

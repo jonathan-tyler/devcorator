@@ -19,6 +19,7 @@ func TestLocalProfileRuntime(t *testing.T) {
 
 	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "tmp") })
 	l.ProtectRepository()
+	l.CheckCLIVersion()
 
 	binary := l.Binary(os.Getenv("OVERLAY_PROFILE_BINARY"))
 	project := l.Path("target-project")
@@ -39,6 +40,21 @@ func TestLocalProfileRuntime(t *testing.T) {
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/target-project"), project)
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/overlay-profiles/agent"), profile)
+
+	publishedGreeting := os.Getenv("DEV_TEST_PUBLISHED_GREETING")
+
+	if publishedGreeting != "" {
+		l.Equal(publishedGreeting, os.Getenv("FEATURE_REGISTRY")+"/synthetic/greeting:1")
+		l.JSON("overlay-profiles/agent/devcontainer.json", map[string]any{
+			"name": "Synthetic local and published profile",
+			"features": map[string]any{
+				publishedGreeting: map[string]any{},
+				"./proof":         map[string]any{"message": "selected-option"},
+				"./after-proof":   map[string]any{},
+			},
+		})
+	}
+
 	l.Run("build", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
 
 	t.Cleanup(func() { l.ProfileCleanup(project, image) })
@@ -68,7 +84,13 @@ func TestLocalProfileRuntime(t *testing.T) {
 	l.Contains(string(events), fmt.Sprintf("initialize|development-lab-cli|%d|/home/nonroot|%s", os.Getuid(), project))
 	l.Equal(strings.TrimSpace(l.Run("local-payload", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/profile-proof.txt")), "selected-option:synthetic profile resource")
 	l.Equal(strings.TrimSpace(l.Run("local-install-order", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/profile-install-order.txt")), "proof\nafter-proof")
-	l.Contains(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "hello"), "profile-oci-proof, nonroot!")
+
+	if publishedGreeting == "" {
+		l.Contains(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "hello"), "profile-oci-proof, nonroot!")
+	} else {
+		l.Equal(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/devcorator-publication/message.txt"), "Hello from the changed revision.\n")
+	}
+
 	l.Run("stop", "podman", "stop", fresh.ContainerID)
 	restart := l.Up(binary, "restart", project, profile)
 	l.Equal(restart.ContainerID, fresh.ContainerID)
