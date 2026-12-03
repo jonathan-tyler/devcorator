@@ -46,7 +46,7 @@ func TestNativeOptions(t *testing.T) {
 
 	l.RequireAbsent("image", image)
 	l.Run("fixture-image", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
-	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image) })
+	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image, image) })
 
 	c := &nativeOptions{Lab: l, native: native, binary: l.Binary(os.Getenv("NATIVE_CHECK_BINARY")), project: l.Path("project with spaces"), image: image}
 	observer, err := os.ReadFile(filepath.Join(l.Repo, "tests/native-cli/fixture/observe-native.sh"))
@@ -99,6 +99,11 @@ var nativeElapsed = regexp.MustCompile(`\[(?:[0-9]+ ms|[0-9]{4}-[0-9]{2}-[0-9]{2
 
 var nativeBuildTimestamp = regexp.MustCompile(`(/container-features/[0-9]+\.[0-9]+\.[0-9]+-)[0-9]+/`)
 
+// Podman may report a cache hit only on the second build and flush COMMIT without a timestamp.
+var buildCacheHit = regexp.MustCompile(`(?m)^(?:\[elapsed ms\] )?--> Using cache [a-f0-9]+\n`)
+
+var untimedCommit = regexp.MustCompile(`(?m)^\[elapsed ms\] (COMMIT )`)
+
 func (c *nativeOptions) outcome(name, program string, args []string) nativeOutcome {
 	c.T.Helper()
 
@@ -119,6 +124,8 @@ func (c *nativeOptions) outcome(name, program string, args []string) nativeOutco
 
 	if len(args) > 0 && args[0] == "build" {
 		log = nativeBuildTimestamp.ReplaceAllString(log, "${1}generated/")
+		log = buildCacheHit.ReplaceAllString(log, "")
+		log = untimedCommit.ReplaceAllString(log, "$1")
 	}
 
 	return nativeOutcome{out, log, code}
@@ -342,7 +349,8 @@ func (c *nativeOptions) failedUp(t *testing.T) {
 
 	direct := run("direct", c.native, append(append([]string{}, args...), "--skip-post-create"))
 
-	child.JSON("settings/devcorator/config.jsonc", map[string]string{"authSecret": secret})
+	child.Setenv("XDG_CONFIG_HOME", child.Path("failure-settings"))
+	child.JSON("failure-settings/devcorator/config.jsonc", map[string]string{"authSecret": secret})
 	child.Setenv("NATIVE_ARGV", child.Path("failure-wrapped-native.argv"))
 	child.Setenv("NATIVE_UP_STDOUT", child.Path("failure-delegated.json"))
 	wrapped := run("managed", c.binary, append(append([]string{}, args...), "--overlay", profile))
