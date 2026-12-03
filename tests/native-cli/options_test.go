@@ -99,10 +99,10 @@ var nativeElapsed = regexp.MustCompile(`\[(?:[0-9]+ ms|[0-9]{4}-[0-9]{2}-[0-9]{2
 
 var nativeBuildTimestamp = regexp.MustCompile(`(/container-features/[0-9]+\.[0-9]+\.[0-9]+-)[0-9]+/`)
 
-// Podman may report a cache hit only on the second build and flush COMMIT without a timestamp.
+// The CLI buffers engine progress; either stream may flush a build line without a timestamp.
 var buildCacheHit = regexp.MustCompile(`(?m)^(?:\[elapsed ms\] )?--> Using cache [a-f0-9]+\n`)
 
-var untimedCommit = regexp.MustCompile(`(?m)^\[elapsed ms\] (COMMIT )`)
+var buildLogPrefix = regexp.MustCompile(`(?m)^\[elapsed ms\] `)
 
 func (c *nativeOptions) outcome(name, program string, args []string) nativeOutcome {
 	c.T.Helper()
@@ -125,7 +125,7 @@ func (c *nativeOptions) outcome(name, program string, args []string) nativeOutco
 	if len(args) > 0 && args[0] == "build" {
 		log = nativeBuildTimestamp.ReplaceAllString(log, "${1}generated/")
 		log = buildCacheHit.ReplaceAllString(log, "")
-		log = untimedCommit.ReplaceAllString(log, "$1")
+		log = buildLogPrefix.ReplaceAllString(log, "")
 	}
 
 	return nativeOutcome{out, log, code}
