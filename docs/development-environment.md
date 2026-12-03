@@ -91,6 +91,32 @@ The Containerfile calls the same script. Set both `DEVCORATOR_VERSION` and
 the Containerfile explicitly supplies `0.0.0-dev` and `unversioned` for local use.
 The version and revision describe the build; they do not change CLI behavior.
 
+## Verify application delivery
+
+From a clean checkout on the host, run the same workload as the GitHub workflow
+for pushes to `main`. Use a new output name on each run:
+
+```bash
+bash .devcontainer/host/verify-delivery.sh "$(git rev-parse HEAD)" delivery.local
+```
+
+The runner starts the default Dev Container, checks formatting and static analysis,
+runs unit tests, builds and smokes the binary, then checks the two Feature cache
+routes and the runtime image. It stops its development
+container and retains the stopped subject and reusable caches. When coordinating
+with another workload, point `DEV_COORDINATION_FILE` at the same existing lock
+file; the host runner holds it from setup through shutdown.
+
+Find logs and cache observations under `tests/output/delivery.local/`. Only a
+full passing workload produces `artifact/`, with the Linux/amd64 executable,
+`SHA256SUMS` and `build-info.txt`. GitHub uploads that bundle only after the
+verification step succeeds, including lab shutdown. This is a CI artifact, not
+a release or a version tag. Use `bash tests/delivery/verify.sh static`,
+`bash tests/delivery/verify.sh unit`, or
+`bash tests/delivery/verify.sh binary tests/output/binary "$(git rev-parse HEAD)"`
+inside the default Dev Container for focused engine-free checks. These do not
+produce an upload-eligible result.
+
 ## Package a source-based release candidate
 
 In the default Dev Container, run this from a checkout with the modules for the
