@@ -17,7 +17,7 @@ func TestLocalProfileRuntime(t *testing.T) {
 
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 
-	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "tmp") })
+	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "greeting-source", "tmp") })
 	l.ProtectRepository()
 	l.CheckCLIVersion()
 
@@ -41,10 +41,23 @@ func TestLocalProfileRuntime(t *testing.T) {
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/target-project"), project)
 	l.Copy(filepath.Join(l.Repo, "tests/profile-runtime/fixture/overlay-profiles/agent"), profile)
 
-	publishedGreeting := os.Getenv("DEV_TEST_PUBLISHED_GREETING")
+	const publishedMessage = "Hello from the changed revision.\n"
+	published := os.Getenv("DEV_TEST_PUBLISH_GREETING") == "1"
 
-	if publishedGreeting != "" {
-		l.Equal(publishedGreeting, os.Getenv("FEATURE_REGISTRY")+"/synthetic/greeting:1")
+	if published {
+		registry := os.Getenv("FEATURE_REGISTRY")
+
+		if registry == "" {
+			t.Fatal("published greeting requires an isolated fixture registry")
+		}
+
+		source := l.Path("greeting-source")
+		publishedGreeting := registry + "/local-profile/greeting:1"
+
+		l.Copy(filepath.Join(l.Repo, "tests/publication/feature"), source)
+		l.Write("greeting-source/message.txt", []byte(publishedMessage), 0600)
+		l.Publish("local-greeting", source, "local-profile")
+		l.Write("target-project/.devcontainer/expect-published-greeting", []byte(publishedMessage), 0600)
 		l.JSON("overlay-profiles/agent/devcontainer.json", map[string]any{
 			"name": "Synthetic local and published profile",
 			"features": map[string]any{
@@ -85,10 +98,10 @@ func TestLocalProfileRuntime(t *testing.T) {
 	l.Equal(strings.TrimSpace(l.Run("local-payload", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/profile-proof.txt")), "selected-option:synthetic profile resource")
 	l.Equal(strings.TrimSpace(l.Run("local-install-order", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/profile-install-order.txt")), "proof\nafter-proof")
 
-	if publishedGreeting == "" {
-		l.Contains(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "hello"), "profile-oci-proof, nonroot!")
+	if published {
+		l.Equal(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/devcorator-publication/message.txt"), publishedMessage)
 	} else {
-		l.Equal(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "cat", "/usr/local/share/devcorator-publication/message.txt"), "Hello from the changed revision.\n")
+		l.Contains(l.Run("oci-payload", "podman", "exec", fresh.ContainerID, "hello"), "profile-oci-proof, nonroot!")
 	}
 
 	l.Run("stop", "podman", "stop", fresh.ContainerID)

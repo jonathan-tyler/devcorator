@@ -185,14 +185,9 @@ func (c *nativeOptions) readConfiguration(t *testing.T) {
 }
 
 func (c *nativeOptions) commandForms(t *testing.T) {
-	for _, command := range []string{"up", "build", "exec", "read-configuration", "run-user-commands", "upgrade"} {
+	for _, command := range []string{"up", "build", "read-configuration", "run-user-commands", "upgrade"} {
 		t.Run(command, func(t *testing.T) {
 			args := append(c.base(command), "--not-a-native-option")
-
-			if command == "exec" {
-				args = append(args, "true")
-			}
-
 			c.compare(t, "form-"+command, args, 1, "Unknown argument")
 		})
 	}
@@ -383,10 +378,12 @@ func (c *nativeOptions) exec(t *testing.T) {
 	up := append(c.base("up"), "--config", config, "--id-label", ownerLabel,
 		"--id-label", "devcontainer.local_folder="+c.project, "--id-label", "devcontainer.config_file="+config,
 		"--mount-workspace-git-root=false", "--no-lockfile")
-	started := labtest.Decode[struct {
+	type nativeUp struct {
 		Outcome     string `json:"outcome"`
 		ContainerID string `json:"containerId"`
-	}](t, []byte(child.Run("exec-target-up", c.native, up...)))
+	}
+
+	started := labtest.Decode[nativeUp](t, []byte(child.Run("exec-target-up", c.native, up...)))
 
 	child.Equal(started.Outcome, "success")
 	child.Equal(len(started.ContainerID), 64)
@@ -394,6 +391,17 @@ func (c *nativeOptions) exec(t *testing.T) {
 
 	child.Equal(target.Config.Labels["devcontainer.local_folder"], c.project)
 	child.Equal(target.Config.Labels["devcontainer.config_file"], config)
+
+	t.Run("UpReusesNativeTarget", func(t *testing.T) {
+		wrapped := child.With(t)
+
+		wrapped.Setenv("NATIVE_ARGV", wrapped.Path("exec-target-wrapped.argv"))
+		result := labtest.Decode[nativeUp](t, []byte(wrapped.Run("exec-target-wrapped-up", c.binary, up...)))
+
+		wrapped.Equal(result, started)
+		wrapped.Equal(wrapped.Target("exec-target-reused", result.ContainerID, c.project).Config.Labels, target.Config.Labels)
+		wrapped.Equal(strings.Split(strings.TrimSuffix(string(wrapped.Read("exec-target-wrapped.argv")), "\x00"), "\x00"), up)
+	})
 
 	base := append(c.base("exec"), "--config", config, "--container-id", started.ContainerID)
 	// The wrapper uses workspace/config to validate the target, then delegates by exact ID.
@@ -427,6 +435,13 @@ func (c *nativeOptions) exec(t *testing.T) {
 			child.Equal(string(child.Read("exec-"+test.name+"-wrapped.json")), "<two words>\n<>\n<a'b\"c>\n<--profile>\n<--additional-features=bad>\n<--help>\n<--no-cache>\n<-->\n<tail>\n")
 		})
 	}
+
+	t.Run("RejectUnknownOption", func(t *testing.T) {
+		// An explicit separator prevents an unknown option from consuming the child command.
+		suffix := []string{"--not-a-native-option", "--", "true"}
+
+		child.compareDelegated(t, "exec-unknown-option", append(base, suffix...), append(delegated, suffix...), 1, "Unknown argument")
+	})
 
 	child.compareDelegated(t, "exec-success", append(base, "true"), append(delegated, "true"), 0, "")
 	child.compare(t, "run-user-success", append(c.base("run-user-commands"), "--container-id", started.ContainerID, "--skip-non-blocking-commands=false"), 0, "")
