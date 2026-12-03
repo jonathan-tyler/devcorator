@@ -103,9 +103,7 @@ bash .devcontainer/host/verify-delivery.sh "$(git rev-parse HEAD)" delivery.loca
 The runner starts the default Dev Container, checks formatting and static analysis,
 runs unit tests, builds and smokes the binary, then checks the two Feature cache
 routes and the runtime image. It stops its development
-container and retains the stopped subject and reusable caches. When coordinating
-with another workload, point `DEV_COORDINATION_FILE` at the same existing lock
-file; the host runner holds it from setup through shutdown.
+container and retains the stopped subject and reusable caches.
 
 Find logs and cache observations under `tests/output/delivery.local/`. Only a
 full passing workload produces `artifact/`, with the Linux/amd64 executable,
