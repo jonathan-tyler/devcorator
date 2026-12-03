@@ -127,22 +127,28 @@ func (c *nativeOptions) outcome(name, program string, args []string) nativeOutco
 func (c *nativeOptions) compare(t *testing.T, name string, args []string, code int, diagnostic string) {
 	t.Helper()
 
+	c.compareDelegated(t, name, args, args, code, diagnostic)
+}
+
+func (c *nativeOptions) compareDelegated(t *testing.T, name string, args, delegated []string, code int, diagnostic string) {
+	t.Helper()
+
 	child := *c
 	child.Lab = c.With(t)
 	direct := child.outcome(name+"-direct", c.native, args)
 	child.Setenv("NATIVE_ARGV", child.Path(name+"-wrapped.argv"))
 	wrapped := child.outcome(name+"-wrapped", c.binary, args)
-	observed := strings.Split(strings.TrimSuffix(string(child.Read(name+"-wrapped.argv")), "\x00"), "\x00")
-
-	child.Equal(observed, args)
 	child.Equal(direct.Code, code)
 	child.Equal(wrapped, direct)
+
+	observed := strings.Split(strings.TrimSuffix(string(child.Read(name+"-wrapped.argv")), "\x00"), "\x00")
+	child.Equal(observed, delegated)
 
 	if diagnostic != "" {
 		child.Contains(direct.Stderr, diagnostic)
 	}
 
-	child.JSON(name+"-comparison.json", map[string]any{"args": args, "observedNativeArgs": observed,
+	child.JSON(name+"-comparison.json", map[string]any{"args": args, "expectedNativeArgs": delegated, "observedNativeArgs": observed,
 		"direct": direct, "wrapped": wrapped, "expectedCode": code, "diagnostic": diagnostic})
 }
 
@@ -357,6 +363,10 @@ func (c *nativeOptions) failedUp(t *testing.T) {
 func (c *nativeOptions) exec(t *testing.T) {
 	child := *c
 	child.Lab = c.With(t)
+	config := filepath.Join(c.project, ".devcontainer/devcontainer.json")
+	ownerLabel := "devcorator.native-options=" + c.Owner
+
+	child.RequireAbsent("container", c.Owner+"-options")
 
 	// Cleanup is registered before startup so an interrupted native up still has an owner backstop.
 	t.Cleanup(func() {
@@ -369,7 +379,10 @@ func (c *nativeOptions) exec(t *testing.T) {
 		}
 	})
 
-	up := append(c.base("up"), "--id-label", "devcorator.native-options="+c.Owner, "--mount-workspace-git-root=false", "--no-lockfile")
+	// Explicit ID labels disable the native CLI's workspace label inference.
+	up := append(c.base("up"), "--config", config, "--id-label", ownerLabel,
+		"--id-label", "devcontainer.local_folder="+c.project, "--id-label", "devcontainer.config_file="+config,
+		"--mount-workspace-git-root=false", "--no-lockfile")
 	started := labtest.Decode[struct {
 		Outcome     string `json:"outcome"`
 		ContainerID string `json:"containerId"`
@@ -377,8 +390,15 @@ func (c *nativeOptions) exec(t *testing.T) {
 
 	child.Equal(started.Outcome, "success")
 	child.Equal(len(started.ContainerID), 64)
-	child.Run("exec-target-identity", "podman", "inspect", started.ContainerID)
-	base := append(c.base("exec"), "--container-id", started.ContainerID)
+	target := child.Target("exec-target", started.ContainerID, c.project)
+
+	child.Equal(target.Config.Labels["devcontainer.local_folder"], c.project)
+	child.Equal(target.Config.Labels["devcontainer.config_file"], config)
+
+	base := append(c.base("exec"), "--config", config, "--container-id", started.ContainerID)
+	// The wrapper uses workspace/config to validate the target, then delegates by exact ID.
+	delegated := []string{"exec", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--container-id", started.ContainerID}
+
 	cases := []struct {
 		name    string
 		options []string
@@ -396,17 +416,20 @@ func (c *nativeOptions) exec(t *testing.T) {
 
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			args := append(append([]string{}, base...), test.options...)
-			args = append(args, "sh", "-c", `printf '<%s>\n' "$@"; printf 'child stderr\n' >&2; exit 7`, "child",
+			suffix := append([]string{}, test.options...)
+			suffix = append(suffix, "sh", "-c", `printf '<%s>\n' "$@"; printf 'child stderr\n' >&2; exit 7`, "child",
 				"two words", "", `a'b"c`, "--profile", "--additional-features=bad", "--help", "--no-cache", "--", "tail")
 
-			child.compare(t, "exec-"+test.name, args, 7, "child stderr")
+			direct := append(append([]string{}, base...), suffix...)
+			wrapped := append(append([]string{}, delegated...), suffix...)
+
+			child.compareDelegated(t, "exec-"+test.name, direct, wrapped, 7, "child stderr")
 			child.Equal(string(child.Read("exec-"+test.name+"-wrapped.json")), "<two words>\n<>\n<a'b\"c>\n<--profile>\n<--additional-features=bad>\n<--help>\n<--no-cache>\n<-->\n<tail>\n")
 		})
 	}
 
-	child.compare(t, "exec-success", append(base, "true"), 0, "")
+	child.compareDelegated(t, "exec-success", append(base, "true"), append(delegated, "true"), 0, "")
 	child.compare(t, "run-user-success", append(c.base("run-user-commands"), "--container-id", started.ContainerID, "--skip-non-blocking-commands=false"), 0, "")
 	child.compare(t, "set-up-success", []string{"set-up", "--docker-path", "podman", "--container-id", started.ContainerID,
-		"--config", filepath.Join(c.project, ".devcontainer/devcontainer.json"), "--skip-post-create", "false"}, 0, "")
+		"--config", config, "--skip-post-create", "false"}, 0, "")
 }
