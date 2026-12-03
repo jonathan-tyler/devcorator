@@ -86,6 +86,8 @@ Use the same invocation with `group=profile-application` and
 `group=workspace-lifecycle` to record the long campaigns separately. Run
 `features` and `agent-features` separately for native Feature checks.
 Use `assembled-profile-full` to also exercise Feature updates, reuse, and auth.
+This repeats the initial publication and lifecycle cases, which set up the
+registry and target state required by the later cases.
 
 ## Compare the standalone registry client
 

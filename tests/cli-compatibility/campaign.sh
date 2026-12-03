@@ -113,7 +113,7 @@ started=$SECONDS
 
 {
   printf 'group=%s start=%s revision=%s mode=%s version=%s CLI=%s binary=%s lab=%s argv=' \
-    "$group" "$DEV_PODMAN_EVENTS_SINCE" "$revision" "$mode" "$expected" "$selected" "$binary" "$(hostname)"
+    "$group" "$DEV_PODMAN_EVENTS_SINCE" "$revision" "$mode" "$expected" "$selected" "$binary" "$HOSTNAME"
   printf '%q ' env "${selection[@]}" "${command[@]}"
   printf '\n'
 } | tee "$FEATURE_OUTPUT/verification.txt"
