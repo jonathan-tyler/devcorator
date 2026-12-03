@@ -10,7 +10,8 @@ installation and development-start notice use that same pin and remain unchanged
 Use a clean, committed checkout in the canonical [development lab](development-environment.md).
 Launch from the host with its ordinary Dev Container CLI and rootless Podman socket.
 Save the lab's exact ID, verify the same-path workspace and socket mapping, and
-enter by exact ID. The host CLI is not either test subject.
+enter by exact ID. The host CLI is not either test subject. Hold the existing
+host coordination lock through preparation and the canonical baseline checks.
 
 From the checkout inside that lab, select the exact expected versions independently of
 any `--version` output. This example compares `0.90.0` with `0.91.0`:
@@ -35,26 +36,28 @@ candidate is built from a complete disposable checkout, including `internal/` an
 shipped executable is separately run with the candidate to prove the version
 rejection. Neither the lab's ordinary CLI nor the primary checkout is changed.
 
-## Compare native behavior, payload and lifecycle
+## Run one compatibility group
 
 From the host, use the absolute prepared output path printed above. Use the
 existing [coordination file](development-environment.md#sharing-one-existing-coordination-file).
-Run each campaign separately so a failure does not hide the other version's
-result. Use Bash and keep the host CLI on its ordinary `PATH`:
+Run each group separately for each version so a failure does not hide another
+result. Use Bash and keep the host CLI on its ordinary `PATH`. This example uses
+the HTTPS fixture, which is required by the publication and published-profile groups:
 
 ```bash
 : "${DEV_COORDINATION_FILE:?Select the existing shared coordination file}"
 : "${PREPARED_OUTPUT:?Select the prepared absolute output directory}"
 mode=baseline
 expected=0.90.0
-# For the other campaign use mode=candidate and expected=0.91.0.
+group=publication
+# For the candidate use mode=candidate and expected=0.91.0.
 (
   set -euo pipefail
   [[ -f "$DEV_COORDINATION_FILE" && ! -L "$DEV_COORDINATION_FILE" ]]
   exec 9< "$DEV_COORDINATION_FILE"
   flock -w 60 -E 73 9
   env -u DEV_COORDINATION_FILE bash tests/publication/host/with-registry.sh \
-    bash tests/cli-compatibility/campaign.sh "$PREPARED_OUTPUT" "$mode" "$expected" 9<&-
+    bash tests/cli-compatibility/campaign.sh "$PREPARED_OUTPUT" "$mode" "$expected" "$group" 9<&-
 )
 ```
 
@@ -63,20 +66,26 @@ isolated auth configuration, and enters it by exact ID. The host holds the lock
 through startup, all child work and cleanup; the child must not take it again.
 Exit 73 means defer rather than bypassing coordination.
 
-The lab driver runs the focused native options, profile application,
-workspace lifecycle, Feature, publication and assembled-profile checks. It uses
-the selected CLI only in test child processes, retains separate streams and
-outcomes, and verifies the recorded source and shared scratch-tag binding after
-each group. In particular:
+The driver applies the selected CLI only to the test child and records its
+command, exit, timing, revision, worktree status, and the shared scratch tag's
+identity and aliases. Each invocation requires a new owned output directory.
 
-- Compare `read-configuration`, `build`, `up` and `exec`, including exact
-  argument boundaries, candidate global `--docker-arg` order and failed managed
-  `up` diagnostics.
-- Resolve and install the same synthetic Feature after restarting its HTTPS
-  registry on the same filesystem-backed volume, without republishing.
-- Exercise overlay startup, restart and reuse, and the workspace lifecycle
-  driver's disposable `run --rm`. Assert installed content, exact target
-  identities, preserved inputs and scoped cleanup.
+Run the focused groups without the longer campaigns:
+
+- `options`: Compare native `read-configuration`, `build`, `up` and `exec`,
+  including exact child arguments, candidate `--docker-arg` order and failed
+  managed `up` diagnostics.
+- `publication`: Resolve and install the same synthetic Feature after restarting
+  its HTTPS registry on the same filesystem volume without republishing.
+- `local-profile`: Publish a greeting for this run, install it alongside local
+  Features, and verify the payload in target hooks and after startup.
+- `assembled-profile`: Publish and install the two assembled Features and
+  exercise restart, attach, and a failing required target hook.
+
+Use the same invocation with `group=profile-application` and
+`group=workspace-lifecycle` to record the long campaigns separately. Run
+`features` and `agent-features` separately for native Feature checks.
+Use `assembled-profile-full` to also exercise Feature updates, reuse, and auth.
 
 ## Compare the standalone registry client
 

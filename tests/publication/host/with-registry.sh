@@ -105,9 +105,10 @@ finish() {
   rm -f "$FEATURE_OUTPUT/dummy-auth.json"
 
   for tag in "localhost/$FEATURE_OWNER-project:latest" "localhost/$FEATURE_OWNER-local-project:latest" \
-    "localhost/$FEATURE_OWNER-old:latest" "localhost/$FEATURE_OWNER-new:latest"; do
+    "localhost/$FEATURE_OWNER-old:latest" "localhost/$FEATURE_OWNER-new:latest" \
+    "localhost/$FEATURE_OWNER-restarted:latest"; do
     if podman image exists "$tag"; then
-      podman image untag "$tag" || exit_code=1
+      podman image untag "$tag" "$tag" || exit_code=1
     fi
   done
 
@@ -174,7 +175,7 @@ claims_verified=true
   date -u +%FT%TZ
   free -h
   df -h .
-  podman stats --no-stream
+  podman info --format 'Engine: {{.Host.OS}}/{{.Host.Arch}} rootless={{.Host.Security.Rootless}}'
   printf 'Serial build decision: development lab <=4 GiB/2 CPUs; Feature builds <=2 GiB/jobs=1; registry <=256 MiB/1 CPU.\n'
   devcontainer --version
   podman version

@@ -73,7 +73,7 @@ func TestPublicationAndTrust(t *testing.T) {
 
 		tag := "localhost/" + l.Owner + "-" + phase + ":latest"
 
-		t.Cleanup(func() { l.Cleanup("podman", "image", "untag", tag) })
+		t.Cleanup(func() { l.Cleanup("podman", "image", "untag", tag, tag) })
 		l.Run(phase+"-build", "devcontainer", "build", "--workspace-folder", workspace, "--buildkit=never", "--docker-path", provider, "--docker-compose-path", "/usr/bin/false", "--image-name", tag)
 		lock, err := os.ReadFile(filepath.Join(workspace, ".devcontainer/devcontainer-lock.json"))
 
@@ -162,9 +162,8 @@ func restartRegistry(l *labtest.Lab, id, volume string) {
 	l.Equal(volume, l.Owner+"-data")
 
 	type registry struct {
-		ID    string
+		ID    string `json:"Id"`
 		State struct{ StartedAt string }
-		labtest.Container
 	}
 
 	inspect := func(phase string) registry {
