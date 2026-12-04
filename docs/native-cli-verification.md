@@ -93,6 +93,12 @@ The native CLI and Podman providers execute normally after recording the origina
 project build context and the CLI-selected named Feature context, and inspecting
 wrapper staging for synthetic marker bytes. The default mapped route must not
 build a separate Feature-content image.
+
+The explicit legacy build case installs the same synthetic overlay, checks that
+Podman receives the scoped scratch image and that the final build uses that image,
+and refuses any attempt to write the native fixed tag. Both routes must receive
+the installed wrapper's build caps independently of project options.
+
 The driver probes input write access as the lab user and the actual read-only
 target workspace mount. It compares pre- and post-run source snapshots,
 including lockfiles and Git state.
