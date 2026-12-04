@@ -14,12 +14,12 @@ enter by exact ID. The host CLI is not either test subject. Hold the existing
 host coordination lock through preparation and the canonical baseline checks.
 
 From the checkout inside that lab, select the exact expected versions independently of
-any `--version` output. This example compares `0.90.0` with `0.91.0`:
+any `--version` output. Set `CLI_CANDIDATE` to a different, exact stable version:
 
 ```bash
 set -euo pipefail
-baseline=0.90.0
-candidate=0.91.0
+baseline=$(<components/overlayprofiles/internal/core/devcontainer-cli-version.txt)
+candidate=${CLI_CANDIDATE:?Set an exact candidate version}
 mkdir -p tests/output
 run=$(mktemp -d "$PWD/tests/output/cli-comparison.XXXXXX")
 bash tests/cli-compatibility/prepare.sh "$run" "$baseline" "$candidate"
@@ -69,9 +69,9 @@ the HTTPS fixture, which is required by the publication and published-profile gr
 : "${DEV_COORDINATION_FILE:?Select the existing shared coordination file}"
 : "${PREPARED_OUTPUT:?Select the prepared absolute output directory}"
 mode=baseline
-expected=0.90.0
+expected=$(<components/overlayprofiles/internal/core/devcontainer-cli-version.txt)
 group=publication
-# For the candidate use mode=candidate and expected=0.91.0.
+# For the candidate use mode=candidate and expected=$CLI_CANDIDATE.
 (
   set -euo pipefail
   [[ -f "$DEV_COORDINATION_FILE" && ! -L "$DEV_COORDINATION_FILE" ]]
@@ -117,9 +117,9 @@ version. Again hold the existing coordination file on the host through fixture
 cleanup. Pass an empty prefix for the baseline:
 
 ```bash
-expected=0.90.0
+expected=$(<components/overlayprofiles/internal/core/devcontainer-cli-version.txt)
 prefix=
-# For the candidate: expected=0.91.0; prefix=$PREPARED_OUTPUT/tools
+# For the candidate: expected=$CLI_CANDIDATE; prefix=$PREPARED_OUTPUT/tools
 (
   set -euo pipefail
   [[ -f "$DEV_COORDINATION_FILE" && ! -L "$DEV_COORDINATION_FILE" ]]
