@@ -51,7 +51,8 @@ and through the disposable Devcorator binary. It requires matching JSON output,
 the expected native version, and a real delegated `read-configuration` call.
 It then uses the same configuration and CLI with the ordinary Devcorator
 binary and requires an admission error before any command other than
-`--version` is delegated. No registry, build, or target container is needed.
+`--version` is delegated. The native read queries Podman for existing
+containers; it does not start a target, build an image, or use a registry.
 Read the streams and invocation traces in `$probe/selection-probe/` and the
 driver status in `$probe/verification.txt`. This proves the selection
 procedure, not compatibility across commands.
