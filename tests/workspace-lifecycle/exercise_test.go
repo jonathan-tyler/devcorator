@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jonathan-tyler/devcorator/tests/internal/labtest"
 )
@@ -51,15 +52,15 @@ func TestWorkspaceLifecycle(t *testing.T) {
 
 	labtest.Must(t, os.Mkdir(l.Dir, 0700))
 	l.ProtectRepository()
+	l.CheckCLIVersion()
 
-	binary := l.Binary("")
+	binary := l.Binary(os.Getenv("NATIVE_CHECK_BINARY"))
 	image := "localhost/" + l.Owner + ":latest"
 
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("auth.json"))
 	l.Write("auth.json", []byte("{}\n"), 0600)
 	l.Run("engine-version", "podman", "version")
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
-	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.91.0")
 	fixture := l.OwnFixture("devcorator.lifecycle-proof")
 
 	fixture.Build(image, "tests/profile-runtime/fixture")
@@ -73,6 +74,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		{"Selectors", selectors},
 		{"Actions", actions},
 		{"Exec", execute},
+		{"RunCleanup", runCleanup},
 		{"Terminal", terminal},
 		{"Providers", providers},
 	} {
@@ -91,6 +93,66 @@ func TestWorkspaceLifecycle(t *testing.T) {
 			t.FailNow()
 		}
 	}
+}
+
+func runCleanup(s *scene) {
+	project := s.Path("run-project")
+	config := s.Path("run-project/.devcontainer/devcontainer.json")
+	profile := s.Path("run-profile")
+	name := s.Owner + "-transient"
+	owner := "devcorator.lifecycle-proof=" + s.Owner
+
+	s.RequireAbsent("container", name)
+	s.JSON("run-project/.devcontainer/devcontainer.json", map[string]any{
+		"image": s.image, "containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
+		"workspaceFolder": project, "workspaceMount": "source=" + project + ",target=" + project + ",type=bind",
+		"runArgs": []string{"--name=" + name, "--label=" + owner, "--memory=512m", "--pids-limit=128", "--security-opt=no-new-privileges"},
+	})
+
+	s.JSON("run-profile/devcontainer.json", map[string]any{"features": map[string]any{"./proof": map[string]any{"message": "selected-option"}}})
+	s.Copy(filepath.Join(s.Repo, "tests/profile-runtime/fixture/overlay-profiles/agent/proof"), s.Path("run-profile/proof"))
+	before := s.Snapshot(project, profile)
+	s.JSON("run-sources-before.json", before)
+
+	s.T.Cleanup(func() {
+		after := s.Snapshot(project, profile)
+
+		s.JSON("run-sources-after.json", after)
+		s.Equal(after, before)
+	})
+
+	since := time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)
+	output := s.ok("run-overlay", s.Repo, "run", "--rm", "--workspace-folder", project, "--config", config, "--overlay", profile,
+		"--", "cat", "/usr/local/share/profile-proof.txt")
+
+	s.Equal(output, "selected-option:synthetic profile resource\n")
+	events := strings.Fields(s.engine("transient-events", "events", "--stream=false", "--since", since,
+		"--filter", "type=container", "--filter", "label="+owner,
+		"--format", `{{.Name}}:{{.Status}}:{{.ID}}`))
+	var id string
+	removed := false
+
+	for _, event := range events {
+		fields := strings.Split(event, ":")
+
+		if len(fields) != 3 || fields[0] != name {
+			continue
+		}
+
+		if fields[1] == "create" {
+			s.Equal(id, "")
+			id = fields[2]
+		}
+
+		if fields[1] == "remove" && fields[2] == id {
+			removed = true
+		}
+	}
+
+	s.Equal(len(id), 64)
+	s.Equal(removed, true)
+	s.RequireAbsent("container", id)
+	s.preserved("after-transient-run")
 }
 
 func (s *scene) name(label string) string {

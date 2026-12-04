@@ -40,7 +40,7 @@ func TestProfileApplicationRuntime(t *testing.T) {
 	l.Setenv("DOCKER_CONFIG", l.Path("docker"))
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("registry-auth.json"))
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
-	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.91.0")
+	l.CheckCLIVersion()
 	l.Run("engine-version", "podman", "version")
 	l.Run("engine-info", "podman", "info")
 
@@ -431,6 +431,8 @@ func (p *applicationProof) collection(t *testing.T) {
 }
 
 func (p *applicationProof) nativeLookup(t *testing.T) {
+	expectedVersion := p.ExpectedCLIVersion()
+
 	for _, layout := range []string{"mixed", "flat", "missing", "malformed"} {
 		t.Run(layout, func(t *testing.T) {
 			child := *p
@@ -496,8 +498,8 @@ func (p *applicationProof) nativeLookup(t *testing.T) {
 					child.Equal(nativeErr.Error(), wrappedErr.Error())
 					child.Equal(nativeOut, "")
 					child.Equal(wrappedOut, nativeOut)
-					child.Contains(nativeLog, "@devcontainers/cli 0.91.0")
-					child.Contains(wrappedLog, "@devcontainers/cli 0.91.0")
+					child.Contains(nativeLog, "@devcontainers/cli "+expectedVersion)
+					child.Contains(wrappedLog, "@devcontainers/cli "+expectedVersion)
 				}
 			}
 		})

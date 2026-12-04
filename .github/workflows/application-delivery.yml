@@ -1,0 +1,31 @@
+name: Application delivery
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare rootless Podman and the Dev Container CLI
+        run: bash .devcontainer/host/prepare-github-runner.sh
+      - name: Verify application delivery
+        id: verify
+        run: bash .devcontainer/host/verify-delivery.sh "$GITHUB_SHA" delivery.ci
+      - name: Upload verified application
+        if: ${{ success() && steps.verify.outcome == 'success' && steps.verify.outputs.verified == 'true' }}
+        # actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: devcorator-linux-amd64-${{ github.sha }}
+          path: tests/output/delivery.ci/artifact/
+          if-no-files-found: error

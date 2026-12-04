@@ -1,0 +1,6 @@
+{
+  "id": "tools",
+  "version": "1.0.0",
+  "name": "Synthetic tools",
+  "options": {"value": {"type": "string", "default": "A"}}
+}

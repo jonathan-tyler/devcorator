@@ -39,22 +39,16 @@ func TestNativeOptions(t *testing.T) {
 	l.Setenv("BASH_ENV", "")
 	l.Write("registry-auth.json", []byte("{}\n"), 0600)
 
-	native, err := exec.LookPath("devcontainer")
-
-	labtest.Must(t, err)
-
-	required, err := os.ReadFile(filepath.Join(l.Repo, "components/overlayprofiles/internal/core/devcontainer-cli-version.txt"))
-
-	labtest.Must(t, err)
-	l.Equal(strings.TrimSpace(l.Run("admitted-native-version", native, "--version")), strings.TrimSpace(string(required)))
+	native := l.CheckCLIVersion()
 	l.Run("engine-version", "podman", "version")
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
 	image := "localhost/" + strings.ToLower(l.Owner) + "-options:latest"
 
+	l.RequireAbsent("image", image)
 	l.Run("fixture-image", "podman", "build", "--jobs=1", "--memory=512m", "--tag", image, "tests/profile-runtime/fixture")
-	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image) })
+	t.Cleanup(func() { l.Cleanup("podman", "image", "untag", image, image) })
 
-	c := &nativeOptions{Lab: l, native: native, binary: l.Binary(""), project: l.Path("project with spaces"), image: image}
+	c := &nativeOptions{Lab: l, native: native, binary: l.Binary(os.Getenv("NATIVE_CHECK_BINARY")), project: l.Path("project with spaces"), image: image}
 	observer, err := os.ReadFile(filepath.Join(l.Repo, "tests/native-cli/fixture/observe-native.sh"))
 
 	labtest.Must(t, err)
@@ -83,6 +77,8 @@ func TestNativeOptions(t *testing.T) {
 	t.Run("ReadConfiguration", c.readConfiguration)
 	t.Run("CommandForms", c.commandForms)
 	t.Run("WrapperSelectors", c.wrapperSelectors)
+	t.Run("DockerArgs", c.dockerArgs)
+	t.Run("FailedUp", c.failedUp)
 	t.Run("Exec", c.exec)
 }
 
@@ -102,6 +98,11 @@ type nativeOutcome struct {
 var nativeElapsed = regexp.MustCompile(`\[(?:[0-9]+ ms|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)\]`)
 
 var nativeBuildTimestamp = regexp.MustCompile(`(/container-features/[0-9]+\.[0-9]+\.[0-9]+-)[0-9]+/`)
+
+// The CLI buffers engine progress; either stream may flush a build line without a timestamp.
+var buildCacheHit = regexp.MustCompile(`(?m)^(?:\[elapsed ms\] )?--> Using cache [a-f0-9]+\n`)
+
+var buildLogPrefix = regexp.MustCompile(`(?m)^\[elapsed ms\] `)
 
 func (c *nativeOptions) outcome(name, program string, args []string) nativeOutcome {
 	c.T.Helper()
@@ -123,6 +124,8 @@ func (c *nativeOptions) outcome(name, program string, args []string) nativeOutco
 
 	if len(args) > 0 && args[0] == "build" {
 		log = nativeBuildTimestamp.ReplaceAllString(log, "${1}generated/")
+		log = buildCacheHit.ReplaceAllString(log, "")
+		log = buildLogPrefix.ReplaceAllString(log, "")
 	}
 
 	return nativeOutcome{out, log, code}
@@ -131,22 +134,28 @@ func (c *nativeOptions) outcome(name, program string, args []string) nativeOutco
 func (c *nativeOptions) compare(t *testing.T, name string, args []string, code int, diagnostic string) {
 	t.Helper()
 
+	c.compareDelegated(t, name, args, args, code, diagnostic)
+}
+
+func (c *nativeOptions) compareDelegated(t *testing.T, name string, args, delegated []string, code int, diagnostic string) {
+	t.Helper()
+
 	child := *c
 	child.Lab = c.With(t)
 	direct := child.outcome(name+"-direct", c.native, args)
 	child.Setenv("NATIVE_ARGV", child.Path(name+"-wrapped.argv"))
 	wrapped := child.outcome(name+"-wrapped", c.binary, args)
-	observed := strings.Split(strings.TrimSuffix(string(child.Read(name+"-wrapped.argv")), "\x00"), "\x00")
-
-	child.Equal(observed, args)
 	child.Equal(direct.Code, code)
 	child.Equal(wrapped, direct)
+
+	observed := strings.Split(strings.TrimSuffix(string(child.Read(name+"-wrapped.argv")), "\x00"), "\x00")
+	child.Equal(observed, delegated)
 
 	if diagnostic != "" {
 		child.Contains(direct.Stderr, diagnostic)
 	}
 
-	child.JSON(name+"-comparison.json", map[string]any{"args": args, "observedNativeArgs": observed,
+	child.JSON(name+"-comparison.json", map[string]any{"args": args, "expectedNativeArgs": delegated, "observedNativeArgs": observed,
 		"direct": direct, "wrapped": wrapped, "expectedCode": code, "diagnostic": diagnostic})
 }
 
@@ -224,9 +233,144 @@ func (c *nativeOptions) wrapperSelectors(t *testing.T) {
 	child.JSON("selected-comparison.json", map[string]any{"input": args, "observedNativeArgs": observed, "outcome": selected})
 }
 
+func (c *nativeOptions) dockerArgs(t *testing.T) {
+	child := *c
+	child.Lab = c.With(t)
+	ownerLabel := "devcorator.native-options"
+	claims := child.OwnFixture(ownerLabel)
+	child.RequireAbsent("container", c.Owner+"-options")
+
+	workspace := c.project
+	provider := c.Path("bin/observe-podman")
+
+	child.Copy(filepath.Join(c.Repo, "tests/native-cli/fixture/observe-podman.sh"), provider)
+	labtest.Must(t, os.Chmod(provider, 0700))
+	global := []string{"--log-level=warn", "--log-level=error"}
+	args := []string{"up", "--workspace-folder", workspace,
+		"--config", filepath.Join(workspace, ".devcontainer/devcontainer.json"),
+		"--docker-path", provider, "--docker-compose-path", "/usr/bin/false",
+		"--id-label", ownerLabel + "=" + c.Owner, "--no-lockfile",
+		"--docker-arg=" + global[0], "--docker-arg=" + global[1]}
+
+	if child.ExpectedCLIVersion() == "0.90.0" {
+		child.compare(t, "docker-args-unsupported", args, 1, "Unknown argument")
+		return
+	}
+
+	for _, variant := range []struct{ name, executable, delegation string }{
+		{"direct", c.native, "1"},
+		{"wrapped", c.binary, ""},
+	} {
+		child.Setenv("NATIVE_CLI_DELEGATION", variant.delegation)
+		child.Setenv("ENGINE_ARGV", c.Path("docker-args-"+variant.name+".argv"))
+		child.Setenv("NATIVE_ARGV", c.Path("docker-args-wrapped-native.argv"))
+		result := child.outcome("docker-args-"+variant.name, variant.executable, args)
+
+		child.Equal(result.Code, 0)
+		started := labtest.Decode[struct{ Outcome, ContainerID string }](t, []byte(result.Stdout))
+
+		child.Equal(started.Outcome, "success")
+		claims.TrackContainer(started.ContainerID)
+		child.Target("docker-args-"+variant.name, started.ContainerID, c.project)
+		trace := strings.Split(strings.TrimSuffix(string(c.Read("docker-args-"+variant.name+".argv")), "\x00\x00"), "\x00\x00")
+		runSeen := false
+
+		for _, invocation := range trace {
+			argv := strings.Split(invocation, "\x00")
+
+			if len(argv) <= len(global) {
+				t.Fatalf("engine command missing after global args: %q", argv)
+			}
+
+			child.Equal(argv[:len(global)], global)
+			runSeen = runSeen || argv[len(global)] == "run"
+		}
+
+		child.Equal(runSeen, true)
+		child.Equal(claims.RemoveContainer(started.ContainerID), true)
+	}
+
+	observed := strings.Split(strings.TrimSuffix(string(child.Read("docker-args-wrapped-native.argv")), "\x00"), "\x00")
+
+	child.Equal(observed, args)
+}
+
+func (c *nativeOptions) failedUp(t *testing.T) {
+	child := *c
+	child.Lab = c.With(t)
+	child.Owner += "-failure"
+	ownerLabel := "devcorator.native-options"
+	fixture := child.OwnFixture(ownerLabel)
+	project := child.Path("failure project")
+	profile := child.Path("profile")
+	config := filepath.Join(project, ".devcontainer/devcontainer.json")
+	secret := child.Owner + "-auth"
+	dummy := child.Path("dummy-auth.json")
+	marker := "controlled native up failure"
+
+	child.JSON("failure project/.devcontainer/devcontainer.json", map[string]any{
+		"name": "Controlled native failure", "image": c.image,
+		"containerUser": "nonroot", "remoteUser": "nonroot", "updateRemoteUserUID": false,
+		"runArgs":           []string{"--name=" + child.Owner, "--label=" + ownerLabel + "=" + child.Owner},
+		"initializeCommand": []string{"sh", "-c", "printf '%s\\n' \"$1\" >&2; exit 37", "failure", marker},
+	})
+
+	child.RequireAbsent("container", child.Owner)
+	child.RequireAbsent("secret", secret)
+	child.Write("dummy-auth.json", []byte("{}\n"), 0600)
+	secretID := strings.TrimSpace(child.Run("failure-secret-create", "podman", "secret", "create", secret, dummy))
+
+	t.Cleanup(func() {
+		child.Equal(child.Cleanup("podman", "secret", "inspect", "--format", "{{.ID}} {{.Spec.Name}}", secret), secretID+" "+secret)
+		child.Cleanup("podman", "secret", "rm", secretID)
+		child.RequireAbsent("secret", secret)
+		labtest.Must(t, os.Remove(dummy))
+	})
+
+	args := []string{"up", "--workspace-folder", project, "--config", config, "--docker-path", "podman",
+		"--docker-compose-path", "/usr/bin/false", "--mount-workspace-git-root=false", "--no-lockfile"}
+
+	type failure struct{ Outcome, Message, Description, ContainerID string }
+
+	run := func(name, executable string, arguments []string) failure {
+		result := child.outcome("failure-"+name, executable, arguments)
+		child.Equal(result.Code, 1)
+		child.Contains(result.Stderr, marker)
+		observed := labtest.Decode[failure](t, []byte(result.Stdout))
+
+		child.Equal(observed.Outcome, "error")
+		child.Contains(observed.Message, marker)
+
+		if observed.ContainerID != "" {
+			fixture.TrackContainer(observed.ContainerID)
+		}
+
+		return observed
+	}
+
+	direct := run("direct", c.native, append(append([]string{}, args...), "--skip-post-create"))
+
+	child.Setenv("XDG_CONFIG_HOME", child.Path("failure-settings"))
+	child.JSON("failure-settings/devcorator/config.jsonc", map[string]string{"authSecret": secret})
+	child.Setenv("NATIVE_ARGV", child.Path("failure-wrapped-native.argv"))
+	child.Setenv("NATIVE_UP_STDOUT", child.Path("failure-delegated.json"))
+	wrapped := run("managed", c.binary, append(append([]string{}, args...), "--overlay", profile))
+
+	child.Equal(wrapped.Description, direct.Description)
+	child.Equal(wrapped.ContainerID, direct.ContainerID)
+	child.Equal(wrapped.ContainerID, "")
+	// Staging wraps initializeCommand to preserve its original cwd; retain the actual delegated JSON.
+	child.Equal(child.Read("failure-managed.json"), child.Read("failure-delegated.json"))
+	child.Equal(child.Run("failure-unexpected-targets", "podman", "ps", "-aq", "--filter", "label="+ownerLabel+"="+child.Owner), "")
+}
+
 func (c *nativeOptions) exec(t *testing.T) {
 	child := *c
 	child.Lab = c.With(t)
+	config := filepath.Join(c.project, ".devcontainer/devcontainer.json")
+	ownerLabel := "devcorator.native-options=" + c.Owner
+
+	child.RequireAbsent("container", c.Owner+"-options")
 
 	// Cleanup is registered before startup so an interrupted native up still has an owner backstop.
 	t.Cleanup(func() {
@@ -239,20 +383,38 @@ func (c *nativeOptions) exec(t *testing.T) {
 		}
 	})
 
-	up := append(c.base("up"), "--id-label", "devcorator.native-options="+c.Owner,
-		"--id-label", "devcontainer.local_folder="+c.project, "--mount-workspace-git-root=false", "--no-lockfile")
-	started := labtest.Decode[struct {
+	// Explicit ID labels disable the native CLI's workspace label inference.
+	up := append(c.base("up"), "--config", config, "--id-label", ownerLabel,
+		"--id-label", "devcontainer.local_folder="+c.project, "--id-label", "devcontainer.config_file="+config,
+		"--mount-workspace-git-root=false", "--no-lockfile")
+	type nativeUp struct {
 		Outcome     string `json:"outcome"`
 		ContainerID string `json:"containerId"`
-	}](t, []byte(child.Run("exec-target-up", c.native, up...)))
+	}
+
+	started := labtest.Decode[nativeUp](t, []byte(child.Run("exec-target-up", c.native, up...)))
 
 	child.Equal(started.Outcome, "success")
 	child.Equal(len(started.ContainerID), 64)
-	child.Run("exec-target-identity", "podman", "inspect", started.ContainerID)
-	// Use the same admitted exact-ID seam that the wrapper delegates to after selection.
-	base := []string{"exec", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--container-id", started.ContainerID}
+	target := child.Target("exec-target", started.ContainerID, c.project)
 
-	child.compare(t, "exec-invalid-option", append(append([]string{}, base...), "--not-a-native-option=value", "true"), 1, "Unknown argument")
+	child.Equal(target.Config.Labels["devcontainer.local_folder"], c.project)
+	child.Equal(target.Config.Labels["devcontainer.config_file"], config)
+
+	t.Run("UpReusesNativeTarget", func(t *testing.T) {
+		wrapped := child.With(t)
+
+		wrapped.Setenv("NATIVE_ARGV", wrapped.Path("exec-target-wrapped.argv"))
+		result := labtest.Decode[nativeUp](t, []byte(wrapped.Run("exec-target-wrapped-up", c.binary, up...)))
+
+		wrapped.Equal(result, started)
+		wrapped.Equal(wrapped.Target("exec-target-reused", result.ContainerID, c.project).Config.Labels, target.Config.Labels)
+		wrapped.Equal(strings.Split(strings.TrimSuffix(string(wrapped.Read("exec-target-wrapped.argv")), "\x00"), "\x00"), up)
+	})
+
+	base := append(c.base("exec"), "--config", config, "--container-id", started.ContainerID)
+	// The wrapper uses workspace/config to validate the target, then delegates by exact ID.
+	delegated := []string{"exec", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--container-id", started.ContainerID}
 
 	cases := []struct {
 		name    string
@@ -271,17 +433,33 @@ func (c *nativeOptions) exec(t *testing.T) {
 
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			args := append(append([]string{}, base...), test.options...)
-			args = append(args, "sh", "-c", `printf '<%s>\n' "$@"; printf 'child stderr\n' >&2; exit 7`, "child",
+			suffix := append([]string{}, test.options...)
+			suffix = append(suffix, "sh", "-c", `printf '<%s>\n' "$@"; printf 'child stderr\n' >&2; exit 7`, "child",
 				"two words", "", `a'b"c`, "--profile", "--additional-features=bad", "--help", "--no-cache", "--", "tail")
 
-			child.compare(t, "exec-"+test.name, args, 7, "child stderr")
+			direct := append(append([]string{}, base...), suffix...)
+			wrapped := append(append([]string{}, delegated...), suffix...)
+
+			child.compareDelegated(t, "exec-"+test.name, direct, wrapped, 7, "child stderr")
 			child.Equal(string(child.Read("exec-"+test.name+"-wrapped.json")), "<two words>\n<>\n<a'b\"c>\n<--profile>\n<--additional-features=bad>\n<--help>\n<--no-cache>\n<-->\n<tail>\n")
 		})
 	}
 
-	child.compare(t, "exec-success", append(base, "true"), 0, "")
+	t.Run("RejectUnknownOption", func(t *testing.T) {
+		// An explicit separator prevents an unknown option from consuming the child command.
+		suffix := []string{"--not-a-native-option", "--", "true"}
+
+		child.compareDelegated(t, "exec-unknown-option", append(base, suffix...), append(delegated, suffix...), 1, "Unknown argument")
+	})
+
+	t.Run("RejectUnknownInlineOption", func(t *testing.T) {
+		suffix := []string{"--not-a-native-option=value", "true"}
+
+		child.compareDelegated(t, "exec-unknown-inline-option", append(base, suffix...), append(delegated, suffix...), 1, "Unknown argument")
+	})
+
+	child.compareDelegated(t, "exec-success", append(base, "true"), append(delegated, "true"), 0, "")
 	child.compare(t, "run-user-success", append(c.base("run-user-commands"), "--container-id", started.ContainerID, "--skip-non-blocking-commands=false"), 0, "")
 	child.compare(t, "set-up-success", []string{"set-up", "--docker-path", "podman", "--container-id", started.ContainerID,
-		"--config", filepath.Join(c.project, ".devcontainer/devcontainer.json"), "--skip-post-create", "false"}, 0, "")
+		"--config", config, "--skip-post-create", "false"}, 0, "")
 }

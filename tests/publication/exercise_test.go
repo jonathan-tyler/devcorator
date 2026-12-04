@@ -19,6 +19,7 @@ func TestPublicationAndTrust(t *testing.T) {
 	l.Write("publication-registry-auth.json", []byte("{}\n"), 0600)
 	l.Setenv("REGISTRY_AUTH_FILE", l.Path("publication-registry-auth.json"))
 	l.ProtectRepository()
+	l.CheckCLIVersion()
 
 	provider := l.Path("podman-provider")
 
@@ -72,7 +73,7 @@ func TestPublicationAndTrust(t *testing.T) {
 
 		tag := "localhost/" + l.Owner + "-" + phase + ":latest"
 
-		t.Cleanup(func() { l.Cleanup("podman", "image", "untag", tag) })
+		t.Cleanup(func() { l.Cleanup("podman", "image", "untag", tag, tag) })
 		l.Run(phase+"-build", "devcontainer", "build", "--workspace-folder", workspace, "--buildkit=never", "--docker-path", provider, "--docker-compose-path", "/usr/bin/false", "--image-name", tag)
 		lock, err := os.ReadFile(filepath.Join(workspace, ".devcontainer/devcontainer-lock.json"))
 
@@ -117,7 +118,7 @@ func TestPublicationAndTrust(t *testing.T) {
 		return
 	}
 
-	t.Run("MissingTrustRejectsResolutionAndPublication", func(t *testing.T) {
+	if !t.Run("MissingTrustRejectsResolutionAndPublication", func(t *testing.T) {
 		l := l.With(t)
 		untrusted := *l
 		untrusted.Setenv("NODE_EXTRA_CA_CERTS", "")
@@ -139,7 +140,55 @@ func TestPublicationAndTrust(t *testing.T) {
 		l.Equal(after, updated)
 		code := l.Run("rejected-version", "curl", "--silent", "--show-error", "--cacert", os.Getenv("FEATURE_CA"), "--output", l.Path("rejected-version-body.json"), "--write-out", "%{http_code}", "https://"+os.Getenv("FEATURE_REGISTRY")+"/v2/synthetic/greeting/manifests/1.2.0")
 		l.Equal(code, "404")
-	})
+	}) {
+		return
+	}
+
+	if os.Getenv("FEATURE_SERVER_ID") != "" {
+		t.Run("FilesystemRegistryRestartKeepsInstallableContent", func(t *testing.T) {
+			l := l.With(t)
+
+			restartRegistry(l, os.Getenv("FEATURE_SERVER_ID"), os.Getenv("FEATURE_VOLUME"))
+
+			after := observe(t, "restarted", "1.1.0", "Hello from the changed revision.")
+			l.Equal(after, updated)
+		})
+	}
+}
+
+func restartRegistry(l *labtest.Lab, id, volume string) {
+	l.T.Helper()
+	l.Equal(len(id), 64)
+	l.Equal(volume, l.Owner+"-data")
+
+	type registry struct {
+		ID    string `json:"Id"`
+		State struct{ StartedAt string }
+	}
+
+	inspect := func(phase string) registry {
+		// The exact container and volume are supplied by the owning host fixture.
+		format := `{{.Id}} {{index .Config.Labels "devcorator.publication"}} {{range .Mounts}}{{if eq .Destination "/var/lib/registry"}}{{.Name}}:{{.Type}}:{{.RW}}{{end}}{{end}}`
+		l.Equal(strings.TrimSpace(l.Run(phase+"-mount", "podman", "container", "inspect", "--format", format, id)), id+" "+l.Owner+" "+volume+":volume:true")
+		l.Equal(strings.TrimSpace(l.Run(phase+"-volume", "podman", "volume", "inspect", "--format", `{{.Driver}} {{index .Labels "devcorator.publication"}}`, volume)), "local "+l.Owner)
+		inspected := labtest.Decode[[]registry](l.T, []byte(l.Run(phase+"-registry", "podman", "container", "inspect", id)))
+
+		l.Equal(len(inspected), 1)
+		l.Equal(inspected[0].ID, id)
+		return inspected[0]
+	}
+
+	before := inspect("before-restart")
+
+	l.Run("restart-registry", "podman", "restart", id)
+	after := inspect("after-restart")
+
+	if after.State.StartedAt == before.State.StartedAt {
+		l.T.Fatal("owned registry did not restart")
+	}
+
+	l.Run("restarted-readiness", "curl", "--fail", "--silent", "--show-error", "--retry", "10", "--retry-connrefused", "--retry-delay", "1",
+		"--cacert", os.Getenv("FEATURE_CA"), "https://"+os.Getenv("FEATURE_REGISTRY")+"/v2/")
 }
 
 func changeVersion(l *labtest.Lab, name, version string) {
