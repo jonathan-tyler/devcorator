@@ -3,8 +3,10 @@ package assembledagent_test
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,6 +30,7 @@ func TestPublishedAgent(t *testing.T) {
 
 	t.Cleanup(func() { l.RemoveTrees("target-project", "overlay-profiles", "tmp", "packages") })
 	l.ProtectRepository()
+	l.CheckCLIVersion()
 
 	s := &agentScenario{
 		l: l, project: l.Path("target-project"), profile: l.Path("overlay-profiles/agent"),
@@ -232,9 +235,25 @@ func (s *agentScenario) lifecycle(t *testing.T) {
 	s.events("attach")
 	assertNativeLifecycle(t, l.Dir)
 	l.Write("target-project/fail-required-hook", nil, 0600)
+	t.Cleanup(func() { labtest.Must(t, os.Remove(filepath.Join(s.project, "fail-required-hook"))) })
 	l.Run("stop-for-failure", "podman", "stop", id)
-	l.Reject("failure", "Synthetic required hook failure", s.binary, "up", "--workspace-folder", s.project, "--overlay", s.profile)
-	labtest.Must(t, os.Remove(filepath.Join(s.project, "fail-required-hook")))
+
+	out, diagnostics, err := l.Command(labtest.Context(), "failure", s.binary, "up", "--workspace-folder", s.project,
+		"--config", filepath.Join(s.project, ".devcontainer/devcontainer.json"), "--overlay", s.profile)
+	var exit *exec.ExitError
+
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("expected native up exit 1 after the required target hook, got %v", err)
+	}
+
+	l.Contains(diagnostics, "Synthetic required hook failure")
+	failure := labtest.Decode[struct{ Outcome, Message, Description, ContainerID string }](t, []byte(out))
+
+	l.Equal(failure.Outcome, "error")
+	l.Equal(failure.ContainerID, id)
+	l.Contains(failure.Message, "event.sh post-start")
+	l.Contains(failure.Description, "postStartCommand")
+	l.Target("failed-required-hook", id, s.project)
 }
 
 func (s *agentScenario) version(feature, version string) {

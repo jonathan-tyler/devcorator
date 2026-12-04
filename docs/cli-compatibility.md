@@ -1,110 +1,151 @@
 # Verify an isolated Dev Container CLI candidate
 
-Use this procedure to collect technical compatibility evidence, not to approve a
-release or select a supported version. The supported baseline is owned by
-`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`; every delegated operation
-rejects every other installed version. Help and registry management remain independent.
-The development-start notice only reports
-availability. Neither operation upgrades dependencies.
+Run this comparison to gather compatibility evidence, not to select or promote a
+supported version. Devcorator admits only the version in
+`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`. Its
+installation and development-start notice use that same pin and remain unchanged.
 
-## Prepare and identify the run
+## Prepare both subjects
 
-Use a new exclusively owned directory under `tests/output/` in the canonical
-[development environment](development-environment.md). Run builds, npm installation,
-Go checks, Feature packaging/publication and product `up` inside that lab, entered
-through the saved exact container ID. Retain the canonical configuration plus any
-documented isolated-registry/coordination override. Serialize heavy operations with
-the existing host scheduling file; never create or replace that file. Preserve
-resource limits, the canonical workspace path and the rootless socket binding.
+Use a clean, committed checkout in the canonical [development lab](development-environment.md).
+Launch from the host with its ordinary Dev Container CLI and rootless Podman socket.
+Save the lab's exact ID, verify the same-path workspace and socket mapping, and
+enter by exact ID. The host CLI is not either test subject. Hold the existing
+host coordination lock through preparation and the canonical baseline checks.
 
-Record the source revision and clean status, exact npm candidate version and
-registry integrity (`dist.integrity`), Node/npm/Go/Podman versions, host and lab CLI
-paths/versions, lab ID/image/mounts/user/caps, target IDs and every command/outcome.
-Keep baseline and candidate outputs separate. Use synthetic payloads and generated
-dummy auth only; never use operational registries or developer credentials.
-
-Inside the lab, select an explicit stable `MAJOR.MINOR.PATCH`, not `latest` or a range:
+From the checkout inside that lab, select the exact expected versions independently of
+any `--version` output. This example compares `0.90.0` with `0.91.0`:
 
 ```bash
 set -euo pipefail
-: "${CLI_CANDIDATE:?Set an exact candidate version}"
-[[ "$CLI_CANDIDATE" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-run=$(mktemp -d "$PWD/tests/output/cli-candidate.XXXXXX")
-npm view "@devcontainers/cli@$CLI_CANDIDATE" version dist.integrity \
-  --json --registry=https://registry.npmjs.org > "$run/npm-identity.json"
-npm install --prefix "$run/tools" --ignore-scripts --no-audit --no-fund \
-  --registry=https://registry.npmjs.org "@devcontainers/cli@$CLI_CANDIDATE"
-export PATH="$run/tools/node_modules/.bin:$PATH"
-[[ $(devcontainer --version) == "$CLI_CANDIDATE" ]]
-command -v devcontainer
+baseline=0.90.0
+candidate=0.91.0
+mkdir -p tests/output
+run=$(mktemp -d "$PWD/tests/output/cli-comparison.XXXXXX")
+bash tests/cli-compatibility/prepare.sh "$run" "$baseline" "$candidate"
+bash tests/container-checks.sh
+printf 'Prepared output: %s\n' "$run"
 ```
 
-Retain the generated npm lockfile and identity output. This is an isolated prefix,
-not a global install or change to the canonical development image. Do not rewrite
-the supported pin to silence a failed admission or a failing compatibility check.
+Preparation installs only the exact candidate under `$run/tools`. It records
+npm's reported version and `dist.integrity`, verifies them against the npm
+lockfile, and retains hashes of both CLI bundles, the lockfile and the two
+Devcorator binaries. Both binaries use the same commit and build flags. The
+candidate is built from a complete disposable checkout, including `internal/` and
+`go.sum`; the only source delta is its embedded test-only admission pin. Neither
+the lab's ordinary CLI nor the primary checkout is changed.
 
-## Exercise real seams
+## Verify candidate selection without starting a target
 
-First run the supported baseline's `bash tests/container-checks.sh` in the ordinary
-lab environment. Run `go test -count=1 -v ./.devcontainer/tests` with
-`DEV_TEST_OUTPUT`, `DEV_TEST_OWNER` and `DEV_TEST_BASE_IMAGE` supplied as documented
-by `.devcontainer/tests/host/verify.sh`; the full host entrypoint also verifies
-startup, socket safety and sibling cleanup. Rebuild/start changed startup inputs;
-an older running lab is not proof of the changed environment.
-
-For each candidate, run the actual existing Feature and OCI publication seams.
-The [disposable HTTPS registry fixture](feature-publication.md) accepts a child
-command inside its exact-ID lab. Pass the exact candidate version to that child,
-install it in an isolated prefix as above, then run:
+From the same lab and with the host still holding the coordination lock, run:
 
 ```bash
-bash tests/features/verify.sh
-bash tests/agent-features/verify.sh
-bash tests/publication/exercise.sh
+probe=$(mktemp -d "$PWD/tests/output/cli-probe.XXXXXX")
+owner=${probe##*/}
+FEATURE_OUTPUT="$probe" FEATURE_OWNER="${owner,,}" \
+  bash tests/cli-compatibility/campaign.sh "$run" candidate "$candidate" probe
 ```
 
-The fixture supplies `FEATURE_OUTPUT`, `FEATURE_OWNER`, `FEATURE_REGISTRY`,
-`FEATURE_CA` and process-local trust. Its host entrypoint is
-`bash tests/publication/host/with-registry.sh <child-command> [args...]`.
-Use an existing coordination file via `DEV_COORDINATION_FILE`; each engine-backed
-child operation must hold that same file's lock. Do not hold a host lock while a
-child tries to acquire it. Exit 73 means defer, not bypass coordination. No
-product registry command is implied by these authoring checks.
+The probe reads a synthetic configuration directly with the selected native CLI
+and through the disposable Devcorator binary. It requires matching JSON output,
+the expected native version, and a real delegated `read-configuration` call.
+It then uses the same configuration and CLI with the ordinary Devcorator
+binary and requires an admission error before any command other than
+`--version` is delegated. The native read queries Podman for existing
+containers; it does not start a target, build an image, or use a registry.
+Read the streams and invocation traces in `$probe/selection-probe/` and the
+driver status in `$probe/verification.txt`. This proves the selection
+procedure, not compatibility across commands.
 
-Production admission must reject a nonbaseline candidate. To investigate profile
-compatibility beyond that intentional rejection, build a **test-only executable**
-from a disposable source copy inside the lab:
+## Run one compatibility group
+
+From the host, use the absolute prepared output path printed above. Use the
+existing [coordination file](development-environment.md#sharing-one-existing-coordination-file).
+Run each group separately for each version so a failure does not hide another
+result. Use Bash and keep the host CLI on its ordinary `PATH`. This example uses
+the HTTPS fixture, which is required by the publication and published-profile groups:
 
 ```bash
-mkdir "$run/source"
-cp -R go.mod components cmd registry "$run/source/"
-printf '%s\n' "$CLI_CANDIDATE" \
-  > "$run/source/components/overlayprofiles/internal/core/devcontainer-cli-version.txt"
-(cd "$run/source" && CGO_ENABLED=0 go build -trimpath -o "$run/devcorator" ./cmd/devcorator)
-OVERLAY_PROFILE_BINARY="$run/devcorator" OVERLAY_PROFILE_PROOF_DIR="$run/local-profile" \
-  bash tests/profile-runtime/exercise.sh
+: "${DEV_COORDINATION_FILE:?Select the existing shared coordination file}"
+: "${PREPARED_OUTPUT:?Select the prepared absolute output directory}"
+mode=baseline
+expected=0.90.0
+group=publication
+# For the candidate use mode=candidate and expected=0.91.0.
+(
+  set -euo pipefail
+  [[ -f "$DEV_COORDINATION_FILE" && ! -L "$DEV_COORDINATION_FILE" ]]
+  exec 9< "$DEV_COORDINATION_FILE"
+  flock -w 60 -E 73 9
+  env -u DEV_COORDINATION_FILE bash tests/publication/host/with-registry.sh \
+    bash tests/cli-compatibility/campaign.sh "$PREPARED_OUTPUT" "$mode" "$expected" "$group" 9<&-
+)
 ```
 
-Record this executable's hash and test-only baseline separately from the delivered
-native executable. The check proves real local Feature installation, initialization,
-fresh creation/reuse/restart and unchanged sources. In the registry fixture, also
-run `NATIVE_CHECK_BINARY="$run/devcorator" bash tests/assembled-agent/exercise.sh`
-to exercise the existing OCI profile, lifecycle, dummy-auth and update/cache seams.
-It requires the artifacts produced by the preceding Feature/publication checks.
-Capture failures and retained effective state; never treat an unsupported candidate
-as approved merely because some seams pass.
+The fixture starts an owned HTTPS registry, gives the lab generated trust and
+isolated auth configuration, and enters it by exact ID. The host holds the lock
+through startup, all child work and cleanup; the child must not take it again.
+Exit 73 means defer rather than bypassing coordination.
 
-## Disposition and cleanup
+The driver applies the selected CLI only to the test child and records its
+command, exit, timing, revision, worktree status, and the shared scratch tag's
+identity and aliases. Each invocation requires a new owned output directory.
 
-Compare immutable source/binary/image/Feature/lockfile identities, intended lifecycle
-recurrence, payload bytes, source preservation and exact-ID cleanup with baseline
-results. Record skipped seams and upstream-access failures explicitly. A future
-release still needs compatibility decisions and complete relevant evidence; this
-procedure cannot waive unresolved incompatibilities.
+Run the focused groups without the longer campaigns:
 
-Remove only the run's inspected disposable targets, registry resources and temporary
-test-only material. Stop and retain owned development labs after dependent targets
-are cleaned up; preserve shared images/cache and unrelated subjects. Check final
-states by exact ID from the host. Restore ordinary `PATH` by ending the candidate
-shell. No supported-pin rewrite, global trust/service/package change, integration,
-remote publication or release is part of this procedure.
+- `options`: Compare native `read-configuration`, `build`, `up` and `exec`,
+  including exact child arguments, candidate `--docker-arg` order and failed
+  managed `up` diagnostics.
+- `publication`: Resolve and install the same synthetic Feature after restarting
+  its HTTPS registry on the same filesystem volume without republishing.
+- `local-profile`: Publish a greeting for this run, install it alongside local
+  Features, and verify the payload in target hooks and after startup.
+- `assembled-profile`: Publish and install the two assembled Features and
+  exercise restart, attach, and a failing required target hook.
+
+Use the same invocation with `group=profile-application` and
+`group=workspace-lifecycle` to record the long campaigns separately. Run
+`features` and `agent-features` separately for native Feature checks.
+Use `assembled-profile-full` to also exercise Feature updates, reuse, and auth.
+This repeats the initial publication and lifecycle cases, which set up the
+registry and target state required by the later cases.
+
+## Compare the standalone registry client
+
+Run the shared-loopback standalone client as a separate fixture for each
+version. Again hold the existing coordination file on the host through fixture
+cleanup. Pass an empty prefix for the baseline:
+
+```bash
+expected=0.90.0
+prefix=
+# For the candidate: expected=0.91.0; prefix=$PREPARED_OUTPUT/tools
+(
+  set -euo pipefail
+  [[ -f "$DEV_COORDINATION_FILE" && ! -L "$DEV_COORDINATION_FILE" ]]
+  exec 9< "$DEV_COORDINATION_FILE"
+  flock -w 60 -E 73 9
+  DEV_TEST_CLI_VERSION="$expected" DEV_TEST_CLI_PREFIX="$prefix" \
+    DEV_TEST_ISOLATE_FEATURE_TAG=1 bash tests/registry/verify.sh client 9<&-
+)
+```
+
+Only the in-lab client gets the candidate executable. The explicit test setting
+allows the fixture's scoped Podman provider to use a run-owned Feature scratch
+tag when the CLI's default shared alias already exists. The ordinary guard
+still refuses an existing shared alias without that setting. Neither path
+overwrites or removes the shared alias. The client verifies the manifest digest
+and installed files across replacement server IDs using the same owned volume.
+
+## Record and dispose
+
+Keep each run's revision, executable and dependency identities, check outcomes,
+streams, fixture IDs, digests, installed bytes and cleanup observations separate
+by version. Record incompatible behavior and unverified seams explicitly. A
+successful test-only candidate build does not change shipped admission.
+
+The registry host drivers stop and retain their owned labs. Stop the
+preparation lab by its saved exact ID from the host after dependent targets are
+cleaned up, then verify its stopped state. Remove only verified disposable
+resources; preserve unrelated targets, images and caches. Do not export dummy
+auth payloads, TLS private keys or other sensitive configuration into evidence.
