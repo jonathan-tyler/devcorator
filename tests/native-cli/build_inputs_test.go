@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ const (
 
 type buildInputsCase struct {
 	name, context, copyLine, containerIgnore, dockerIgnore string
-	wantFailure                                            bool
+	wantFailure, legacy                                    bool
 }
 
 func TestBuildInputBoundaries(t *testing.T) {
@@ -70,6 +71,7 @@ func TestBuildInputBoundaries(t *testing.T) {
 		{name: "containerignore-precedence", context: "../..", copyLine: "COPY . /build-proof/", containerIgnore: ".git\nexcluded\n", dockerIgnore: ".git\nshared\n"},
 		{name: "dockerignore-fallback", context: "../..", copyLine: "COPY . /build-proof/", dockerIgnore: ".git\nexcluded\n"},
 		{name: "child-context", context: "..", copyLine: "COPY ../parent-only /build-proof/parent-only", wantFailure: true},
+		{name: "legacy-feature-content", context: "../..", copyLine: "COPY . /build-proof/", containerIgnore: ".git\nexcluded\n", legacy: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			nativeCode := runBuildInputsCase(l.With(t), scenario, native, engine, false)
@@ -113,8 +115,15 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 		l.Equal(errors.Is(err, fs.ErrNotExist), true)
 	})
 
+	buildOptions := []string{"--pull=never"}
+
+	// Bound direct builds; wrapped builds must receive their limits from Devcorator.
+	if !wrapped {
+		buildOptions = append(buildOptions, "--jobs=1", "--memory=512m")
+	}
+
 	l.JSON("source/project/child/.devcontainer/devcontainer.json", map[string]any{
-		"build":           map[string]any{"context": scenario.context, "dockerfile": "../Containerfile", "options": []string{"--pull=never", "--jobs=1", "--memory=512m"}},
+		"build":           map[string]any{"context": scenario.context, "dockerfile": "../Containerfile", "options": buildOptions},
 		"workspaceFolder": "/fixture",
 		"workspaceMount":  "source=${localWorkspaceFolder},target=/fixture,type=bind,readonly",
 		"containerUser":   "root", "remoteUser": "root", "updateRemoteUserUID": false, "userEnvProbe": "none",
@@ -178,6 +187,10 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 
 	if wrapped {
 		args = append(args, "--overlay", profile)
+
+		if scenario.legacy {
+			args = append(args, "--buildkit=never")
+		}
 	} else {
 		args = append(args, "--no-lockfile")
 	}
@@ -296,8 +309,11 @@ func buildTraceFiles(l *labtest.Lab, pattern string) []string {
 func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string, wrapped bool) {
 	engines := buildTraceFiles(l, "engine-build.*")
 	context := filepath.Clean(filepath.Join(workspace, ".devcontainer", scenario.context))
+	legacy := wrapped && scenario.legacy
 	var contexts []string
 	var featureContexts []string
+	var scratchTag string
+	var scratchMappings []string
 
 	for _, file := range engines {
 		if strings.HasSuffix(file, ".owned-tags") {
@@ -309,11 +325,36 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 		labtest.Must(l.T, err)
 
 		argv := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
-		l.Equal(argv[1:3], []string{"buildx", "build"})
+
+		if wrapped {
+			l.Equal(slices.Contains(argv, "--jobs=1"), true)
+			l.Equal(slices.Contains(argv, "--memory=512m"), true)
+		}
+
+		if legacy {
+			l.Equal(argv[1], "build")
+		} else {
+			l.Equal(argv[1:3], []string{"buildx", "build"})
+		}
+
 		actual := argv[len(argv)-1]
 
 		if !filepath.IsAbs(actual) {
 			actual = filepath.Join(argv[0], actual)
+		}
+
+		tags, err := os.ReadFile(file + ".owned-tags")
+
+		labtest.Must(l.T, err)
+
+		tag := strings.TrimSpace(string(tags))
+
+		if strings.HasPrefix(tag, "devcorator-feature-content-") {
+			l.Equal(legacy, true)
+			l.Equal(scratchTag, "")
+			l.Equal(strings.HasPrefix(actual, l.Path("tmp")+string(os.PathSeparator)), true)
+			scratchTag = tag
+			continue
 		}
 
 		contexts = append(contexts, actual)
@@ -321,17 +362,32 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 		for _, argument := range argv {
 			if folder, mapped := strings.CutPrefix(argument, "dev_containers_feature_content_source="); mapped {
 				featureContexts = append(featureContexts, folder)
+			} else if tag, mapped := strings.CutPrefix(argument, "dev_container_feature_content_temp=container-image://"); mapped {
+				scratchMappings = append(scratchMappings, tag)
 			}
 		}
 	}
 
 	l.Equal(contexts, []string{context})
 
+	if legacy {
+		l.Equal(scratchTag != "", true)
+		l.Equal(scratchMappings, []string{scratchTag})
+	} else {
+		l.Equal(scratchTag, "")
+		l.Equal(len(scratchMappings), 0)
+	}
+
+	if wrapped && !legacy {
+		l.Equal(len(featureContexts), 1)
+		l.Equal(strings.HasPrefix(featureContexts[0], l.Path("tmp")+string(os.PathSeparator)), true)
+	} else {
+		l.Equal(len(featureContexts), 0)
+	}
+
 	nativeCalls := buildTraceFiles(l, "native-up.*.files")
 
 	if wrapped {
-		l.Equal(len(featureContexts), 1)
-		l.Equal(strings.HasPrefix(featureContexts[0], l.Path("tmp")+string(os.PathSeparator)), true)
 		l.Equal(len(nativeCalls), 1)
 
 		stem := strings.TrimSuffix(nativeCalls[0], ".files")
@@ -345,7 +401,6 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 		labtest.Must(l.T, err)
 		l.Contains(string(allowed), l.Path("tmp/devcorator-effective-"))
 	} else {
-		l.Equal(len(featureContexts), 0)
 		l.Equal(len(nativeCalls), 0)
 	}
 }

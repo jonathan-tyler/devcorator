@@ -25,8 +25,9 @@ if [[ $1 == build || ( $1 == buildx && ${2:-} == build ) ]]; then
         case ${argv[i]} in
             -t|--tag)
                 tag=${argv[i+1]}
-                # The CLI derives the project tag from the unique fixture workspace.
-                [[ $tag == vsc-* ]]
+                # Only fixture-derived or staged-definition tags may reach the engine.
+                # Refuse the native fallback's fixed shared tag before any write.
+                [[ $tag == vsc-* || $tag == devcorator-feature-content-devcorator-effective-* ]]
                 exists=0
                 "$BOUNDARY_ENGINE" image exists "$tag" || exists=$?
                 [[ $exists == 1 ]]
