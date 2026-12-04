@@ -22,7 +22,7 @@ type agentScenario struct {
 	tools, dotfiles          string
 	manifests                map[string]labtest.Manifest
 	subject                  labtest.NativeResult
-	images                   map[string][]string
+	layers                   map[string]featureLayers
 }
 
 func TestPublishedAgent(t *testing.T) {
@@ -36,7 +36,7 @@ func TestPublishedAgent(t *testing.T) {
 		l: l, project: l.Path("target-project"), profile: l.Path("overlay-profiles/agent"),
 		tools:     os.Getenv("FEATURE_REGISTRY") + "/agent/tools-agent:1",
 		dotfiles:  os.Getenv("FEATURE_REGISTRY") + "/agent/dotfiles-agent:1",
-		manifests: map[string]labtest.Manifest{}, images: map[string][]string{},
+		manifests: map[string]labtest.Manifest{}, layers: map[string]featureLayers{},
 	}
 
 	image := "localhost/" + l.Owner + "-project:latest"
@@ -152,10 +152,12 @@ func (s *agentScenario) fresh(phase, version, revision string) {
 	}
 
 	container := l.Target(phase, s.subject.ContainerID, s.project)
-	image := labtest.Decode[[]struct{ RootFS struct{ Layers []string } }](l.T, []byte(l.Run(phase+"-image", "podman", "image", "inspect", container.Image)))
+	images := labtest.Decode[[]imageLayers](l.T, []byte(l.Run(phase+"-image", "podman", "image", "inspect", container.Image)))
 
-	l.Equal(len(image), 1)
-	s.images[phase] = image[0].RootFS.Layers
+	l.Equal(len(images), 1)
+	layers, err := images[0].installedFeatures()
+	labtest.Must(l.T, err)
+	s.layers[phase] = layers
 	l.Run(phase+"-history", "podman", "history", "--no-trunc", container.Image)
 	s.runtime(phase, version, revision)
 }
@@ -288,16 +290,12 @@ func (s *agentScenario) dotfilesUpdate(t *testing.T) {
 	l.Equal(strings.Contains(string(l.Read("dotfiles.log")), "Agent tools installed:"), false)
 	l.Contains(string(l.Read("dotfiles.log")), "Agent dotfiles installed:")
 
-	old, updated := s.images["fresh"], s.images["dotfiles"]
+	old, updated := s.layers["fresh"], s.layers["dotfiles"]
 
-	l.Equal(len(updated), len(old))
-
-	if len(old) < 2 {
-		t.Fatal("missing independent engine layer observations")
+	l.Equal(updated.throughTools, old.throughTools)
+	if updated.dotfiles == old.dotfiles {
+		t.Fatal("the changed dotfiles payload did not change its install layer")
 	}
-
-	l.Equal(updated[:len(updated)-2], old[:len(old)-2])
-	assertChangedLayers(t, old, updated, 2)
 }
 
 func (s *agentScenario) toolsUpdate(t *testing.T) {
@@ -317,20 +315,13 @@ func (s *agentScenario) toolsUpdate(t *testing.T) {
 	s.fresh("tools", "1.19.4", "second")
 	l.Contains(string(l.Read("tools.log")), "Agent tools installed:")
 	l.Contains(string(l.Read("tools.log")), "Agent dotfiles installed:")
-	assertChangedLayers(t, s.images["dotfiles"], s.images["tools"], 4)
-}
 
-func assertChangedLayers(t *testing.T, old, updated []string, count int) {
-	t.Helper()
+	old, updated := s.layers["dotfiles"], s.layers["tools"]
 
-	if len(old) != len(updated) || len(old) < count {
-		t.Fatalf("insufficient layer observations: old=%d new=%d required=%d", len(old), len(updated), count)
-	}
-
-	for offset := 1; offset <= count; offset++ {
-		if old[len(old)-offset] == updated[len(updated)-offset] {
-			t.Errorf("expected changed layer at tail offset %d", offset)
-		}
+	// The unchanged dotfiles payload can reproduce its diff ID after a real reinstall.
+	// The history ties that install to the newly changed tools layer beneath it.
+	if updated.tools == old.tools {
+		t.Fatal("the changed tools payload did not change its install layer")
 	}
 }
 
