@@ -155,9 +155,12 @@ func (s *agentScenario) fresh(phase, version, revision string) {
 	images := labtest.Decode[[]imageLayers](l.T, []byte(l.Run(phase+"-image", "podman", "image", "inspect", container.Image)))
 
 	l.Equal(len(images), 1)
+
 	layers, err := images[0].installedFeatures()
+
 	labtest.Must(l.T, err)
 	s.layers[phase] = layers
+
 	l.Run(phase+"-history", "podman", "history", "--no-trunc", container.Image)
 	s.runtime(phase, version, revision)
 }
@@ -293,6 +296,7 @@ func (s *agentScenario) dotfilesUpdate(t *testing.T) {
 	old, updated := s.layers["fresh"], s.layers["dotfiles"]
 
 	l.Equal(updated.throughTools, old.throughTools)
+
 	if updated.dotfiles == old.dotfiles {
 		t.Fatal("the changed dotfiles payload did not change its install layer")
 	}
