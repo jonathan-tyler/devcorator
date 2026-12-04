@@ -418,10 +418,10 @@ func TestNativeStartupOptionsRemainScalar(t *testing.T) {
 		build     string
 		mount     string
 	}{
-		{"defaults", nil, "--buildkit=never\n", "--mount-workspace-git-root=false\n"},
+		{"default build transport is native", nil, "", "--mount-workspace-git-root=false\n"},
 		{"inline", []string{"--buildkit=never", "--mount-workspace-git-root=false"}, "--buildkit=never\n", "--mount-workspace-git-root=false\n"},
 		{"separate", []string{"--buildkit", "auto", "--mount-workspace-git-root", "true"}, "--buildkit\nauto\n", "--mount-workspace-git-root\ntrue\n"},
-		{"negative", []string{"--no-mount-workspace-git-root"}, "--buildkit=never\n", "--no-mount-workspace-git-root\n"},
+		{"negative", []string{"--no-mount-workspace-git-root"}, "", "--no-mount-workspace-git-root\n"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			bin, workspace, profile := t.TempDir(), t.TempDir(), t.TempDir()
@@ -455,8 +455,13 @@ func TestNativeStartupOptionsRemainScalar(t *testing.T) {
 
 			forwarded, err := os.ReadFile(arguments)
 			text := string(forwarded)
+			wantBuildOptions := 0
 
-			if err != nil || strings.Count(text, "--buildkit") != 1 || strings.Count(text, "-mount-workspace-git-root") != 1 || !strings.Contains(text, scenario.build) || !strings.Contains(text, scenario.mount) {
+			if scenario.build != "" {
+				wantBuildOptions = 1
+			}
+
+			if err != nil || strings.Count(text, "--buildkit") != wantBuildOptions || strings.Count(text, "-mount-workspace-git-root") != 1 || !strings.Contains(text, scenario.build) || !strings.Contains(text, scenario.mount) {
 				t.Fatalf("native scalar option values lost: %s %v", text, err)
 			}
 		})
