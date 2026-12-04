@@ -173,7 +173,7 @@ func runBuildInputsCase(parent *labtest.Lab, scenario buildInputsCase, program, 
 
 	args := []string{"up", "--workspace-folder", workspace, "--config", config,
 		"--docker-path", parent.Path("bin/podman"), "--docker-compose-path", "/usr/bin/false",
-		"--buildkit=never", "--mount-workspace-git-root=false", "--log-level", "debug",
+		"--mount-workspace-git-root=false", "--log-level", "debug",
 		"--id-label", "devcontainer.local_folder=" + workspace, "--id-label", "devcorator.build-inputs=" + targetName}
 
 	if wrapped {
@@ -297,7 +297,7 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 	engines := buildTraceFiles(l, "engine-build.*")
 	context := filepath.Clean(filepath.Join(workspace, ".devcontainer", scenario.context))
 	var contexts []string
-	var featureBuilds int
+	var featureContexts []string
 
 	for _, file := range engines {
 		if strings.HasSuffix(file, ".owned-tags") {
@@ -309,21 +309,19 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 		labtest.Must(l.T, err)
 
 		argv := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+		l.Equal(argv[1:3], []string{"buildx", "build"})
 		actual := argv[len(argv)-1]
 
 		if !filepath.IsAbs(actual) {
 			actual = filepath.Join(argv[0], actual)
 		}
 
-		tags, err := os.ReadFile(file + ".owned-tags")
+		contexts = append(contexts, actual)
 
-		labtest.Must(l.T, err)
-
-		if strings.HasPrefix(string(tags), "devcorator-feature-content-devcorator-effective-") {
-			featureBuilds++
-			l.Equal(strings.HasPrefix(actual, l.Path("tmp")+string(os.PathSeparator)), true)
-		} else {
-			contexts = append(contexts, actual)
+		for _, argument := range argv {
+			if folder, mapped := strings.CutPrefix(argument, "dev_containers_feature_content_source="); mapped {
+				featureContexts = append(featureContexts, folder)
+			}
 		}
 	}
 
@@ -332,7 +330,8 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 	nativeCalls := buildTraceFiles(l, "native-up.*.files")
 
 	if wrapped {
-		l.Equal(featureBuilds, 1)
+		l.Equal(len(featureContexts), 1)
+		l.Equal(strings.HasPrefix(featureContexts[0], l.Path("tmp")+string(os.PathSeparator)), true)
 		l.Equal(len(nativeCalls), 1)
 
 		stem := strings.TrimSuffix(nativeCalls[0], ".files")
@@ -346,7 +345,7 @@ func checkBuildTrace(l *labtest.Lab, scenario buildInputsCase, workspace string,
 		labtest.Must(l.T, err)
 		l.Contains(string(allowed), l.Path("tmp/devcorator-effective-"))
 	} else {
-		l.Equal(featureBuilds, 0)
+		l.Equal(len(featureContexts), 0)
 		l.Equal(len(nativeCalls), 0)
 	}
 }

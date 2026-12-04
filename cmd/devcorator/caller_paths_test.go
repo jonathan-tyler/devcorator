@@ -354,7 +354,7 @@ func TestNonterminalMixedLayoutDefaultRemainsNativeOwned(t *testing.T) {
 					}
 				}
 
-				t.Logf("caller=%q project=%q default-config=%q controlled native baseline=0.90.0", command.Dir, workspace, filepath.Join(workspace, ".devcontainer/devcontainer.json"))
+				t.Logf("caller=%q project=%q default-config=%q controlled native baseline=0.91.0", command.Dir, workspace, filepath.Join(workspace, ".devcontainer/devcontainer.json"))
 			})
 		}
 	}

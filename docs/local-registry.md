@@ -79,8 +79,8 @@ Publication is an explicit external-client operation, e.g.,
 Management never publishes implicitly. Feature references are resolved by the
 external Dev Container CLI, not by a Devcorator `publish` or `up` command.
 
-The real-client check uses CLI 0.90.0: it selects plain HTTP for `localhost`, not
-ordinary sibling DNS aliases. The check starts an independent sibling server
+The real-client check uses the pinned CLI with a plain HTTP `localhost` endpoint,
+not an ordinary sibling DNS alias. The check starts an independent sibling server
 sharing the development lab's network namespace, listening explicitly on its
 loopback with **no host port publication**. It publishes bundled synthetic
 configuration, builds a consumer through an immutable Feature reference, compares

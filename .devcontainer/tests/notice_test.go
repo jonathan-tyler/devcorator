@@ -58,10 +58,10 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 		want       bool
 		offline    bool
 	}{
-		{name: "newer stable", body: `{"name":"@devcontainers/cli","version":"0.91.0"}`, want: true},
-		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.90.0"}`},
-		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.89.9"}`},
-		{name: "prerelease", body: `{"name":"@devcontainers/cli","version":"0.91.0-rc.1"}`},
+		{name: "newer stable", body: `{"name":"@devcontainers/cli","version":"0.92.0"}`, want: true},
+		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.91.0"}`},
+		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.90.0"}`},
+		{name: "prerelease", body: `{"name":"@devcontainers/cli","version":"0.92.0-rc.1"}`},
 		{name: "malformed", body: `{"version":`},
 		{name: "rate limited", code: 429},
 		{name: "timeout", delay: 4 * time.Second},
@@ -169,7 +169,7 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 
 				want := scenario.want && attempt == 0
 
-				if got := strings.Contains(output.String(), "pinned 0.90.0; newer stable 0.91.0"); got != want {
+				if got := strings.Contains(output.String(), "pinned 0.91.0; newer stable 0.92.0"); got != want {
 					t.Fatalf("notice wanted=%v, got %s", want, output.String())
 				}
 
@@ -180,7 +180,7 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 				t.Fatalf("wanted one lookup per actual PID 1 start, got %d", requests.Load())
 			}
 
-			if installed := command(t, "devcontainer", "--version"); installed != "0.90.0" {
+			if installed := command(t, "devcontainer", "--version"); installed != "0.91.0" {
 				t.Fatalf("notice changed installed baseline: %s", installed)
 			}
 		})

@@ -89,8 +89,10 @@ FEATURE_OUTPUT="$run" FEATURE_OWNER="$(basename "$run")" \
 
 The check compares direct native and wrapped `up` for conflicting ignore files,
 `.dockerignore` alone, and a child context that cannot copy a parent-only file.
-The native CLI and Podman providers execute normally after recording the
-selected context and inspecting wrapper staging for synthetic marker bytes.
+The native CLI and Podman providers execute normally after recording the original
+project build context and the CLI-selected named Feature context, and inspecting
+wrapper staging for synthetic marker bytes. The default mapped route must not
+build a separate Feature-content image.
 The driver probes input write access as the lab user and the actual read-only
 target workspace mount. It compares pre- and post-run source snapshots,
 including lockfiles and Git state.
