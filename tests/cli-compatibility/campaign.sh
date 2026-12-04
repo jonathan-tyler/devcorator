@@ -22,6 +22,8 @@ FEATURE_OUTPUT=$(realpath -e "$FEATURE_OUTPUT")
 [[ "$FEATURE_OWNER" =~ ^[a-z0-9][a-z0-9._-]+$ ]]
 
 case "$group" in
+  probe)
+    command=(bash tests/cli-compatibility/probe.sh "$prepared/baseline/devcorator") ;;
   options)
     command=(bash tests/native-cli/options.sh) ;;
   publication)

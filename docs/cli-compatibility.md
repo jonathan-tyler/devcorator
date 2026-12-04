@@ -32,9 +32,29 @@ npm's reported version and `dist.integrity`, verifies them against the npm
 lockfile, and retains hashes of both CLI bundles, the lockfile and the two
 Devcorator binaries. Both binaries use the same commit and build flags. The
 candidate is built from a complete disposable checkout, including `internal/` and
-`go.sum`; the only source delta is its embedded test-only admission pin. The
-shipped executable is separately run with the candidate to prove the version
-rejection. Neither the lab's ordinary CLI nor the primary checkout is changed.
+`go.sum`; the only source delta is its embedded test-only admission pin. Neither
+the lab's ordinary CLI nor the primary checkout is changed.
+
+## Verify candidate selection without starting a target
+
+From the same lab and with the host still holding the coordination lock, run:
+
+```bash
+probe=$(mktemp -d "$PWD/tests/output/cli-probe.XXXXXX")
+owner=${probe##*/}
+FEATURE_OUTPUT="$probe" FEATURE_OWNER="${owner,,}" \
+  bash tests/cli-compatibility/campaign.sh "$run" candidate "$candidate" probe
+```
+
+The probe reads a synthetic configuration directly with the selected native CLI
+and through the disposable Devcorator binary. It requires matching JSON output,
+the expected native version, and a real delegated `read-configuration` call.
+It then uses the same configuration and CLI with the ordinary Devcorator
+binary and requires an admission error before any command other than
+`--version` is delegated. No registry, build, or target container is needed.
+Read the streams and invocation traces in `$probe/selection-probe/` and the
+driver status in `$probe/verification.txt`. This proves the selection
+procedure, not compatibility across commands.
 
 ## Run one compatibility group
 

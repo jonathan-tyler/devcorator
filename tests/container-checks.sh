@@ -3,12 +3,36 @@
 set -euo pipefail
 
 [[ -f /run/.containerenv && $(id -u) != 0 && "$HOME" == /home/nonroot ]]
-go version
-gopls version
-devcontainer --version
-# Generated and preserved output is not maintained Go source.
-unformatted=$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)
-[[ -z "$unformatted" ]]
-node --check tests/registry/manifest.mjs
-go vet ./... ./.devcontainer/cli-notice
-go test -count=1 -v ./... ./.devcontainer/cli-notice
+
+static() {
+  local unformatted
+
+  go version || return "$?"
+  gopls version || return "$?"
+  devcontainer --version || return "$?"
+
+  # Generated and preserved output is not maintained Go source.
+  unformatted=$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l) || return "$?"
+
+  if [[ -n $unformatted ]]; then
+    printf 'Unformatted Go files:\n%s\n' "$unformatted" >&2
+    return 1
+  fi
+
+  node --check tests/registry/manifest.mjs || return "$?"
+  go vet ./... ./.devcontainer/cli-notice
+}
+
+if (( $# > 1 )); then
+  exit 2
+fi
+
+case "${1:-all}" in
+  static) static ;;
+  unit) go test -count=1 -v ./... ./.devcontainer/cli-notice ;;
+  all)
+    static
+    go test -count=1 -v ./... ./.devcontainer/cli-notice
+    ;;
+  *) printf 'Usage: bash %s [all|static|unit]\n' "$0" >&2; exit 2 ;;
+esac
