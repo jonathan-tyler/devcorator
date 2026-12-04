@@ -79,16 +79,19 @@ func TestFeatureInstallLayersIgnoreMetadataAndSetupSteps(t *testing.T) {
 	}`)
 
 	var image imageLayers
+
 	if err := json.Unmarshal(fixture, &image); err != nil {
 		t.Fatal(err)
 	}
 
 	layers, err := image.installedFeatures()
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	want := featureLayers{throughTools: []string{"base", "tools-setup", "tools-diff"}, tools: "tools-diff", dotfiles: "dotfiles-diff"}
+
 	if !reflect.DeepEqual(layers, want) {
 		t.Fatalf("got %+v; want %+v", layers, want)
 	}
