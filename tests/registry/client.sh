@@ -6,7 +6,7 @@ set -euo pipefail
 run=$1
 port=$2
 phase=$3
-[[ $(devcontainer --version) == 0.90.0 ]]
+[[ $(devcontainer --version) == 0.91.0 ]]
 printf 'Feature client: %s version=%s phase=%s\n' "$(command -v devcontainer)" "$(devcontainer --version)" "$phase"
 node tests/registry/manifest.mjs "http://localhost:$port/v2/" "$run/ready-$phase.json"
 

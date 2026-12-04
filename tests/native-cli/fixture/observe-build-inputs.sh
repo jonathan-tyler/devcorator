@@ -16,7 +16,7 @@ if [[ ${0##*/} == devcontainer ]]; then
     exec "$BOUNDARY_NATIVE" "$@"
 fi
 
-if [[ $1 == build ]]; then
+if [[ $1 == build || ( $1 == buildx && ${2:-} == build ) ]]; then
     trace=$(mktemp "$BOUNDARY_TRACE/engine-build.XXXXXX")
     printf '%s\0' "$PWD" "$@" > "$trace"
     argv=("$@")
@@ -25,9 +25,8 @@ if [[ $1 == build ]]; then
         case ${argv[i]} in
             -t|--tag)
                 tag=${argv[i+1]}
-                # The CLI derives its project tag from the unique workspace; the
-                # wrapper namespaces the Feature content tag. Never use a shared tag.
-                [[ $tag == vsc-* || $tag == devcorator-feature-content-devcorator-effective-* ]]
+                # The CLI derives the project tag from the unique fixture workspace.
+                [[ $tag == vsc-* ]]
                 exists=0
                 "$BOUNDARY_ENGINE" image exists "$tag" || exists=$?
                 [[ $exists == 1 ]]

@@ -15,10 +15,11 @@ func TestRegistryIgnoresOverlayProfileSettingsAndCLIAdmission(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 
-	for _, version := range []string{"missing", "malformed", "0.91.0"} {
+	for _, version := range []string{"missing", "malformed", "0.90.0"} {
 		t.Run(version, func(t *testing.T) {
 			home, bin := t.TempDir(), t.TempDir()
 			settings := filepath.Join(home, "devcorator")
+			probe := filepath.Join(bin, "cli-was-called")
 
 			if err := os.Mkdir(settings, 0700); err != nil {
 				t.Fatal(err)
@@ -29,14 +30,16 @@ func TestRegistryIgnoresOverlayProfileSettingsAndCLIAdmission(t *testing.T) {
 			}
 
 			if version != "missing" {
-				if err := os.WriteFile(filepath.Join(bin, "devcontainer"), []byte("#!/bin/sh\nprintf '"+version+"\\n'\n"), 0700); err != nil {
+				script := "#!/bin/sh\n: > \"$CLI_PROBE_MARKER\"\nprintf '" + version + "\\n'\n"
+
+				if err := os.WriteFile(filepath.Join(bin, "devcontainer"), []byte(script), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
 
 			for _, args := range [][]string{{"--help"}, {"up", "--help"}, {"registry", "--help"}, {"registry", "status"}} {
 				command := exec.Command(binary, args...)
-				command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home}
+				command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "CLI_PROBE_MARKER=" + probe}
 				output, err := command.CombinedOutput()
 
 				if args[len(args)-1] == "status" {
@@ -51,6 +54,10 @@ func TestRegistryIgnoresOverlayProfileSettingsAndCLIAdmission(t *testing.T) {
 
 				if strings.Contains(string(output), "authSecret") || strings.Contains(string(output), "CLI admission") {
 					t.Fatalf("profile policy leaked into %v: %s", args, output)
+				}
+
+				if _, err := os.Stat(probe); !os.IsNotExist(err) {
+					t.Fatalf("%v unexpectedly invoked the CLI: %v", args, err)
 				}
 			}
 		})

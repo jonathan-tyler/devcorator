@@ -59,7 +59,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	l.Write("auth.json", []byte("{}\n"), 0600)
 	l.Run("engine-version", "podman", "version")
 	l.Equal(strings.TrimSpace(l.Run("rootless", "podman", "info", "--format", "{{.Host.Security.Rootless}}")), "true")
-	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.90.0")
+	l.Equal(strings.TrimSpace(l.Run("cli-version", "devcontainer", "--version")), "0.91.0")
 	fixture := l.OwnFixture("devcorator.lifecycle-proof")
 
 	fixture.Build(image, "tests/profile-runtime/fixture")

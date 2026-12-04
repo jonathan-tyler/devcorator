@@ -109,7 +109,7 @@ but `exec --mount-workspace-git-root child --help` leaves `child --help` opaque 
 requires native admission. A selector-looking inline native value, e.g.
 `--remote-env=--overlay=not-selected`, does not select an overlay profile.
 
-The adapter's boundary facts come from the admitted `@devcontainers/cli` 0.90.0
+The adapter's boundary facts come from the admitted `@devcontainers/cli` 0.91.0
 implementation (`dist/spec-node/devContainersSpecCLI.js` in the installed package):
 command builders, including hidden booleans, and bundled yargs-parser token
 consumption. Dashed native boolean keys have camel-case aliases; explicit separate
@@ -352,9 +352,9 @@ Failed creation/lifecycle retains effective state for diagnosis and does not rep
 a partially configured container as a customized success.
 
 These identity rules follow the admitted CLI baseline's
-[label lookup](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/utils.ts#L717-L760),
-[container selection/start/create](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/singleContainer.ts)
-and [command contracts](https://github.com/devcontainers/cli/blob/v0.90.0/src/spec-node/devContainersSpecCLI.ts).
+[label lookup](https://github.com/devcontainers/cli/blob/v0.91.0/src/spec-node/utils.ts#L717-L760),
+[container selection/start/create](https://github.com/devcontainers/cli/blob/v0.91.0/src/spec-node/singleContainer.ts)
+and [command contracts](https://github.com/devcontainers/cli/blob/v0.91.0/src/spec-node/devContainersSpecCLI.ts).
 See the [configuration reference](https://containers.dev/implementors/json_reference/)
 for workspace, Feature and lifecycle properties. Recheck version-specific behavior
 when changing the admitted version.
@@ -363,6 +363,11 @@ when changing the admitted version.
 
 - `build` applies selected Features to image construction. Its intermediates are
   not the development container; it does not inspect or update one for an advisory.
+- The CLI selects how to build and install Features. Staged launches preserve
+  native named build contexts and the existing Podman build limits. When the
+  CLI uses its legacy image-based transport, a staged launch gives the CLI's
+  fixed scratch-image name a temporary-definition-specific alias so it does not
+  replace another build's image. Explicit native build options are still forwarded.
 - `read-configuration` resolves config/profile input and returns native structured
   output, not an attestation of installed Features. It creates no development instance.
 - `exec` intentionally runs in an existing container, preserving child arguments,

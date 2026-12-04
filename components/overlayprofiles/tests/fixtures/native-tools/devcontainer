@@ -1,6 +1,6 @@
 #!/bin/sh
 case "$1" in
-  --version) printf '0.90.0\n' ;;
+  --version) printf '0.91.0\n' ;;
   up)
     if [ -n "${OVERLAY_PROFILE_TEST_ARGUMENTS:-}" ]; then
       printf '%s\n' "$@" > "$OVERLAY_PROFILE_TEST_ARGUMENTS" || exit "$?"

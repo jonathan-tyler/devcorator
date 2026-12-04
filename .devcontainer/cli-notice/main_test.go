@@ -38,12 +38,12 @@ func TestDevelopmentStartNotice(t *testing.T) {
 		delay      time.Duration
 		want       bool
 	}{
-		{name: "newer stable", body: `{"name":"@devcontainers/cli","version":"0.91.0"}`, want: true},
+		{name: "newer stable", body: `{"name":"@devcontainers/cli","version":"0.92.0"}`, want: true},
 		{name: "new major", body: `{"name":"@devcontainers/cli","version":"1.0.0"}`, want: true},
-		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.90.0"}`},
-		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.89.9"}`},
+		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.91.0"}`},
+		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.90.0"}`},
 		{name: "prerelease", body: `{"name":"@devcontainers/cli","version":"1.0.0-rc.1"}`},
-		{name: "build metadata", body: `{"name":"@devcontainers/cli","version":"0.91.0+test"}`, want: true},
+		{name: "build metadata", body: `{"name":"@devcontainers/cli","version":"0.92.0+test"}`, want: true},
 		{name: "wrong package", body: `{"name":"other","version":"1.0.0"}`},
 		{name: "malformed", body: `{"version":`},
 		{name: "invalid version", body: `{"name":"@devcontainers/cli","version":"01.91.0"}`},
@@ -81,7 +81,7 @@ func TestDevelopmentStartNotice(t *testing.T) {
 				t.Fatalf("same start looked up metadata %d times", requests)
 			}
 
-			if scenario.want != strings.Contains(output.String(), "pinned 0.90.0; newer stable") {
+			if scenario.want != strings.Contains(output.String(), "pinned 0.91.0; newer stable") {
 				t.Fatalf("notice wanted=%v, got %q", scenario.want, output.String())
 			}
 
@@ -96,7 +96,7 @@ func TestRestartAllowsAnotherNotice(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
-		fmt.Fprint(writer, `{"name":"@devcontainers/cli","version":"0.91.0"}`)
+		fmt.Fprint(writer, `{"name":"@devcontainers/cli","version":"0.92.0"}`)
 	}))
 
 	defer server.Close()

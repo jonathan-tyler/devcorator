@@ -310,26 +310,19 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 }
 
 func stagedUpOptions(arguments []string) []string {
-	var args []string
+	return append(stagedWorkspaceOptions(arguments), withoutSelectors(arguments, true)...)
+}
 
-	for _, option := range []string{"--buildkit=never", "--mount-workspace-git-root=false"} {
-		key, _, _ := strings.Cut(option, "=")
-		explicit := false
+func stagedWorkspaceOptions(arguments []string) []string {
+	for _, argument := range arguments {
+		name, _, _ := strings.Cut(argument, "=")
 
-		for _, argument := range arguments {
-			name, _, _ := strings.Cut(argument, "=")
-
-			if name == key || name == "--no-"+strings.TrimPrefix(key, "--") {
-				explicit = true
-			}
-		}
-
-		if !explicit {
-			args = append(args, option)
+		if name == "--mount-workspace-git-root" || name == "--no-mount-workspace-git-root" {
+			return nil
 		}
 	}
 
-	return append(args, withoutSelectors(arguments, true)...)
+	return []string{"--mount-workspace-git-root=false"}
 }
 
 func withoutSelectors(arguments []string, workspace bool) []string {
