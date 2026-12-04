@@ -183,13 +183,9 @@ func (c *nativeOptions) readConfiguration(t *testing.T) {
 }
 
 func (c *nativeOptions) commandForms(t *testing.T) {
-	for _, command := range []string{"up", "build", "exec", "read-configuration", "run-user-commands", "upgrade"} {
+	for _, command := range []string{"up", "build", "read-configuration", "run-user-commands", "upgrade"} {
 		t.Run(command, func(t *testing.T) {
 			args := append(c.base(command), "--not-a-native-option")
-
-			if command == "exec" {
-				args = append(args, "true")
-			}
 
 			c.compare(t, "form-"+command, args, 1, "Unknown argument")
 		})
@@ -243,7 +239,8 @@ func (c *nativeOptions) exec(t *testing.T) {
 		}
 	})
 
-	up := append(c.base("up"), "--id-label", "devcorator.native-options="+c.Owner, "--mount-workspace-git-root=false", "--no-lockfile")
+	up := append(c.base("up"), "--id-label", "devcorator.native-options="+c.Owner,
+		"--id-label", "devcontainer.local_folder="+c.project, "--mount-workspace-git-root=false", "--no-lockfile")
 	started := labtest.Decode[struct {
 		Outcome     string `json:"outcome"`
 		ContainerID string `json:"containerId"`
@@ -252,7 +249,11 @@ func (c *nativeOptions) exec(t *testing.T) {
 	child.Equal(started.Outcome, "success")
 	child.Equal(len(started.ContainerID), 64)
 	child.Run("exec-target-identity", "podman", "inspect", started.ContainerID)
-	base := append(c.base("exec"), "--container-id", started.ContainerID)
+	// Use the same admitted exact-ID seam that the wrapper delegates to after selection.
+	base := []string{"exec", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false", "--container-id", started.ContainerID}
+
+	child.compare(t, "exec-invalid-option", append(append([]string{}, base...), "--not-a-native-option=value", "true"), 1, "Unknown argument")
+
 	cases := []struct {
 		name    string
 		options []string
