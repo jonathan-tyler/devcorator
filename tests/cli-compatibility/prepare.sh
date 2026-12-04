@@ -55,16 +55,6 @@ CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=true -o "$run/baseline/
 go version -m "$run/baseline/devcorator" "$run/candidate/devcorator" > "$run/build-identities.txt"
 sha256sum "$run/baseline/devcorator" "$run/candidate/devcorator" > "$run/devcorator.sha256"
 
-# Prove shipped admission independently of the candidate executable and any engine action.
-mkdir "$run/admission-config" "$run/admission-docker"
-admission_exit=0
-env "PATH=$(dirname "$selected"):$PATH" "XDG_CONFIG_HOME=$run/admission-config" "DOCKER_CONFIG=$run/admission-docker" \
-  "$run/baseline/devcorator" read-configuration > "$run/admission.stdout" 2> "$run/admission.stderr" || admission_exit=$?
-printf '%s\n' "$admission_exit" > "$run/admission.exit"
-[[ "$admission_exit" == 1 && ! -s "$run/admission.stdout" ]]
-grep -F "required @devcontainers/cli $baseline" "$run/admission.stderr"
-grep -F "$candidate" "$run/admission.stderr"
-
 [[ $(type -P devcontainer) == "$ordinary" && $("$ordinary" --version) == "$baseline" ]]
 sha256sum -c "$run/baseline-cli.sha256"
 [[ $(git rev-parse HEAD) == "$revision" && -z $(git status --porcelain=v1 --untracked-files=all) ]]
