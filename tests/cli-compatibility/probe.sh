@@ -21,7 +21,9 @@ config=$project/.devcontainer/devcontainer.json
 printf '%s\n' '{"name":"CLI selection probe","image":"example.invalid/synthetic/probe:1","features":{}}' > "$config"
 sha256sum "$config" > "$probe/config.sha256"
 
-args=(read-configuration --workspace-folder "$project" --config "$config")
+args=(read-configuration --workspace-folder "$project" --config "$config"
+  --docker-path podman --docker-compose-path /usr/bin/false
+  --mount-workspace-git-root=false --log-level trace)
 
 export XDG_CONFIG_HOME=$probe/settings DOCKER_CONFIG=$probe/docker TMPDIR=$probe/tmp NO_COLOR=1
 printf '%s %s\n' "$native" "$version" > "$probe/native.txt"
