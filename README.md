@@ -13,20 +13,17 @@ flowchart LR
         Dotfiles["Dotfiles"]
     end
 
-    Up["<code>devcorator up --overlay DIR</code>"]
     Container["Personalized Dev Container"]
 
-    Repo --> Up
-    Overlay --> Up
-    Up --> Container
-    Repo -.-> Hooks["Lifecycle hooks"]
-    Overlay -.-> Hooks
-    Hooks -.-> Container
+    Repo --> Container
+    Overlay --> Container
+    Repo -. Lifecycle hooks .-> Container
+    Overlay -. Lifecycle hooks .-> Container
 ```
 
 ## Usage
 
-With your tools and dotfiles configured in an overlay, use `devcorator` for familiar commands like `up` and `exec` and for new ones like `down` and `run`.
+With your overlay configured, use `devcorator` to run familiar Dev Container commands or try its new subcommands.
 
 ```sh
 devcorator up --overlay /path/to/overlay
@@ -99,6 +96,8 @@ Other subcommands are forwarded to the installed Dev Container CLI; configured r
 
 ## Install
 
+You’ll need the [pinned Dev Container CLI version](components/overlayprofiles/internal/core/devcontainer-cli-version.txt) and a container runtime. Devcorator currently supports only rootless Podman.
+
 Download the Linux/amd64 executable archive from [GitHub Releases](https://github.com/jonathan-tyler/devcorator/releases). Replace `VERSION` with the version in the downloaded filename.
 
 ```sh
@@ -106,11 +105,10 @@ tar -xzf devcorator-VERSION-linux-amd64.tar.gz devcorator
 install -Dm755 devcorator "$HOME/.local/bin/devcorator"
 ```
 
-Put `~/.local/bin` on your `PATH`, set up rootless Podman, and install the [pinned Dev Container CLI version](components/overlayprofiles/internal/core/devcontainer-cli-version.txt).
+Put `~/.local/bin` on your `PATH`.
 
-## References
+**References**
 
 [^1]: [Dev Container CLI v0.91.0: local Feature paths](https://github.com/devcontainers/cli/blob/v0.91.0/src/spec-configuration/containerFeaturesConfiguration.ts)
 [^2]: [Dev Container Feature metadata schema](https://github.com/devcontainers/spec/blob/main/schemas/devContainerFeature.schema.json)
 [^3]: [Dev Containers spec issue #781: mount options in Features](https://github.com/devcontainers/spec/issues/781)
-
