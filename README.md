@@ -98,7 +98,7 @@ Other subcommands are forwarded to the installed Dev Container CLI; configured r
 
 ### Install
 
-You’ll need the [pinned Dev Container CLI version](components/overlayprofiles/internal/core/devcontainer-cli-version.txt) and a container runtime. Devcorator currently supports only rootless Podman.
+You’ll need the Dev Container CLI (see [CLI compatibility](docs/cli-compatibility.md)) and rootless Podman, the only supported container runtime.
 
 Download the Linux/amd64 executable archive from [GitHub Releases](https://github.com/jonathan-tyler/devcorator/releases). Replace `VERSION` with the version in the downloaded filename.
 
@@ -111,7 +111,7 @@ Put `~/.local/bin` on your `PATH`.
 
 ### Add an overlay
 
-Create an overlay directory outside your repo. This example installs a `tools` Feature first, then applies a `dotfiles` Feature. Add other Features for whatever tools or setup tasks you need.
+Create an overlay directory outside your repo. This layout shows two local Features, one for tools and one for dotfiles. Add other Features for whatever tools or setup tasks you need.
 
 ```text
 ~/.config/devcorator/overlay-profiles/personal/
@@ -126,41 +126,9 @@ Create an overlay directory outside your repo. This example installs a `tools` F
         └── home/ # configuration files you want to install
 ```
 
-```jsonc
-// ~/.config/devcorator/overlay-profiles/personal/devcontainer.json
-{
-  "features": {
-    "./features/tools": {},
-    "./features/dotfiles": {}
-  },
-  "mounts": [
-    "type=bind,source=${localEnv:HOME}/reference-notes,target=/mnt/notes,readonly"
-  ]
-}
-```
+See the [example overlay](examples/profiles/agent) for a complete profile and the [Dev Container Feature Starter](https://github.com/devcontainers/feature-starter#readme) for help writing installers.
 
-`features/tools/devcontainer-feature.json`:
-
-```json
-{
-  "id": "tools",
-  "version": "1.0.0",
-  "name": "Personal tools"
-}
-```
-
-`features/dotfiles/devcontainer-feature.json`:
-
-```json
-{
-  "id": "dotfiles",
-  "version": "1.0.0",
-  "name": "Personal dotfiles",
-  "installsAfter": ["./features/tools"]
-}
-```
-
-See the [Dev Container Feature Starter](https://github.com/devcontainers/feature-starter#readme) for help writing the installers. Pass the overlay directory, not the `devcontainer.json` file, to `--overlay`.
+Pass the overlay directory, not the `devcontainer.json` file, to `--overlay`.
 
 ## References
 
