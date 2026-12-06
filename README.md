@@ -15,7 +15,7 @@ flowchart LR
 
     Container["Personalized Dev Container"]
 
-    Repo --> Container
+    Repo --> Overlay
     Overlay --> Container
     Repo -. Lifecycle hooks .-> Container
     Overlay -. Lifecycle hooks .-> Container
@@ -23,7 +23,7 @@ flowchart LR
 
 ## Usage
 
-With your overlay configured, use `devcorator` to run familiar Dev Container commands or try its new subcommands.
+Once you [add an overlay](#add-an-overlay), use `devcorator` to run familiar Dev Container commands or try its new subcommands.
 
 ```sh
 devcorator up --overlay /path/to/overlay
@@ -94,7 +94,9 @@ Removing the container does not remove its volumes or undo writes to a mounted w
 
 Other subcommands are forwarded to the installed Dev Container CLI; configured runtime defaults may apply.
 
-## Install
+## Setup
+
+### Install
 
 You’ll need the [pinned Dev Container CLI version](components/overlayprofiles/internal/core/devcontainer-cli-version.txt) and a container runtime. Devcorator currently supports only rootless Podman.
 
@@ -107,7 +109,62 @@ install -Dm755 devcorator "$HOME/.local/bin/devcorator"
 
 Put `~/.local/bin` on your `PATH`.
 
-**References**
+### Add an overlay
+
+Create an overlay directory outside your repo. This example installs a `tools` Feature first, then applies a `dotfiles` Feature. Add other Features for whatever tools or setup tasks you need.
+
+```text
+~/.config/devcorator/overlay-profiles/personal/
+├── devcontainer.json
+└── features/
+    ├── tools/
+    │   ├── devcontainer-feature.json
+    │   └── install.sh # install your tools
+    └── dotfiles/
+        ├── devcontainer-feature.json
+        ├── install.sh # copy configuration files from home/
+        └── home/ # configuration files you want to install
+```
+
+```jsonc
+// ~/.config/devcorator/overlay-profiles/personal/devcontainer.json
+{
+  "features": {
+    "./features/tools": {},
+    "./features/dotfiles": {}
+  },
+  "mounts": [
+    "type=bind,source=${localEnv:HOME}/reference-notes,target=/mnt/notes,readonly"
+  ]
+}
+```
+
+`features/tools/devcontainer-feature.json`:
+
+```json
+{
+  "id": "tools",
+  "version": "1.0.0",
+  "name": "Personal tools"
+}
+```
+
+`features/dotfiles/devcontainer-feature.json`:
+
+```json
+{
+  "id": "dotfiles",
+  "version": "1.0.0",
+  "name": "Personal dotfiles",
+  "installsAfter": ["./features/tools"]
+}
+```
+
+See the [Dev Container Feature Starter](https://github.com/devcontainers/feature-starter#readme) for help writing the installers. Pass the overlay directory, not the `devcontainer.json` file, to `--overlay`.
+
+## References
+
+Footnotes:
 
 [^1]: [Dev Container CLI v0.91.0: local Feature paths](https://github.com/devcontainers/cli/blob/v0.91.0/src/spec-configuration/containerFeaturesConfiguration.ts)
 [^2]: [Dev Container Feature metadata schema](https://github.com/devcontainers/spec/blob/main/schemas/devContainerFeature.schema.json)
