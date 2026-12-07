@@ -48,27 +48,35 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	_, err := io.WriteString(stdout, `Devcorator — Development environment decoration.
+	_, err := io.WriteString(stdout, `Devcorator — Use your own tools and dotfiles in a Dev Container
+without changing the project's configuration.
 
-Usage: devcorator <devcontainer command> [native options]
-       devcorator <up|build|read-configuration> [--pick] [--overlay DIR] [native options]
-       devcorator run [--rm] [--pick] [--overlay DIR] [native up options] -- COMMAND [ARGS...]
-       devcorator list [--workspace-folder DIR] [--all] [--json]
-       devcorator <stop|down|exec> [--pick] [--workspace-folder DIR] [--config FILE] [--container-id ID] [options]
-       devcorator registry <build|start|stop|status> [options]
+Usage: devcorator <command> [options]
 
-Ordinary calls use native configuration lookup without selection UI.
---pick assists unresolved configuration, overlay profile or existing-container choices using stdin/stderr terminals.
---overlay DIR applies an overlay profile with native Features and optional mounts; explicit selectors bypass their respective choices.
-Forwards the installed supported Dev Container CLI command surface without a shell.
-Workspace lifecycle selects inspected instances; exec forwards using the selected exact ID.
-Ambiguous lifecycle calls require --pick or explicit selectors such as --container-id for scripts.
-Defaults: Podman and podman-compose; explicit native executable paths override settings.
-Registry management and direct workspace management use rootless Podman independently of the Dev Container CLI.
-Help requires no tools or configuration. External execution tools are not bundled.
+Start or enter a container:
+  up                  Start or reuse a Dev Container
+  exec                Run a command in an existing running container
+  run                 Run a command in a fresh container
 
-Options:
-  -h, --help  Show wrapper help.
+Inspect or manage:
+  build               Build a Dev Container image
+  read-configuration  Show the resolved Dev Container configuration
+  list                List workspace containers
+  stop                Stop a workspace container
+  down                Stop and remove a workspace container
+  registry            Manage the local registry
+
+Examples:
+  devcorator up --overlay DIR        Start with your overlay profile
+  devcorator exec -- sh              Open a shell in an existing container
+  devcorator run --rm -- make test   Test in a fresh container, then remove it
+
+Use --pick on supported commands to choose interactively.
+Run devcorator <command> --help for Devcorator options on the commands above.
+
+Other commands are forwarded to the Dev Container CLI.
+Run devcontainer --help for its command list, or devcontainer <command> --help
+for its options on a specific command.
 `)
 
 	if err != nil {

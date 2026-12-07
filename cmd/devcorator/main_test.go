@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,31 +66,50 @@ func TestRegistryIgnoresOverlayProfileSettingsAndCLIAdmission(t *testing.T) {
 }
 
 func TestHelpProcess(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "devcorator")
-	build := exec.Command("go", "build", "-o", binary, ".")
+	binary := forwardingBinary(t)
+	workspace, home, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	help := func(t *testing.T, args ...string) string {
+		t.Helper()
+		command := exec.Command(binary, args...)
+		var stderr bytes.Buffer
 
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, output)
+		command.Dir = workspace
+		command.Env = []string{
+			"PATH=" + bin,
+			"HOME=" + home,
+			"XDG_CONFIG_HOME=" + home,
+			"CONTAINER_HOST=unix://" + filepath.Join(home, "missing.sock"),
+		}
+		command.Stderr = &stderr
+
+		stdout, err := command.Output()
+
+		if err != nil || len(bytes.TrimSpace(stdout)) == 0 || stderr.Len() != 0 {
+			t.Fatalf("help for %q: %v stdout=%q stderr=%q", args, err, stdout, stderr.String())
+		}
+
+		return string(stdout)
 	}
 
-	for _, args := range [][]string{nil, {"-h"}, {"--help"}, {"registry", "--help"}} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			command := exec.Command(binary, args...)
-			// No external programs or usable engine endpoint are available to help.
-			command.Env = []string{"PATH=/nonexistent", "HOME=" + t.TempDir(), "CONTAINER_HOST=unix:///nonexistent"}
-			output, err := command.CombinedOutput()
+	bareHelp := help(t)
 
-			if err != nil {
-				t.Fatalf("help: %v\n%s", err, output)
-			}
-
-			for _, meaning := range []string{"Usage:", "registry", "Podman"} {
-				if !strings.Contains(string(output), meaning) {
-					t.Errorf("help missing %q: %s", meaning, output)
-				}
+	for _, flag := range []string{"-h", "--help"} {
+		t.Run(flag, func(t *testing.T) {
+			if stdout := help(t, flag); stdout != bareHelp {
+				t.Errorf("root help differs from bare invocation: %q", stdout)
 			}
 		})
 	}
+
+	t.Run("registry", func(t *testing.T) {
+		stdout := help(t, "registry", "--help")
+
+		for _, meaning := range []string{"Usage:", "registry", "Podman"} {
+			if !strings.Contains(stdout, meaning) {
+				t.Errorf("registry help missing %q: %s", meaning, stdout)
+			}
+		}
+	})
 }
 
 func TestOverlayProfileHelpScope(t *testing.T) {
