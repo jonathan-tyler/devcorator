@@ -1,0 +1,69 @@
+name: Release packaging
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version
+        type: string
+        required: true
+      source_sha:
+        description: Full source commit SHA from main history
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the workflow revision
+        # actions/checkout@v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow
+          persist-credentials: false
+
+      - name: Check out trusted source history
+        # actions/checkout@v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: jonathan-tyler/devcorator
+          ref: refs/heads/main
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+
+      - name: Select the exact source commit
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: bash ../workflow/.github/scripts/package-release.sh select "$SOURCE_SHA"
+
+      - name: Prepare rootless Podman and the source revision's Dev Container CLI
+        working-directory: source
+        run: bash .devcontainer/host/prepare-github-runner.sh
+
+      - name: Build and verify the release package
+        id: package
+        working-directory: source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: bash ../workflow/.github/scripts/package-release.sh package "$SOURCE_SHA" "$RELEASE_VERSION"
+
+      - name: Upload verified archives
+        if: ${{ success() && steps.package.outcome == 'success' && steps.package.outputs.artifact_dir != '' }}
+        # actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: devcorator-${{ inputs.version }}-${{ inputs.source_sha }}
+          path: |
+            ${{ steps.package.outputs.artifact_dir }}/devcorator-${{ inputs.version }}-linux-amd64.tar.gz
+            ${{ steps.package.outputs.artifact_dir }}/devcorator-${{ inputs.version }}-source.tar.gz
+            ${{ steps.package.outputs.artifact_dir }}/SHA256SUMS
+          if-no-files-found: error
