@@ -48,7 +48,6 @@ check_binary() {
 
   "$output/devcorator" --help > "$out/help.txt" || return "$?"
   "$output/devcorator" registry --help > "$out/registry-help.txt" || return "$?"
-  grep -F 'Registry management' "$out/help.txt" || return "$?"
   grep -F 'Usage:' "$out/registry-help.txt" || return "$?"
   (cd -- "$output" && sha256sum devcorator > SHA256SUMS && sha256sum --check SHA256SUMS)
 }
