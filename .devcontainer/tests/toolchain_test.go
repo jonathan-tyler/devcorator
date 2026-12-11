@@ -2,6 +2,7 @@ package environment_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,33 @@ func TestToolchainCompilesAndRuns(t *testing.T) {
 func TestInstalledCLIMatchesAdmission(t *testing.T) {
 	if installed := command(t, "devcontainer", "--version"); installed != overlayprofiles.SupportedDevContainerCLI() {
 		t.Fatalf("installed CLI %q differs from admitted %q", installed, overlayprofiles.SupportedDevContainerCLI())
+	}
+}
+
+func TestInstalledCLIReadsConfiguration(t *testing.T) {
+	workspace := t.TempDir()
+	config := filepath.Join(workspace, ".devcontainer.json")
+	source := []byte(`{"name":"configuration probe","image":"example.invalid/probe:1","remoteUser":"nonroot"}`)
+
+	if err := os.WriteFile(config, source, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	output := command(t, "devcontainer", "read-configuration", "--workspace-folder", workspace,
+		"--config", config, "--docker-path", "dev-podman", "--mount-workspace-git-root=false")
+
+	var result struct {
+		Configuration struct {
+			Name, Image, RemoteUser string
+		}
+	}
+
+	if err := json.Unmarshal([]byte(output), &result); err != nil {
+		t.Fatalf("decode native configuration: %v", err)
+	}
+
+	if got := result.Configuration; got.Name != "configuration probe" || got.Image != "example.invalid/probe:1" || got.RemoteUser != "nonroot" {
+		t.Fatalf("unexpected native configuration: %+v", got)
 	}
 }
 

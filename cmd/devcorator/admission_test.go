@@ -20,12 +20,12 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 		mode                   os.FileMode
 	}{
 		{name: "missing"},
-		{name: "unreadable", script: "#!/bin/sh\nprintf '0.91.0\\n'\n", mode: 0600},
+		{name: "unreadable", script: "#!/bin/sh\nprintf '0.92.0\\n'\n", mode: 0600},
 		{name: "empty", script: "#!/bin/sh\nexit 0\n", mode: 0700},
 		{name: "malformed", script: "#!/bin/sh\nprintf 'not-a-version\\n'\n", observed: "not-a-version", mode: 0700},
-		{name: "unequal", script: "#!/bin/sh\nprintf '0.90.0\\n'\n", observed: "0.90.0", mode: 0700},
-		{name: "prerelease", script: "#!/bin/sh\nprintf '0.91.0-rc.1\\n'\n", observed: "0.91.0-rc.1", mode: 0700},
-		{name: "failed probe", script: "#!/bin/sh\nprintf '0.91.0\\n'\nexit 1\n", observed: "0.91.0", mode: 0700},
+		{name: "previous stable", script: "#!/bin/sh\nprintf '0.91.0\\n'\n", observed: "0.91.0", mode: 0700},
+		{name: "prerelease", script: "#!/bin/sh\nprintf '0.92.0-rc.1\\n'\n", observed: "0.92.0-rc.1", mode: 0700},
+		{name: "failed probe", script: "#!/bin/sh\nprintf '0.92.0\\n'\nexit 1\n", observed: "0.92.0", mode: 0700},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -58,7 +58,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 					t.Fatalf("expected actionable rejection: %v %s", err, output)
 				}
 
-				for _, diagnostic := range []string{"required @devcontainers/cli 0.91.0", "observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.91.0", "PATH", "devcontainer --version"} {
+				for _, diagnostic := range []string{"required @devcontainers/cli 0.92.0", "observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.92.0", "PATH", "devcontainer --version"} {
 					if !strings.Contains(string(output), diagnostic) {
 						t.Errorf("missing %q in %s", diagnostic, output)
 					}

@@ -135,7 +135,8 @@ podman unpause "$id" >/dev/null
 mkdir -p "$run/native-features/dotfiles"
 cp -R examples/features/dotfiles/. "$run/native-features/dotfiles/"
 jq 'del(.installsAfter)' examples/features/dotfiles/devcontainer-feature.json > "$run/native-features/dotfiles/devcontainer-feature.json"
-[[ $(devcontainer --version) == 0.91.0 ]]
+pin=components/overlayprofiles/internal/core/devcontainer-cli-version.txt
+[[ $(devcontainer --version) == "$(<"$pin")" ]]
 devcontainer features publish "$run/native-features" --registry "localhost:$port" --namespace synthetic
 curl --noproxy '*' -fsS -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
   "http://localhost:$port/v2/synthetic/dotfiles/manifests/1.0.0" > "$run/native-manifest-before.json"
