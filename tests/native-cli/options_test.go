@@ -435,13 +435,13 @@ func (c *nativeOptions) exec(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			suffix := append([]string{}, test.options...)
 			suffix = append(suffix, "sh", "-c", `printf '<%s>\n' "$@"; printf 'child stderr\n' >&2; exit 7`, "child",
-				"two words", "", `a'b"c`, "--profile", "--additional-features=bad", "--help", "--no-cache", "--", "tail")
+				"1.0", "two words", "", `a'b"c`, "--profile", "--additional-features=bad", "--help", "--no-cache", "--", "tail")
 
 			direct := append(append([]string{}, base...), suffix...)
 			wrapped := append(append([]string{}, delegated...), suffix...)
 
 			child.compareDelegated(t, "exec-"+test.name, direct, wrapped, 7, "child stderr")
-			child.Equal(string(child.Read("exec-"+test.name+"-wrapped.json")), "<two words>\n<>\n<a'b\"c>\n<--profile>\n<--additional-features=bad>\n<--help>\n<--no-cache>\n<-->\n<tail>\n")
+			child.Equal(string(child.Read("exec-"+test.name+"-wrapped.json")), "<1.0>\n<two words>\n<>\n<a'b\"c>\n<--profile>\n<--additional-features=bad>\n<--help>\n<--no-cache>\n<-->\n<tail>\n")
 		})
 	}
 

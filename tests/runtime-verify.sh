@@ -76,8 +76,8 @@ for option in bare -h --help forwarded-unavailable registry-help registry-status
     grep -F 'Usage:' "$run/$option.log"
 
     if [[ "$option" != registry-help ]]; then
-      grep -F 'Registry management' "$run/$option.log"
-      grep -F 'External execution tools are not bundled.' "$run/$option.log"
+      grep -E '^[[:blank:]]+registry[[:blank:]]' "$run/$option.log"
+      grep -F 'devcontainer --help' "$run/$option.log"
     fi
   elif [[ "$option" == registry-status ]]; then
     grep -F 'podman' "$run/$option.log"
