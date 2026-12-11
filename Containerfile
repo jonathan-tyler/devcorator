@@ -16,15 +16,22 @@ USER 0
 ARG USER_UID=1000
 ARG USER_GID=1000
 
-# The CLI's configuration read crashes with the Node 24 package in this lab.
-# Let npm's exact Node dependency select a Node 22 pair from the rolling repository.
 RUN dnf install -y --setopt=install_weak_deps=False \
-      nodejs22-npm podman-remote jq findutils tar gzip \
+      podman-remote jq findutils tar gzip \
       curl openssl diffutils ShellCheck util-linux-core && \
     dnf clean all && \
     groupadd --gid "${USER_GID}" nonroot && \
     useradd --uid "${USER_UID}" --gid "${USER_GID}" --create-home \
       --home-dir /home/nonroot --shell /bin/bash nonroot
+
+# Use the upstream Node.js build; the lab's RPM Node builds crash on CLI configuration reads.
+RUN curl --fail --silent --show-error --proto '=https' --connect-timeout 15 --max-time 120 \
+      https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz \
+      --output /tmp/node-linux-x64.tar.gz && \
+    printf '%s  %s\n' 041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463 \
+      /tmp/node-linux-x64.tar.gz | sha256sum --check --strict && \
+    tar --extract --gzip --file=/tmp/node-linux-x64.tar.gz --directory=/usr/local --strip-components=1 --no-same-owner && \
+    rm /tmp/node-linux-x64.tar.gz
 
 COPY components/overlayprofiles/internal/core/devcontainer-cli-version.txt /tmp/devcontainer-version.txt
 RUN npm install --global --ignore-scripts --no-audit --no-fund "@devcontainers/cli@$(tr -d '\n' < /tmp/devcontainer-version.txt)" && \

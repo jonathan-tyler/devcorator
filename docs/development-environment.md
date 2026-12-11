@@ -52,11 +52,12 @@ The root `Containerfile` owns the shared `build-base` and tool-equipped
 and tool pins live in that source, except the Dev Container CLI baseline: installation and
 the source-independent native executable consume
 `components/overlayprofiles/internal/core/devcontainer-cli-version.txt`. The development
-image uses Node.js 22: the admitted CLI's `read-configuration` crashed with the lab's
-Node.js 24 package. This does not change the host CLI or Node.js installation.
+image uses a checksum-verified upstream Node.js 22 distribution and its bundled npm.
+The RPM Node.js 22 and 24 builds tested in this lab crashed during the admitted CLI's
+`read-configuration`. This does not change the host CLI or Node.js installation.
 RPM repositories are rolling, so rebuilds are not promised bit-identical.
-The root `.containerignore` allows
-only the build definition, installed probes and application source/module inputs;
+The root `.containerignore` allows only the build definition, installed probes and
+application source/module inputs;
 tests, examples, output, Git state and credentials are not image inputs. The separate
 `build` and `runtime` targets are described in [application architecture](architecture.md).
 Keep secrets outside the build context.

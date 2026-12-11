@@ -30,9 +30,11 @@ applicable when those artifacts are built or used.
 - `examples/features/tools/install.sh` installs upstream jq and its dependencies
   from Hummingbird's signed RPM repository. Their package license/notice files
   remain in the Feature image; no jq source or binary is checked in here.
-- `.devcontainer/` uses the upstream Dev Container CLI, gopls and development RPMs.
-  These are environment tools, not copied project source. Installation does not
-  transfer their copyright to this project.
+- The development stage uses the upstream Dev Container CLI, gopls, development RPMs
+  and the [upstream Node.js distribution](https://nodejs.org/en/download) with bundled
+  npm. The Node.js archive is checksum-verified and retains its `LICENSE`, including
+  third-party notices. These are environment tools, not copied project source or
+  dependencies shipped with the application executable.
 - `tests/profile-runtime/fixture/overlay-profiles/agent/devcontainer.json` references the published
   [Dev Containers Feature starter hello Feature](https://github.com/devcontainers/feature-starter/tree/main/src/hello).
   Its upstream source is MIT-licensed, copyright Microsoft Corporation; the
