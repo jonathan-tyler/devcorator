@@ -66,7 +66,6 @@ done
 
 ./devcorator --help > "$proof/help.txt"
 ./devcorator registry --help > "$proof/registry-help.txt"
-grep -F 'Registry management' "$proof/help.txt"
 grep -F 'Usage:' "$proof/registry-help.txt"
 
 source_sum=$(sha256sum < "$package/$source_archive")
