@@ -87,7 +87,22 @@ podman inspect "$lab" | jq -e --arg repo "$repo" --arg socket "$DEV_PODMAN_SOCKE
   > "$output/mount-check.json"
 
 podman exec --user nonroot --workdir "$repo" "$lab" timeout --kill-after=30s 1800s \
-  bash tests/delivery/verify.sh all "$output" "$revision" "$lab" 9<&- 2>&1 | tee "$output/workload.log"
+  bash tests/delivery/verify.sh all "$output" "$revision" "$lab" 9<&- 2>&1 | tee "$output/workload.log" || {
+  pipeline_statuses=("${PIPESTATUS[@]}")
+  workload_exit=${pipeline_statuses[0]}
+  logger_exit=${pipeline_statuses[1]}
+
+  if (( logger_exit != 0 )); then
+    printf 'Delivery log writer failed (exit %s): %s/workload.log\n' "$logger_exit" "$output" >&2
+  fi
+
+  if (( workload_exit != 0 )); then
+    printf 'Delivery workload failed (exit %s)\n' "$workload_exit" >&2
+    exit "$workload_exit"
+  fi
+
+  exit "$logger_exit"
+}
 
 shutdown
 trap - EXIT INT TERM
