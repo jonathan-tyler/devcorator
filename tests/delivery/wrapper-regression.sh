@@ -112,7 +112,7 @@ done
 install -m 700 -- "$source_file" "$scratch/fakes.sh"
 
 run_case() {
-  local name=$1 workload=$2 logger=$3 state=$4 expected=$5 marker=$6
+  local name=$1 workload=$2 logger=$3 state=$4 expected=$5 marker=$6 diagnostics=${7:-open}
   local receipt=$scratch/$name run_name=delivery.$name actual=0 result=0
 
   mkdir -p "$receipt"/{modules,build}
@@ -127,8 +127,14 @@ run_case() {
       for tool in devcontainer podman tee; do
         [[ $(command -v "$tool") == "$PATH/$tool" ]] || exit 99
       done
+
+      if [[ $1 == closed ]]; then
+        exec 2>&-
+      fi
+
+      shift
       exec bash "$@"
-    ' bash "$scratch/repo/.devcontainer/host/verify-delivery.sh" "${fake_lab:0:40}" "$run_name" \
+    ' bash "$diagnostics" "$scratch/repo/.devcontainer/host/verify-delivery.sh" "${fake_lab:0:40}" "$run_name" \
     > "$receipt/transcript" 2>&1 || actual=$?
 
   printf '\n%s: workload=%s logger=%s shutdown=%s exit=%s expected=%s marker=%q\n' \
@@ -144,11 +150,11 @@ run_case() {
 
   grep -Fq 'synthetic workload' "$scratch/repo/tests/output/$run_name/workload.log" || result=1
 
-  if (( workload != 0 )); then
+  if [[ $diagnostics == open ]] && (( workload != 0 )); then
     grep -Eiq "workload.*(exit|status).*${workload}" "$receipt/transcript" || result=1
   fi
 
-  if (( logger != 0 )); then
+  if [[ $diagnostics == open ]] && (( logger != 0 )); then
     grep -Eiq "(log|tee).*(exit|status).*${logger}" "$receipt/transcript" || result=1
   fi
 
@@ -165,6 +171,9 @@ run_case workload 37 0 exited 37 '' || failed=1
 run_case logger 0 74 exited 74 '' || failed=1
 run_case both 37 74 exited 37 '' || failed=1
 run_case shutdown 0 0 running 1 '' || failed=1
+run_case workload-no-stderr 37 0 exited 37 '' closed || failed=1
+run_case logger-no-stderr 0 74 exited 74 '' closed || failed=1
+run_case both-no-stderr 37 74 exited 37 '' closed || failed=1
 
 cleanup
 trap - EXIT

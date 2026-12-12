@@ -92,12 +92,13 @@ podman exec --user nonroot --workdir "$repo" "$lab" timeout --kill-after=30s 180
   workload_exit=${pipeline_statuses[0]}
   logger_exit=${pipeline_statuses[1]}
 
+  # Diagnostics must not replace the recorded pipeline exits if stderr is unavailable.
   if (( logger_exit != 0 )); then
-    printf 'Delivery log writer failed (exit %s): %s/workload.log\n' "$logger_exit" "$output" >&2
+    printf 'Delivery log writer failed (exit %s): %s/workload.log\n' "$logger_exit" "$output" >&2 || :
   fi
 
   if (( workload_exit != 0 )); then
-    printf 'Delivery workload failed (exit %s)\n' "$workload_exit" >&2
+    printf 'Delivery workload failed (exit %s)\n' "$workload_exit" >&2 || :
     exit "$workload_exit"
   fi
 
