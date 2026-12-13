@@ -76,6 +76,50 @@ targets+=("$probe")
 [[ $(podman start --attach "$probe") == "$owner" ]]
 printf 'Cache %s engine mapping: %s read fixture %s\n' "$route" "$probe" "$run/mapping-token"
 
+registry_failure() {
+  local operation=$1 code=$2 log=$3
+  local reason='no recognized safe detail'
+
+  # Tool logs can contain URLs, paths, or authentication details. Emit only fixed categories.
+  if grep -aiFq 'connection refused' "$log" 2>/dev/null; then
+    reason='connection refused'
+  elif grep -aiEq 'failed to connect|connection reset' "$log" 2>/dev/null; then
+    reason='connection failed'
+  elif grep -aiEq 'timed out|timeout|deadline exceeded' "$log" 2>/dev/null; then
+    reason='timeout'
+  elif grep -aiEq 'no such host|could not resolve|temporary failure in name resolution' "$log" 2>/dev/null; then
+    reason='name resolution failed'
+  elif grep -aiEq 'x509:|certificate verify|certificate problem|tls handshake' "$log" 2>/dev/null; then
+    reason='TLS failure'
+  elif grep -aiEq 'unauthorized|authentication required|access denied|permission denied|forbidden' "$log" 2>/dev/null; then
+    reason='access denied'
+  elif grep -aiEq 'returned error: (401|403)' "$log" 2>/dev/null; then
+    reason='HTTP access denied'
+  elif grep -aiEq 'returned error: [45][0-9]{2}' "$log" 2>/dev/null; then
+    reason='HTTP error response'
+  elif grep -aiEq 'manifest unknown|name unknown|not found|no such (image|container)' "$log" 2>/dev/null; then
+    reason='resource not found'
+  elif grep -aiEq 'address already in use|no space left on device|too many requests' "$log" 2>/dev/null; then
+    reason='resource unavailable'
+  elif [[ $operation == readiness-response && $code == 1 ]]; then
+    reason='unexpected registry response'
+  fi
+
+  printf 'Cache registry failure: operation=%s exit=%s reason=%s\n' "$operation" "$code" "$reason" >&2 || :
+}
+
+registry_step() {
+  local operation=$1 log=$2 code=0
+  shift 2
+
+  "$@" 2> "$log" || code=$?
+
+  if (( code != 0 )); then
+    registry_failure "$operation" "$code" "$log"
+    return "$code"
+  fi
+}
+
 case "$route" in
   local)
     tools=./tools
@@ -85,25 +129,34 @@ case "$route" in
     # Only the lab's loopback can reach this synthetic registry; it has no socket or host port.
     registry_image=registry.access.redhat.com/hi/distribution@sha256:49122e4ad65b77fd4c62207a89268cc92651dbc1c011e58aeecf0628ba63c089
     provider_url=localhost:5000
-    podman pull "$registry_image" > "$run/registry-image.log" 2>&1
-    registry=$(podman create --name "$owner-registry" --label "devcorator.cache=$owner" \
+    registry_step pull "$run/registry-image.log" podman pull "$registry_image" > "$run/registry-image.stdout"
+    registry=$(registry_step create "$run/registry-create.log" \
+      podman create --name "$owner-registry" --label "devcorator.cache=$owner" \
       --network "container:$lab" --cpus=1 --memory=256m --pids-limit=128 \
       --security-opt=no-new-privileges -e REGISTRY_HTTP_ADDR=127.0.0.1:5000 "$registry_image")
-    podman start "$registry" >/dev/null
-    curl --noproxy '*' --fail --silent --show-error --retry 10 --retry-connrefused --max-time 5 \
-      --retry-max-time 15 \
-      "http://$provider_url/v2/" > "$run/registry-ready.json"
-    [[ $(podman inspect --format '{{.State.Running}}' "$registry") == true ]]
-    jq -e '. == {}' "$run/registry-ready.json" >/dev/null
-    devcontainer features publish "$fixture" --registry "$provider_url" --namespace "$owner" \
-      > "$run/publish.json" 2> "$run/publish.log"
+    registry_step start "$run/registry-start.log" podman start "$registry" >/dev/null
+    registry_step readiness "$run/registry-ready.log" \
+      curl --noproxy '*' --fail --silent --show-error --retry 10 --retry-connrefused --max-time 5 \
+      --retry-max-time 15 "http://$provider_url/v2/" > "$run/registry-ready.json"
+    running=$(registry_step inspect "$run/registry-inspect.log" podman inspect --format '{{.State.Running}}' "$registry")
+
+    if [[ $running != true ]]; then
+      printf 'Cache registry failure: operation=inspect exit=1 reason=registry not running\n' >&2 || :
+      exit 1
+    fi
+
+    registry_step readiness-response "$run/registry-response.log" \
+      jq -e '. == {}' "$run/registry-ready.json" >/dev/null
+    registry_step publish "$run/publish.log" \
+      devcontainer features publish "$fixture" --registry "$provider_url" --namespace "$owner" > "$run/publish.json"
     tools=$provider_url/$owner/tools:1.0.0
     dotfiles=$provider_url/$owner/dotfiles:1.0.0
 
     for ref in "$tools" "$dotfiles"; do
-      devcontainer features info manifest "$ref" --output-format json \
-        > "$run/${ref##*/}.json" 2> "$run/${ref##*/}.log"
+      registry_step "manifest:${ref##*/}" "$run/${ref##*/}.log" \
+        devcontainer features info manifest "$ref" --output-format json > "$run/${ref##*/}.json"
     done
+
     printf 'Cache registry: %s (%s), loopback=%s\n' "$registry" "$registry_image" "$provider_url"
     ;;
 esac
@@ -116,7 +169,7 @@ build_case() {
   local workspace=$run/$phase
   local config=$workspace/.devcontainer
   local tag=localhost/$owner-$phase:latest
-  local id image existing
+  local id image existing code
 
   mkdir -p -- "$config"
 
@@ -136,7 +189,15 @@ build_case() {
   [[ -z $existing ]]
   tags+=("$tag")
   devcontainer build --workspace-folder "$workspace" --docker-path "$provider" --docker-compose-path /usr/bin/false \
-    --buildkit=never --log-level trace --image-name "$tag" > "$workspace/build.json" 2> "$workspace/build.log"
+    --buildkit=never --log-level trace --image-name "$tag" > "$workspace/build.json" 2> "$workspace/build.log" || {
+    code=$?
+
+    if [[ $route == registry ]]; then
+      registry_failure "build:$phase" "$code" "$workspace/build.log"
+    fi
+
+    return "$code"
+  }
 
   if [[ $route == registry ]]; then
     local ref digest
