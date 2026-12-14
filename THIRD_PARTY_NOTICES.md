@@ -67,6 +67,15 @@ applicable when those artifacts are built or used.
   upstream image and retains its filesystem notices; the project's MIT license
   does not relicense Distribution or the image's other contents.
 
+## Changelog maintenance example
+
+- [Annotated changelog example](.agents/skills/keep-a-changelog/references/example-changelog.md)
+  adapts [Keep a Changelog v1.1.0](https://github.com/olivierlacan/keep-a-changelog/blob/212c875f1c3b9d602638573cd8c85d555235c880/CHANGELOG.md).
+  It preserves the `1.0.0` heading, two entries and comparison links, and
+  adds a fictional pending entry and annotations. The accompanying
+  [third-party notice](.agents/skills/keep-a-changelog/THIRD-PARTY-NOTICES.md)
+  retains Olivier Lacan's copyright and the full MIT license text.
+
 ## Embedded picker and terminal tests
 
 `go.mod` and `go.sum` pin the following unmodified Go modules. No upstream source
