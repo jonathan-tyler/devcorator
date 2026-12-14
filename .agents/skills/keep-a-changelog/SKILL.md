@@ -13,14 +13,14 @@ package-specific locations where releases are independent.
 
 - Start with `# Changelog` and a brief statement of what it covers. Say whether
   the project follows Semantic Versioning; don't assume that it does.
-- Keep `## [Unreleased]` at the top. Below it, list released versions newest
-  first, e.g., `## [1.2.0] - 2025-03-10`. Use actual release dates in
-  `YYYY-MM-DD` form.
-- Use Markdown reference links below the entries to make version headings
-  linkable. Compare the latest release to `HEAD` for `Unreleased`, and the
-  previous and current release for each dated section. For the first release,
-  link to its tag or release page if available. When no verified URL exists,
-  use a plain heading without brackets until one does.
+- Keep `Unreleased` at the top. Use `## [Unreleased]` with a verified comparison
+  URL from the latest release to `HEAD`; until then, use `## Unreleased`.
+- Below `Unreleased`, list released versions newest first, e.g.,
+  `## [1.2.0] - 2025-03-10`. Use actual release dates in `YYYY-MM-DD` form.
+- Define the reference links below the entries. For a dated release, compare
+  the previous and current releases. For the first release, link to its tag or
+  release page if available. Use a plain release heading without brackets when
+  no verified URL exists.
 
 Inspect the [annotated changelog](references/example-changelog.md) for a
 complete example of the headings, entries, and comparison links.
