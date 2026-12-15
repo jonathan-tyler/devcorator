@@ -121,7 +121,7 @@ func (native NativeEnvironment) LaunchFresh(ctx context.Context, request core.Ap
 		environment.ExecOptions = append(environment.ExecOptions, "--override-config", request.OverrideConfig)
 	}
 
-	output, err := native.command(ctx, "devcontainer", up...)
+	output, err := native.up(ctx, request.PodmanStartEventReplay, up)
 
 	if err != nil {
 		return environment, core.DelegatedFailure{Err: err}

@@ -25,6 +25,9 @@ type NativeEnvironment struct {
 	Engine      string
 	freshLabel  string
 	freshEngine string
+
+	replayEngine string
+	replaySince  string
 }
 
 var _ core.Sources = NativeEnvironment{}
@@ -113,6 +116,11 @@ func (native NativeEnvironment) command(ctx context.Context, program string, arg
 	command.Stderr = native.Diagnostics
 	command.Stdin = os.Stdin
 	command.Env = append(os.Environ(), "DEVCORATOR_DOCKER_PATH="+native.enginePath())
+
+	if native.replaySince != "" {
+		command.Env = append(command.Env, "DEVCORATOR_START_EVENT_ENGINE="+native.replayEngine,
+			"DEVCORATOR_START_EVENT_SINCE="+native.replaySince)
+	}
 
 	var output bytes.Buffer
 	command.Stdout = &output
@@ -318,7 +326,7 @@ func (native NativeEnvironment) start(ctx context.Context, request core.ApplyReq
 		runner.Output = nil
 	}
 
-	output, err := runner.command(ctx, "devcontainer", args...)
+	output, err := runner.up(ctx, request.PodmanStartEventReplay, args)
 
 	if err != nil {
 		if request.AuthSecret != "" && native.Output != nil {

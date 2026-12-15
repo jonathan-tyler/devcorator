@@ -279,7 +279,7 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 			return native.correlate(ctx, before, id, labels, legacy), err
 		}
 
-		output, err := native.command(ctx, "devcontainer", args...)
+		output, err := native.up(ctx, request.PodmanStartEventReplay, args)
 
 		if err != nil {
 			return unknown, core.DelegatedFailure{Err: err}
@@ -290,8 +290,9 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 
 	// Provider defaults are inserted before user arguments without rewriting explicit values.
 	defaults := []string{"up"}
+	useDefaultEngine := nativeOption(request.Arguments, "--docker-path") == ""
 
-	if nativeOption(request.Arguments, "--docker-path") == "" {
+	if useDefaultEngine {
 		defaults = append(defaults, "--docker-path", request.DockerPath)
 	}
 
@@ -300,7 +301,7 @@ func (native NativeEnvironment) ForwardUp(ctx context.Context, request core.Appl
 	}
 
 	args = append(defaults, args[1:]...)
-	output, err := native.command(ctx, "devcontainer", args...)
+	output, err := native.up(ctx, request.PodmanStartEventReplay && useDefaultEngine, args)
 
 	if err != nil {
 		return unknown, core.DelegatedFailure{Err: err}

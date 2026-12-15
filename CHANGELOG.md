@@ -5,6 +5,12 @@ This file records notable changes to Devcorator and follows the
 
 ## Unreleased
 
+### Fixed
+
+- Prevent `up` and `run` from stalling when the built-in Podman provider misses
+  a start event while opening the listener. Set `podmanStartEventReplay` to
+  `false` in `config.jsonc` to opt out.
+
 ## 0.1.0-rc.1 (planned)
 
 Devcorator uses rootless Podman. Commands that invoke the Dev Container CLI

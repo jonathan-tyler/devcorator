@@ -259,7 +259,8 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		request := overlayprofiles.OverlayProfilesApplyRequest{
 			WorkspaceFolder: invocation.workspace, OverlayProfileFolder: invocation.overlayProfileFolder, Config: invocation.config, OverrideConfig: invocation.override,
 			AuthSecret: settings.AuthSecret, DockerPath: invocation.engine, DockerComposePath: invocation.compose,
-			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
+			PodmanStartEventReplay: settings.PodmanStartEventReplay && !invocation.engineExplicit && invocation.engine == "podman",
+			AdditionalInputs:       invocation.additional, Arguments: invocation.args[1:],
 		}
 
 		result, err := overlayprofiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})

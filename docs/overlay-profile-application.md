@@ -150,11 +150,18 @@ The optional JSONC settings file at `$XDG_CONFIG_HOME/devcorator/config.jsonc`
 {
   "dockerPath": "podman",
   "dockerComposePath": "podman-compose",
+  "podmanStartEventReplay": true,
   "overlayProfilesDirectory": "overlay-profiles",
   // Optional existing secret name, for up and run.
   "authSecret": "existing-podman-secret-name",
 }
 ```
+
+During `up` and `run`, the default Podman provider includes real start events
+from the current native launch in the CLI's startup subscription. The native
+filters and explicit time bounds still apply. Set `podmanStartEventReplay` to
+`false` to use the unmodified subscription. A custom `dockerPath` or an explicit
+`--docker-path` does not use Devcorator's replay.
 
 The defaults are shown above, except `authSecret`, which is unset. The collection
 defaults to `overlay-profiles/` beside `config.jsonc`. Each immediate child owns

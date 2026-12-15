@@ -14,6 +14,7 @@ import (
 type settings struct {
 	DockerPath               string
 	DockerComposePath        string
+	PodmanStartEventReplay   bool
 	OverlayProfilesDirectory string
 	AuthSecret               string
 }
@@ -39,7 +40,11 @@ func readSettings() (settings, error) {
 		return settings{}, err
 	}
 
-	result := settings{DockerPath: "podman", DockerComposePath: "podman-compose", OverlayProfilesDirectory: filepath.Join(base, "overlay-profiles")}
+	result := settings{
+		DockerPath: "podman", DockerComposePath: "podman-compose", PodmanStartEventReplay: true,
+		OverlayProfilesDirectory: filepath.Join(base, "overlay-profiles"),
+	}
+
 	data, err := os.ReadFile(path)
 
 	if os.IsNotExist(err) {
@@ -74,6 +79,16 @@ func readSettings() (settings, error) {
 		}
 
 		*target = value
+	}
+
+	if raw, supplied := object["podmanStartEventReplay"]; supplied {
+		var enabled *bool
+
+		if json.Unmarshal(raw, &enabled) != nil || enabled == nil {
+			return settings{}, fmt.Errorf("settings %s: podmanStartEventReplay must be a boolean", path)
+		}
+
+		result.PodmanStartEventReplay = *enabled
 	}
 
 	raw, supplied := object["authSecret"]

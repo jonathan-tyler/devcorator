@@ -144,6 +144,7 @@ func runFresh(args []string, stdout, stderr io.Writer) int {
 		WorkspaceFolder: selected.workspace, Config: selected.config, OverrideConfig: selected.override,
 		OverlayProfileFolder: selected.overlayProfileFolder, AdditionalInputs: selected.additional, AuthSecret: settings.AuthSecret,
 		DockerPath: selected.engine, DockerComposePath: selected.compose, Arguments: selected.args[1:],
+		PodmanStartEventReplay: settings.PodmanStartEventReplay && !selected.engineExplicit && selected.engine == "podman",
 	}
 
 	component := lifecycle.CreateRuntimeLifecycleComponent(selected.engine, stderr)

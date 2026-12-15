@@ -16,6 +16,8 @@ type ApplyRequest struct {
 	OverrideConfig       string
 	Arguments            []string
 	AdditionalInputs     []string
+
+	PodmanStartEventReplay bool
 }
 
 type Environment struct {

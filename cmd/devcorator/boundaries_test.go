@@ -144,8 +144,20 @@ func TestNativeEmptyPathValuesReachNative(t *testing.T) {
 				t.Fatalf("native failure replaced: %v stdout=%q stderr=%q", err, &stdout, &stderr)
 			}
 
-			if got := observe(t, path); !reflect.DeepEqual(got.Args, test.want) {
-				t.Fatalf("native value changed: %q want %q", got.Args, test.want)
+			got := observe(t, path).Args
+			want := test.want
+
+			if test.args[0] == "up" {
+				if len(got) < 3 || !filepath.IsAbs(got[2]) {
+					t.Fatalf("native startup provider not supplied: %q", got)
+				}
+
+				// The invocation-specific provider is the only dynamic value.
+				want = append([]string{"up", "--docker-path", got[2]}, want[3:]...)
+			}
+
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("native value changed: %q want %q", got, want)
 			}
 		})
 	}
