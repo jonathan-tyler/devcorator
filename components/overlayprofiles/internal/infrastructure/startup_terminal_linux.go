@@ -18,7 +18,7 @@ func runStartupCommand(command *exec.Cmd) (err error) {
 	foreground, queryErr := unix.IoctlGetInt(terminal, unix.TIOCGPGRP)
 
 	if queryErr != nil || foreground != caller {
-		return command.Run()
+		return runOwnedStartup(command)
 	}
 
 	// The child sets its foreground group between fork and exec, before a
@@ -32,7 +32,7 @@ func runStartupCommand(command *exec.Cmd) (err error) {
 		}
 	}()
 
-	return command.Run()
+	return runOwnedStartup(command)
 }
 
 func restoreStartupTerminal(terminal, caller int, child *os.Process) error {

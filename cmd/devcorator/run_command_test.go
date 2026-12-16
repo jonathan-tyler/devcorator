@@ -141,6 +141,14 @@ func freshNative(args []string, state, mode string) int {
 
 		return 0
 	case "up":
+		if os.Getenv("FRESH_STARTUP_CLIENT") != "" {
+			client := exec.Command("/bin/sleep", "30")
+
+			mustFreshIO(client.Start())
+			mustFreshIO(os.WriteFile(state+".client", []byte(fmt.Sprint(client.Process.Pid)), 0600))
+			mustFreshIO(client.Process.Release())
+		}
+
 		if mode == "startup-tty" || mode == "startup-tty-failure" {
 			if code := readRunTerminal(state, "hook"); code != 0 {
 				return code
