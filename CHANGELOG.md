@@ -5,6 +5,11 @@ This file records notable changes to Devcorator and follows the
 
 ## Unreleased
 
+### Fixed
+
+- Let native startup hooks read input when `devcorator run` starts from a
+  foreground terminal, then return the terminal before running the requested command.
+
 ## 0.1.0-rc.1 (planned)
 
 Devcorator uses rootless Podman. Commands that invoke the Dev Container CLI

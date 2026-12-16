@@ -153,6 +153,21 @@ func runFresh(args []string, stdout, stderr io.Writer) int {
 		func(ctx context.Context, label string) (string, bool, error) {
 			var launchErr error
 			environment, launchErr = overlayprofiles.LaunchFresh(ctx, request, label, featureDiagnostics{stderr})
+
+			// With startup in the foreground, the terminal can signal the
+			// native process group instead of Devcorator. Mark that allocation
+			// as interrupted before lifecycle reconciliation.
+			var exit *exec.ExitError
+
+			if errors.As(launchErr, &exit) {
+				if wait, ok := exit.Sys().(syscall.WaitStatus); ok && wait.Signaled() {
+					switch wait.Signal() {
+					case syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP:
+						cancel(runInterruption(wait.Signal()))
+					}
+				}
+			}
+
 			return environment.ContainerID, environment.AllocationAttempted, launchErr
 		},
 		func(ctx context.Context, id string) error {
