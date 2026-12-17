@@ -10,6 +10,8 @@ This file records notable changes to Devcorator and follows the
 - Prevent `up` and `run` from stalling when the built-in Podman provider misses
   a start event while opening the listener. Set `podmanStartEventReplay` to
   `false` in `config.jsonc` to opt out.
+- Let native startup hooks read input when `devcorator run` starts from a
+  foreground terminal, then return the terminal before running the requested command.
 
 ## 0.1.0-rc.1 (planned)
 

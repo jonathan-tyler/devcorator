@@ -139,7 +139,7 @@ func (native NativeEnvironment) command(ctx context.Context, program string, arg
 		command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGTERM) }
 		command.WaitDelay = 3 * time.Second
 
-		if err := command.Run(); err != nil {
+		if err := runStartupCommand(command); err != nil {
 			return output.Bytes(), fmt.Errorf("%s failed: %w (see diagnostics)", program, err)
 		}
 

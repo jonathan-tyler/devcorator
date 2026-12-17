@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
+	"golang.org/x/sys/unix"
 )
 
 const existingRunID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -139,6 +141,20 @@ func freshNative(args []string, state, mode string) int {
 
 		return 0
 	case "up":
+		if os.Getenv("FRESH_STARTUP_CLIENT") != "" {
+			client := exec.Command("/bin/sleep", "30")
+
+			mustFreshIO(client.Start())
+			mustFreshIO(os.WriteFile(state+".client", []byte(fmt.Sprint(client.Process.Pid)), 0600))
+			mustFreshIO(client.Process.Release())
+		}
+
+		if mode == "startup-tty" || mode == "startup-tty-failure" {
+			if code := readRunTerminal(state, "hook"); code != 0 {
+				return code
+			}
+		}
+
 		workspace := optionValue(args, "--workspace-folder")
 		config := optionValue(args, "--override-config")
 
@@ -180,6 +196,11 @@ func freshNative(args []string, state, mode string) int {
 		id := strings.TrimSpace(string(output))
 
 		switch mode {
+		case "startup-tty-after-allocation":
+			return readRunTerminal(state, "hook")
+		case "startup-tty-failure":
+			fmt.Fprintln(os.Stderr, "synthetic hook failed")
+			return 42
 		case "partial":
 			return 42
 		case "interrupt-up":
@@ -205,6 +226,13 @@ func freshNative(args []string, state, mode string) int {
 		}
 
 		switch mode {
+		case "startup-tty":
+			nativeTerminalObservation()
+
+			if code := readRunTerminal(state, "command"); code != 0 {
+				return code
+			}
+
 		case "interrupt-exec", "interrupt-exec-stop-fails":
 			waitForRunSignal(state)
 		case "child-signal":
@@ -247,6 +275,27 @@ func optionValue(args []string, name string) string {
 	}
 
 	return ""
+}
+
+func readRunTerminal(state, phase string) int {
+	group := syscall.Getpgrp()
+	foreground, err := unix.IoctlGetInt(int(os.Stdin.Fd()), unix.TIOCGPGRP)
+
+	if err != nil || group != foreground {
+		fmt.Fprintf(os.Stderr, "%s is not in the terminal foreground: group=%d foreground=%d error=%v\n", phase, group, foreground, err)
+		return 41
+	}
+
+	mustFreshIO(os.WriteFile(state+"."+phase+".ready", []byte(fmt.Sprint(group)), 0600))
+
+	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+
+	if err != nil {
+		return 43
+	}
+
+	mustFreshIO(os.WriteFile(state+"."+phase+".answer", []byte(answer), 0600))
+	return 0
 }
 
 func waitForRunSignal(state string) {

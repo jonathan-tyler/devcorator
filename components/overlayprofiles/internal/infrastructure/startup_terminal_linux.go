@@ -1,0 +1,82 @@
+package infrastructure
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+)
+
+func runStartupCommand(command *exec.Cmd) (err error) {
+	terminal := int(os.Stdin.Fd())
+	caller := syscall.Getpgrp()
+	foreground, queryErr := unix.IoctlGetInt(terminal, unix.TIOCGPGRP)
+
+	if queryErr != nil || foreground != caller {
+		return runOwnedStartup(command)
+	}
+
+	// The child sets its foreground group between fork and exec, before a
+	// native hook can read the terminal.
+	command.SysProcAttr.Foreground = true
+	command.SysProcAttr.Ctty = terminal
+
+	defer func() {
+		if restoreErr := restoreStartupTerminal(terminal, caller, command.Process); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("restore startup terminal: %w", restoreErr))
+		}
+	}()
+
+	return runOwnedStartup(command)
+}
+
+func restoreStartupTerminal(terminal, caller int, child *os.Process) error {
+	foreground, err := unix.IoctlGetInt(terminal, unix.TIOCGPGRP)
+
+	if err != nil || foreground == caller {
+		return err
+	}
+
+	// A vanished group is possible if fork handed off the terminal but exec
+	// failed. Do not reclaim it from a different live foreground group.
+	if foreground > 0 && (child == nil || foreground != child.Pid) {
+		if probeErr := syscall.Kill(-foreground, 0); !errors.Is(probeErr, syscall.ESRCH) {
+			return fmt.Errorf("terminal belongs to another process group")
+		}
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	// The caller is now in the background. Block SIGTTOU only on this thread
+	// while taking the terminal back, without changing child signal handling.
+	const (
+		blockSignalMask = 0
+		setSignalMask   = 2
+	)
+
+	blocked := uint64(1) << (syscall.SIGTTOU - 1)
+	var previous uint64
+
+	_, _, errno := syscall.RawSyscall6(syscall.SYS_RT_SIGPROCMASK, blockSignalMask,
+		uintptr(unsafe.Pointer(&blocked)), uintptr(unsafe.Pointer(&previous)), unsafe.Sizeof(blocked), 0, 0)
+
+	if errno != 0 {
+		return errno
+	}
+
+	err = unix.IoctlSetPointerInt(terminal, unix.TIOCSPGRP, caller)
+	_, _, errno = syscall.RawSyscall6(syscall.SYS_RT_SIGPROCMASK, setSignalMask,
+		uintptr(unsafe.Pointer(&previous)), 0, unsafe.Sizeof(previous), 0, 0)
+
+	if errno != 0 {
+		return errors.Join(err, errno)
+	}
+
+	return err
+}
