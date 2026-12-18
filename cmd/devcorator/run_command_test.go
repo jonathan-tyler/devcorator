@@ -131,7 +131,23 @@ func freshEndpoint() int {
 }
 
 func freshNative(args []string, state, mode string) int {
+	if mode == "guard-native-lookup" {
+		switch args[0] {
+		case "--version", "read-configuration":
+			native := os.Getenv("FRESH_NATIVE_CLI")
+			mustFreshIO(os.Setenv("PATH", os.Getenv("FRESH_NATIVE_PATH")))
+			mustFreshIO(syscall.Exec(native, append([]string{native}, args...), os.Environ()))
+		}
+
+		return 78
+	}
+
 	switch args[0] {
+	case "read-configuration":
+		fmt.Fprintln(os.Stdout, "native lookup output")
+		fmt.Fprintln(os.Stderr, "native lookup failure")
+
+		return 37
 	case "--version":
 		if mode == "unsupported-cli" {
 			fmt.Println("0.0.1")
@@ -840,6 +856,127 @@ func TestRunSelectionAndTerminals(t *testing.T) {
 
 		assertFreshDisposition(t, state)
 	})
+}
+
+func TestRunOverlayMissingProjectDefinition(t *testing.T) {
+	if os.Getenv("NATIVE_LOOKUP_LIVE") != "1" {
+		t.Skip("set NATIVE_LOOKUP_LIVE=1 inside the development container")
+	}
+
+	native, err := exec.LookPath("devcontainer")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binary := forwardingBinary(t)
+	workspace := filepath.Join(t.TempDir(), "selected project")
+	marker := filepath.Join(workspace, "child-ran")
+	profile := t.TempDir()
+
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	projectFile(t, profile, "devcontainer.json", `{"features":{}}`)
+	command, state := freshProcess(t, binary, "guard-native-lookup", "--workspace-folder", workspace, "--overlay", profile,
+		"--", "/bin/sh", "-c", `: > "$1"`, "child", marker)
+
+	path := os.Getenv("PATH")
+	command.Env = append(command.Env, "FRESH_NATIVE_CLI="+native, "FRESH_NATIVE_PATH="+path)
+	lookup := exec.Command(native, "read-configuration", "--workspace-folder", workspace)
+	lookup.Dir = command.Dir
+	lookup.Env = append(command.Env, "PATH="+path)
+
+	var nativeOut, nativeErr, stdout, stderr bytes.Buffer
+
+	lookup.Stdout, lookup.Stderr = &nativeOut, &nativeErr
+	nativeStatus := freshLookupExit(t, lookup)
+	command.Stdout, command.Stderr = &stdout, &stderr
+	status := freshLookupExit(t, command)
+
+	if status != nativeStatus || stdout.Len() != 0 || nativeOut.Len() != 0 {
+		t.Errorf("native status or streams changed: native=%d stdout=%q; wrapper=%d stdout=%q", nativeStatus, &nativeOut, status, &stdout)
+	}
+
+	_, markerErr := os.Stat(marker)
+
+	if !errors.Is(markerErr, os.ErrNotExist) {
+		t.Errorf("child marker was not absent: %v", markerErr)
+	}
+
+	_, nativeDiagnostic, hasTimestamp := strings.Cut(nativeErr.String(), "] ")
+
+	if !hasTimestamp || nativeDiagnostic == "" || !strings.Contains(stderr.String(), nativeDiagnostic) {
+		t.Errorf("native stderr not preserved: native=%q wrapper=%q", &nativeErr, &stderr)
+	}
+
+	var nativeOps []string
+
+	for _, event := range freshEvents(t, state) {
+		if event.Tool == "devcontainer" {
+			nativeOps = append(nativeOps, event.Args[0])
+		} else if event.Args[0] != "info" && event.Args[0] != "ps" {
+			t.Errorf("unexpected engine operation: %v", event)
+		}
+	}
+
+	if !slices.Equal(nativeOps, []string{"--version", "read-configuration"}) {
+		t.Errorf("expected admission and lookup only (no startup or exec): %v", nativeOps)
+	}
+
+	t.Logf("native=%d stderr=%q; wrapper=%d stdout=%q stderr=%q; native operations=%v; child marker absent=%t",
+		nativeStatus, &nativeErr, status, &stdout, &stderr, nativeOps, errors.Is(markerErr, os.ErrNotExist))
+
+	if !strings.Contains(stderr.String(), workspace) || !strings.Contains(stderr.String(), "--config") {
+		t.Errorf("expected default stderr guidance naming the workspace and --config, got %q", &stderr)
+	}
+}
+
+func TestRunOverlayMalformedDefinitionPreservesNativeError(t *testing.T) {
+	binary := forwardingBinary(t)
+	command, state := freshProcess(t, binary, "", "--workspace-folder", ".", "--overlay", "./profile",
+		"--", "child")
+
+	projectFile(t, command.Dir, ".devcontainer.json", `{malformed`)
+	projectFile(t, command.Dir, "profile/devcontainer.json", `{"features":{}}`)
+
+	var stdout, stderr bytes.Buffer
+
+	command.Stdout, command.Stderr = &stdout, &stderr
+	status := freshLookupExit(t, command)
+
+	if status != 37 || stdout.Len() != 0 || stderr.String() != "native lookup failure\n" {
+		t.Errorf("native error changed: status=%d stdout=%q stderr=%q", status, &stdout, &stderr)
+	}
+
+	var nativeCalls [][]string
+
+	for _, event := range freshEvents(t, state) {
+		if event.Tool == "devcontainer" && event.Args[0] != "--version" {
+			nativeCalls = append(nativeCalls, event.Args)
+		}
+	}
+
+	want := []string{"read-configuration", "--workspace-folder", command.Dir}
+
+	if len(nativeCalls) != 1 || !slices.Equal(nativeCalls[0], want) {
+		t.Fatalf("expected only native lookup %q, got %q", want, nativeCalls)
+	}
+
+	t.Logf("native lookup=%q status=%d stdout=%q stderr=%q", nativeCalls[0], status, &stdout, &stderr)
+}
+
+func freshLookupExit(t *testing.T, command *exec.Cmd) int {
+	t.Helper()
+	err := command.Run()
+	var exit *exec.ExitError
+
+	if !errors.As(err, &exit) || exit.ExitCode() <= 0 {
+		t.Fatalf("expected nonzero exit from %q, got %v", command.Args, err)
+	}
+
+	return exit.ExitCode()
 }
 
 func TestRunExplicitDefinitionAndOverlayForwarding(t *testing.T) {

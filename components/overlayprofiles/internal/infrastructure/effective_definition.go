@@ -8,12 +8,28 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/jonathan-tyler/devcorator/components/overlayprofiles/internal/core"
 )
+
+// MissingProjectDefinition preserves a native lookup failure with the workspace
+// context known from ordinary overlay source selection.
+type MissingProjectDefinition struct {
+	Workspace string
+	err       error
+}
+
+func (failure MissingProjectDefinition) Error() string {
+	return failure.err.Error()
+}
+
+func (failure MissingProjectDefinition) Unwrap() error {
+	return failure.err
+}
 
 //go:embed podman-provider.sh
 var podmanProvider []byte
@@ -51,7 +67,16 @@ func (native NativeEnvironment) PrepareDefinition(ctx context.Context, selection
 	original, err := sourceConfig(request)
 
 	if err != nil {
-		return core.Effective{}, native.definitionError(ctx, request, err)
+		failure := native.definitionError(ctx, request, err)
+		var exit *exec.ExitError
+
+		// Only ordinary source lookup can exhaust the default definition paths.
+		// Keep explicit selections, read errors, and interrupted lookups native.
+		if errors.Is(err, os.ErrNotExist) && errors.As(failure, &exit) && exit.ExitCode() > 0 {
+			return core.Effective{}, MissingProjectDefinition{Workspace: request.WorkspaceFolder, err: failure}
+		}
+
+		return core.Effective{}, failure
 	}
 
 	contents := original

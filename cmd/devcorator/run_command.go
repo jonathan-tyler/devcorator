@@ -175,6 +175,12 @@ func runFresh(args []string, stdout, stderr io.Writer) int {
 			return execFresh(ctx, environment.ExecOptions, id, child, stdout, stderr)
 		})
 
+	var missing overlayprofiles.MissingProjectDefinition
+
+	if selected.overlayProfileFolder != "" && errors.As(err, &missing) {
+		fmt.Fprintf(stderr, "devcorator: no Dev Container definition found for project workspace %q; choose a project with a Dev Container definition or pass --config FILE\n", missing.Workspace)
+	}
+
 	return freshExitCode(ctx, err, errors.Join(cleanupErr, environment.Release()), stderr)
 }
 
