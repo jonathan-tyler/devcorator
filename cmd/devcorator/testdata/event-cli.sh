@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$1" = --version ]; then
-  printf '0.92.0\n'
+  printf '0.93.0\n'
   exit 0
 fi
 

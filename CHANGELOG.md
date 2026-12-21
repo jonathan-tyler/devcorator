@@ -8,7 +8,7 @@ This file records notable changes to Devcorator and follows the
 ## [0.1.0] - 2026-12-20
 
 Devcorator uses rootless Podman. The tested and supported version of
-`@devcontainers/cli` is `0.92.0`.
+`@devcontainers/cli` is `0.93.0`.
 
 ### Added
 

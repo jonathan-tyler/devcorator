@@ -783,7 +783,7 @@ func TestRunSelectionAndTerminals(t *testing.T) {
 		requireFreshStatus(t, err, 0, stderr.Bytes())
 
 		if stdout.String() != "child stdout\n" || strings.Count(stderr.String(), "Warning:") != 1 ||
-			!strings.Contains(stderr.String(), "0.0.1") || !strings.Contains(stderr.String(), "0.92.0") {
+			!strings.Contains(stderr.String(), "0.0.1") || !strings.Contains(stderr.String(), "0.93.0") {
 			t.Fatalf("stdout=%q stderr=%q", &stdout, &stderr)
 		}
 

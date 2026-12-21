@@ -109,7 +109,7 @@ but `exec --mount-workspace-git-root child --help` leaves `child --help` opaque 
 requires native admission. A selector-looking inline native value, e.g.
 `--remote-env=--overlay=not-selected`, does not select an overlay profile.
 
-The adapter's boundary facts come from the tested `@devcontainers/cli` 0.92.0
+The adapter's boundary facts come from the tested `@devcontainers/cli` 0.93.0
 implementation (`dist/spec-node/devContainersSpecCLI.js` in the installed package):
 command builders, including hidden booleans, and bundled yargs-parser token
 consumption. Dashed native boolean keys have camel-case aliases; explicit separate
@@ -359,9 +359,9 @@ Failed creation/lifecycle retains effective state for diagnosis and does not rep
 a partially configured container as a customized success.
 
 These identity rules follow the admitted CLI baseline's
-[label lookup](https://github.com/devcontainers/cli/blob/v0.92.0/src/spec-node/utils.ts),
-[container selection/start/create](https://github.com/devcontainers/cli/blob/v0.92.0/src/spec-node/singleContainer.ts)
-and [command contracts](https://github.com/devcontainers/cli/blob/v0.92.0/src/spec-node/devContainersSpecCLI.ts).
+[label lookup](https://github.com/devcontainers/cli/blob/v0.93.0/src/spec-node/utils.ts),
+[container selection/start/create](https://github.com/devcontainers/cli/blob/v0.93.0/src/spec-node/singleContainer.ts)
+and [command contracts](https://github.com/devcontainers/cli/blob/v0.93.0/src/spec-node/devContainersSpecCLI.ts).
 See the [configuration reference](https://containers.dev/implementors/json_reference/)
 for workspace, Feature and lifecycle properties. Recheck version-specific behavior
 when changing the admitted version.
