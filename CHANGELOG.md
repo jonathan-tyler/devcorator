@@ -29,6 +29,8 @@ Devcorator uses rootless Podman. The tested and supported version of
 - Commands that invoke another usable Dev Container CLI version warn once on
   stderr, wait three seconds, then proceed automatically without prompting.
   Other versions are best effort and are not officially supported.
+- Inspect workspace-labelled containers in batches for `list` and workspace-based
+  `down`, reducing Podman calls without changing which containers match.
 
 ### Fixed
 
@@ -37,6 +39,10 @@ Devcorator uses rootless Podman. The tested and supported version of
   opens. Set `podmanStartEventReplay` to `false` in `config.jsonc` to opt out.
 - Let the native startup hook read input when `devcorator run` starts from a
   foreground terminal, then return terminal input to the requested command.
+- When `run --overlay` is attached to a foreground terminal and the native
+  startup process stops, report the last confirmed startup phase on stderr and
+  show how to cancel from another terminal. A slow startup alone does not trigger
+  this diagnostic.
 - When `run --overlay` finds no project Dev Container definition, report the
   workspace on stderr by default and suggest choosing a project with a definition
   or passing `--config FILE`.
