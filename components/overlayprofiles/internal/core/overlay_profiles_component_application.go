@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 )
 
 type ApplyRequest struct {
@@ -63,9 +64,10 @@ type Runtime interface {
 }
 
 type OverlayProfilesComponentApplication struct {
-	Sources Sources
-	Runtime Runtime
-	CLI     InstalledCLI
+	Sources     Sources
+	Runtime     Runtime
+	CLI         InstalledCLI
+	Diagnostics io.Writer
 }
 
 func (application OverlayProfilesComponentApplication) Apply(ctx context.Context, request ApplyRequest) (Environment, error) {
@@ -105,7 +107,7 @@ func (application OverlayProfilesComponentApplication) Apply(ctx context.Context
 
 	request = selection.Request
 
-	if err := admitCLI(ctx, application.CLI); err != nil {
+	if err := AdmitCLI(ctx, application.CLI, application.Diagnostics); err != nil {
 		return Environment{}, err
 	}
 

@@ -1,9 +1,17 @@
 # Verify an isolated Dev Container CLI candidate
 
-Run this comparison to gather compatibility evidence, not to select or promote a
-supported version. Devcorator admits only the version in
-`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`. Its
-installation and development-start notice use that same pin and remain unchanged.
+Use the tested version for the supported baseline. Ordinary builds, test
+environments and the development-start notice use the pin in
+`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`.
+
+If another installed version answers the version probe, the release executable
+warns once on stderr, waits three seconds and delegates without prompting or
+upgrading. Other versions are best effort, not officially supported. A failed
+or unrecognizable version probe stops the operation with installation guidance.
+
+Verify the latest stable Dev Container CLI before each release using this
+isolated comparison. The comparison gathers evidence; it does not select or
+promote a supported version.
 
 ## Prepare both subjects
 
@@ -32,7 +40,7 @@ npm's reported version and `dist.integrity`, verifies them against the npm
 lockfile, and retains hashes of both CLI bundles, the lockfile and the two
 Devcorator binaries. Both binaries use the same commit and build flags. The
 candidate is built from a complete disposable checkout, including `internal/` and
-`go.sum`; the only source delta is its embedded test-only admission pin. Neither
+`go.sum`; the only source delta is its embedded test-only pin for parity checks. Neither
 the lab's ordinary CLI nor the primary checkout is changed.
 
 ## Verify candidate selection without starting a target
@@ -49,9 +57,9 @@ FEATURE_OUTPUT="$probe" FEATURE_OWNER="${owner,,}" \
 The probe reads a synthetic configuration directly with the selected native CLI
 and through the disposable Devcorator binary. It requires matching JSON output,
 the expected native version, and a real delegated `read-configuration` call.
-It then uses the same configuration and CLI with the ordinary Devcorator
-binary and requires an admission error before any command other than
-`--version` is delegated. The native read queries Podman for existing
+For an untested CLI it repeats the read with the ordinary Devcorator binary
+and requires one version warning and the same delegated arguments and output.
+The native read queries Podman for existing
 containers; it does not start a target, build an image, or use a registry.
 Read the streams and invocation traces in `$probe/selection-probe/` and the
 driver status in `$probe/verification.txt`. This proves the selection
@@ -142,7 +150,7 @@ and installed files across replacement server IDs using the same owned volume.
 Keep each run's revision, executable and dependency identities, check outcomes,
 streams, fixture IDs, digests, installed bytes and cleanup observations separate
 by version. Record incompatible behavior and unverified seams explicitly. A
-successful test-only candidate build does not change shipped admission.
+successful test-only candidate run does not change the supported version.
 
 The registry host drivers stop and retain their owned labs. Stop the
 preparation lab by its saved exact ID from the host after dependent targets are

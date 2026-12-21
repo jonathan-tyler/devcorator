@@ -49,14 +49,16 @@ printf 'Native CLI %s: direct and delegated configuration reads exited 0.\n' "$v
 baseline=$(<"$pin")
 
 if [[ "$DEV_TEST_CLI_VERSION" != "$baseline" ]]; then
-  admission_exit=0
-  observe ordinary "$ordinary" || admission_exit=$?
-  printf '%s\n' "$admission_exit" > "$probe/ordinary.exit"
-  [[ "$admission_exit" == 1 && ! -s "$probe/ordinary.stdout" ]]
-  grep -F "Dev Container CLI admission: required @devcontainers/cli $baseline;" "$probe/ordinary.stderr"
-  grep -F "observed \"$DEV_TEST_CLI_VERSION\"" "$probe/ordinary.stderr" > /dev/null
-  printf '%s\0' --version > "$probe/ordinary.expected"
-  cmp "$probe/ordinary.expected" "$probe/ordinary.calls"
+  ordinary_exit=0
+  observe ordinary "$ordinary" || ordinary_exit=$?
+  printf '%s\n' "$ordinary_exit" > "$probe/ordinary.exit"
+  [[ "$ordinary_exit" == 0 ]]
+  cmp "$probe/direct.stdout" "$probe/ordinary.stdout"
+  cmp "$probe/wrapped.expected" "$probe/ordinary.calls"
+
+  warning=$(grep '^Warning: installed Dev Container CLI ' "$probe/ordinary.stderr")
+  [[ "$warning" != *$'\n'* && "$warning" == *"$DEV_TEST_CLI_VERSION"* &&
+    "$warning" == *"$baseline"* && "$warning" == *"will continue"* ]]
 fi
 
 sha256sum -c "$probe/config.sha256"

@@ -84,9 +84,9 @@ is returned rather than retrying against another instance.
 Engine and Compose-provider settings use the ordinary `dockerPath` and
 `dockerComposePath` defaults, with explicit native-path options taking precedence.
 List/stop/down use the runtime directly and do not require the Dev Container CLI.
-Exec admits the exact supported CLI version before runtime inspection. The
-supported engine is rootless Podman; configurable paths do not establish tested
-Docker, Compose or platform support.
+Exec applies the [CLI compatibility policy](cli-compatibility.md) before runtime
+inspection. The supported engine is rootless Podman; configurable paths do not
+establish tested Docker, Compose or platform support.
 
 ## Fresh command environments
 

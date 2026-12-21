@@ -216,7 +216,9 @@ func forward(args []string, stdout, stderr io.Writer) int {
 		invocation.compose = settings.DockerComposePath
 	}
 
-	if err := overlayprofiles.AdmitInstalledCLI(context.Background(), stderr); err != nil {
+	ctx := overlayprofiles.WithCLIAdmission(context.Background())
+
+	if err := overlayprofiles.AdmitInstalledCLI(ctx, stderr); err != nil {
 		fmt.Fprintf(stderr, "devcorator: %v\n", err)
 		return 1
 	}
@@ -236,7 +238,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 
 	if args[0] != "up" && (invocation.overlayProfileFolder != "" || len(invocation.additional) > 0) {
 		var effective overlayprofiles.OverlayProfilesDefinition
-		effective, additional, releaseFeatures, err = overlayprofiles.PrepareCommand(context.Background(), overlayprofiles.OverlayProfilesApplyRequest{
+		effective, additional, releaseFeatures, err = overlayprofiles.PrepareCommand(ctx, overlayprofiles.OverlayProfilesApplyRequest{
 			WorkspaceFolder: invocation.workspace, OverlayProfileFolder: invocation.overlayProfileFolder, Config: invocation.config, OverrideConfig: invocation.override,
 			AdditionalInputs: invocation.additional, Arguments: invocation.args[1:],
 		}, featureDiagnostics{stderr})
@@ -263,7 +265,7 @@ func forward(args []string, stdout, stderr io.Writer) int {
 			AdditionalInputs:       invocation.additional, Arguments: invocation.args[1:],
 		}
 
-		result, err := overlayprofiles.ApplyNative(context.Background(), request, stdout, featureDiagnostics{stderr})
+		result, err := overlayprofiles.ApplyNative(ctx, request, stdout, featureDiagnostics{stderr})
 		var delegated overlayprofiles.DelegatedFailure
 
 		if err != nil && !errors.As(err, &delegated) {

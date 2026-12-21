@@ -5,6 +5,12 @@ This file records notable changes to Devcorator and follows the
 
 ## Unreleased
 
+### Changed
+
+- Commands that use the Dev Container CLI warn once about a version other than
+  the tested `0.92.0`, then continue automatically after three seconds.
+  Other versions are best effort; install `0.92.0` for the supported baseline.
+
 ## 0.1.0
 
 Devcorator uses rootless Podman. Commands that invoke the Dev Container CLI

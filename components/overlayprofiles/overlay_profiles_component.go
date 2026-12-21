@@ -10,7 +10,7 @@ import (
 type OverlayProfilesApplyRequest = core.ApplyRequest
 type OverlayProfilesEnvironment = core.Environment
 
-// SupportedDevContainerCLI returns the exact version admitted by overlay profile application.
+// SupportedDevContainerCLI returns the tested Dev Container CLI version.
 func SupportedDevContainerCLI() string {
 	return core.SupportedDevContainerCLI()
 }

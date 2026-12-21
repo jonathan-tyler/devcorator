@@ -1,11 +1,15 @@
 package main_test
 
 import (
+	"bufio"
+	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
@@ -23,9 +27,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 		{name: "unreadable", script: "#!/bin/sh\nprintf '0.92.0\\n'\n", mode: 0600},
 		{name: "empty", script: "#!/bin/sh\nexit 0\n", mode: 0700},
 		{name: "malformed", script: "#!/bin/sh\nprintf 'not-a-version\\n'\n", observed: "not-a-version", mode: 0700},
-		{name: "previous stable", script: "#!/bin/sh\nprintf '0.91.0\\n'\n", observed: "0.91.0", mode: 0700},
-		{name: "prerelease", script: "#!/bin/sh\nprintf '0.92.0-rc.1\\n'\n", observed: "0.92.0-rc.1", mode: 0700},
-		{name: "failed probe", script: "#!/bin/sh\nprintf '0.92.0\\n'\nexit 1\n", observed: "0.92.0", mode: 0700},
+		{name: "failed probe", script: "#!/bin/sh\nprintf '0.92.0\\n'\nexit 37\n", observed: "0.92.0", mode: 0700},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -47,7 +49,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for _, operation := range [][]string{{"up", "--workspace-folder", workspace, "--overlay", profile}, {"build"}, {"exec", "printf", "hello"}, {"features", "info", "example.test/features/proof:1"}, {"templates", "apply", "--template-id", "example.test/template:1"}, {"read-configuration"}, {"set-up"}, {"run-user-commands"}, {"outdated"}, {"upgrade"}} {
+			for _, operation := range [][]string{{"up", "--workspace-folder", workspace, "--overlay", profile}, {"run", "--", "true"}, {"build"}, {"exec", "printf", "hello"}, {"features", "info", "example.test/features/proof:1"}, {"templates", "apply", "--template-id", "example.test/template:1"}, {"read-configuration"}, {"set-up"}, {"run-user-commands"}, {"outdated"}, {"upgrade"}} {
 				command := exec.Command(binary, operation...)
 				command.Dir = workspace
 				command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "TMPDIR=" + temporary, "DELEGATION_MARKER=" + mutation}
@@ -55,12 +57,12 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 				exit, ok := err.(*exec.ExitError)
 
 				if !ok || exit.ExitCode() != 1 {
-					t.Fatalf("expected actionable rejection: %v %s", err, output)
+					t.Fatalf("%q: expected actionable rejection: %v %s", operation, err, output)
 				}
 
-				for _, diagnostic := range []string{"required @devcontainers/cli 0.92.0", "observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.92.0", "PATH", "devcontainer --version"} {
+				for _, diagnostic := range []string{"observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.92.0", "PATH", "devcontainer --version"} {
 					if !strings.Contains(string(output), diagnostic) {
-						t.Errorf("missing %q in %s", diagnostic, output)
+						t.Errorf("%q: missing %q in %s", operation, diagnostic, output)
 					}
 				}
 
@@ -75,5 +77,145 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	for _, scenario := range []struct{ name, version, operation string }{
+		{"lower", "0.91.0", "features"},
+		{"tested", "0.92.0", "features"},
+		{"higher on up", "0.93.0", "up"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			checkAdmissionTiming(t, binary, scenario.version, scenario.operation)
+		})
+	}
+
+	t.Run("help and standalone registry", func(t *testing.T) {
+		checkAdmissionIndependentCommands(t, binary)
+	})
+}
+
+func checkAdmissionTiming(t *testing.T, binary, version, operation string) {
+	t.Helper()
+	workspace, bin := t.TempDir(), t.TempDir()
+	args := []string{"features", "info", "reference with spaces", "--native-opt=a b"}
+
+	if operation == "up" {
+		args = []string{"up", "--docker-path", "podman", "--docker-compose-path", "/usr/bin/false",
+			"--workspace-folder", workspace, "--id-label", "example=two words"}
+	}
+
+	const native = `#!/bin/sh
+if [ "$1" = --version ]; then
+  printf '%s\n' "$PROBE_VERSION"
+  exit 0
+fi
+printf 'native diagnostic\n' >&2
+IFS= read -r data || exit 41
+printf '%s\0' "$data" "$@"
+exit 37
+`
+	writeAdmissionTool(t, bin, "devcontainer", native)
+	writeAdmissionTool(t, bin, "podman", "#!/bin/sh\nexit 0\n")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	command := exec.CommandContext(ctx, binary, args...)
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stdin = strings.NewReader("input for native only\n")
+	command.Dir = workspace
+	command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "XDG_CONFIG_HOME=" + workspace, "PROBE_VERSION=" + version}
+	diagnostics, err := command.StderrPipe()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	var warningAt, delegatedAt time.Duration
+	var lines []string
+	scanner := bufio.NewScanner(diagnostics)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+
+		switch {
+		case strings.HasPrefix(line, "Warning:"):
+			warningAt = time.Since(start)
+		case line == "native diagnostic":
+			delegatedAt = time.Since(start)
+		}
+
+		lines = append(lines, line)
+	}
+
+	exit, ok := command.Wait().(*exec.ExitError)
+	wantOutput := "input for native only\x00" + strings.Join(args, "\x00") + "\x00"
+
+	if scanner.Err() != nil || !ok || exit.ExitCode() != 37 || output.String() != wantOutput || delegatedAt == 0 {
+		t.Fatalf("native delegation changed: exit=%v stdout=%q stderr=%q read=%v", exit, output.String(), lines, scanner.Err())
+	}
+
+	t.Logf("version=%s warning=%s delegation=%s exit=%d stdout=%q stderr=%q",
+		version, warningAt, delegatedAt, exit.ExitCode(), output.String(), lines)
+
+	if version == "0.92.0" {
+		if warningAt != 0 || delegatedAt >= 2500*time.Millisecond || len(lines) != 1 {
+			t.Fatalf("tested CLI warned or paused: delegation at %s, stderr %q", delegatedAt, lines)
+		}
+
+		return
+	}
+
+	wait := delegatedAt - warningAt
+
+	if warningAt == 0 || warningAt >= 2500*time.Millisecond || wait < 2800*time.Millisecond || wait >= 5500*time.Millisecond {
+		t.Fatalf("expected early warning and one three-second wait; warning at %s, delegation at %s", warningAt, delegatedAt)
+	}
+
+	if len(lines) != 2 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], "0.92.0") || !strings.Contains(lines[0], "will continue") {
+		t.Fatalf("expected one warning naming both CLI versions before native diagnostics, got %q", lines)
+	}
+}
+
+func checkAdmissionIndependentCommands(t *testing.T, binary string) {
+	t.Helper()
+	workspace, bin := t.TempDir(), t.TempDir()
+	probe := filepath.Join(workspace, "cli-probed")
+	writeAdmissionTool(t, bin, "devcontainer", "#!/bin/sh\n: > \"$CLI_PROBE\"\nexit 99\n")
+	writeAdmissionTool(t, bin, "podman", "#!/bin/sh\nprintf 'fixture engine failure\\n' >&2\nexit 77\n")
+
+	for _, args := range [][]string{{"--help"}, {"up", "--help"}, {"exec", "--help"}, {"run", "--help"}, {"registry", "status"}} {
+		command := exec.Command(binary, args...)
+		command.Dir = workspace
+		command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "XDG_CONFIG_HOME=" + workspace, "CLI_PROBE=" + probe}
+		output, err := command.CombinedOutput()
+		want := "Usage:"
+
+		if args[0] == "registry" {
+			want = "fixture engine failure"
+		}
+
+		if (args[0] == "registry") != (err != nil) || !strings.Contains(string(output), want) {
+			t.Fatalf("%q: %v: %s", args, err, output)
+		}
+
+		if _, err := os.Stat(probe); !os.IsNotExist(err) {
+			t.Fatalf("%q probed the CLI: %v", args, err)
+		}
+	}
+}
+
+func writeAdmissionTool(t *testing.T, bin, name, script string) {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0700); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -8,13 +8,13 @@ devcorator up --config /absolute/project/.devcontainer/devcontainer.json \
   --overlay /absolute/overlay-profile
 ```
 
-Every forwarded operation admits only the exact Dev Container CLI version embedded in
-the executable from `components/overlayprofiles/internal/core/devcontainer-cli-version.txt`.
-Missing, unreadable, malformed and unequal installed versions fail before engine
-work or effective-state creation. Diagnostics name the required and observed
-versions and how to install/select the required executable on `PATH`. Help remains
-facility-independent. [Registry management](local-registry.md) does not use CLI admission.
-See [CLI candidate verification](cli-compatibility.md) before evaluating another version.
+Dev Container CLI-dependent commands probe the installed CLI before engine work
+or effective-state creation. If the probe fails or returns no recognizable version,
+follow the diagnostic to install or select the tested CLI on `PATH`. A usable
+version other than the tested pin warns once on stderr and continues automatically
+after three seconds. That best-effort admission is not a support claim.
+Help and [standalone registry management](local-registry.md) do not probe the CLI.
+See [CLI compatibility](cli-compatibility.md) for the support and verification policy.
 
 The overlay profile directory contains one JSONC `devcontainer.json` with required native
 `features` object, optional native `name` and optional native `mounts`. Unsupported fields,
@@ -109,7 +109,7 @@ but `exec --mount-workspace-git-root child --help` leaves `child --help` opaque 
 requires native admission. A selector-looking inline native value, e.g.
 `--remote-env=--overlay=not-selected`, does not select an overlay profile.
 
-The adapter's boundary facts come from the admitted `@devcontainers/cli` 0.92.0
+The adapter's boundary facts come from the tested `@devcontainers/cli` 0.92.0
 implementation (`dist/spec-node/devContainersSpecCLI.js` in the installed package):
 command builders, including hidden booleans, and bundled yargs-parser token
 consumption. Dashed native boolean keys have camel-case aliases; explicit separate
@@ -118,10 +118,10 @@ non-option or negative numeric token; the global `allow-cross-origin-auth-host`
 array has `nargs: 1`, not greedy consumption. Generic boolean negation is disabled;
 literal options such as `--no-cache` remain distinct boundary facts. Only those
 arity exceptions are retained, not native choices, defaults, validation or a
-fallback grammar. The sole admission pin remains
+fallback grammar. The tested pin remains
 `components/overlayprofiles/internal/core/devcontainer-cli-version.txt`; changing it requires
 rechecking these facts. Static provenance and controlled external-process tests
-establish extraction behavior, not actual admitted-native acceptance or parity.
+establish extraction behavior, not native acceptance or parity.
 Authoring subcommand grammars and native outcomes remain delegated to the CLI.
 
 Overlay profile selection applies only to `up`, `build`, `read-configuration` and `run`.

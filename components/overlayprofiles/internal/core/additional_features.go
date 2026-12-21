@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -94,8 +93,4 @@ func canonicalOptionNumber(number json.Number) json.Number {
 
 func ValidateOverlayProfile(profile map[string]json.RawMessage) error {
 	return validateOverlayProfile(profile)
-}
-
-func AdmitCLI(ctx context.Context, cli InstalledCLI) error {
-	return admitCLI(ctx, cli)
 }

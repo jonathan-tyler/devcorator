@@ -53,7 +53,7 @@ FEATURE_OUTPUT="$run" FEATURE_OWNER="$(basename "$run")" \
 ```
 
 The check compares direct installed-native and public-wrapper processes, after
-verifying the installed version against the executable's admission pin. A small
+verifying the installed version against the independently selected test version. A small
 external launcher records NUL-delimited native argv and then executes the unchanged
 installed CLI; it neither imports the bundle nor replaces its parser. Cases cover
 native booleans, aliases, explicit false, scalar and nargs consumption, invalid
@@ -235,7 +235,7 @@ separate. This is synthetic build/path proof, not an agent-profile installation
 or a broader platform/lifecycle matrix.
 
 Controlled executable tests remain responsible for exhaustive command inventory,
-signal propagation, malformed/missing/mismatched CLI admission, invalid settings
+signal propagation, unusable CLI rejection, untested CLI warning and wait, invalid settings
 and synthetic auth error paths. The live campaign is representative interoperability
 proof, not every upstream flag, Docker/Compose support, private authentication or
 agent usefulness. Source-only tests cannot replace it.

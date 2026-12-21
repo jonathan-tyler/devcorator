@@ -10,5 +10,5 @@ import (
 func CreateNativeOverlayProfilesComponent(diagnostics io.Writer) OverlayProfilesComponent {
 	adapter := infrastructure.NativeEnvironment{Diagnostics: diagnostics}
 
-	return core.OverlayProfilesComponentApplication{Sources: adapter, Runtime: adapter, CLI: adapter}
+	return core.OverlayProfilesComponentApplication{Sources: adapter, Runtime: adapter, CLI: adapter, Diagnostics: diagnostics}
 }
