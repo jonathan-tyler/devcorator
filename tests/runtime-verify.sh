@@ -83,8 +83,8 @@ for option in bare -h --help forwarded-unavailable registry-help registry-status
     grep -F 'podman' "$run/$option.log"
     grep -F 'not found' "$run/$option.log"
   else
-    grep -F 'Dev Container CLI admission: required @devcontainers/cli' "$run/$option.log"
-    grep -F 'devcontainer' "$run/$option.log"
+    grep -F 'Dev Container CLI admission:' "$run/$option.log"
+    grep -F 'verify with devcontainer --version' "$run/$option.log"
   fi
 
   printf 'Runtime %s: exit=%s container=%s no mounts/network\n' "$option" "$observed" "$id"

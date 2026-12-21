@@ -52,10 +52,10 @@ func TestOverlayProfileValidationPrecedesFacilities(t *testing.T) {
 		{"object nonstring source", `{"features":{},"mounts":[{"type":"bind","source":false,"target":"/data"}]}`, "fields must be strings"},
 		{"object readonly", `{"features":{},"mounts":[{"type":"bind","target":"/data","readonly":true}]}`, "only type, source and target"},
 		{"object readOnly", `{"features":{},"mounts":[{"type":"bind","target":"/data","readOnly":true}]}`, "only type, source and target"},
-		{"empty mounts", `{"features":{},"mounts":[]}`, "required @devcontainers/cli 0.92.0"},
-		{"anonymous volume", `{"features":{},"mounts":[{"type":"volume","target":"/data"}]}`, "required @devcontainers/cli 0.92.0"},
-		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "required @devcontainers/cli 0.92.0"},
-		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "required @devcontainers/cli 0.92.0"},
+		{"empty mounts", `{"features":{},"mounts":[]}`, "Dev Container CLI admission:"},
+		{"anonymous volume", `{"features":{},"mounts":[{"type":"volume","target":"/data"}]}`, "Dev Container CLI admission:"},
+		{"native JSONC", "{/* comment */\"features\":{\"ghcr.io/example/features/proof:1\":{\"enabled\":true,},},}", "Dev Container CLI admission:"},
+		{"string escapes", `{"name":"/*not a comment*/ https://example.test/\\\"", "features":{}}`, "Dev Container CLI admission:"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile := t.TempDir(), t.TempDir()

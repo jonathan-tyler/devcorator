@@ -149,7 +149,7 @@ func freshNative(args []string, state, mode string) int {
 
 		return 37
 	case "--version":
-		if mode == "unsupported-cli" {
+		if mode == "untested-cli" {
 			fmt.Println("0.0.1")
 		} else {
 			fmt.Println(overlayprofiles.SupportedDevContainerCLI())
@@ -775,17 +775,28 @@ func TestRunSelectionAndTerminals(t *testing.T) {
 		})
 	}
 
-	t.Run("exact native version", func(t *testing.T) {
-		command, state := freshProcess(t, binary, "unsupported-cli", "--", "tool")
-		output, err := command.CombinedOutput()
-		requireFreshStatus(t, err, 1, output)
-		events := freshEvents(t, state)
+	t.Run("untested native version", func(t *testing.T) {
+		command, state := freshProcess(t, binary, "untested-cli", "--", "tool")
+		var stdout, stderr bytes.Buffer
+		command.Stdout, command.Stderr = &stdout, &stderr
+		err := command.Run()
+		requireFreshStatus(t, err, 0, stderr.Bytes())
 
-		if len(events) != 1 || events[0].Tool != "devcontainer" || !slices.Equal(events[0].Args, []string{"--version"}) {
-			t.Fatalf("non-admitted native commands or engine effects: %v", events)
+		if stdout.String() != "child stdout\n" || strings.Count(stderr.String(), "Warning:") != 1 ||
+			!strings.Contains(stderr.String(), "0.0.1") || !strings.Contains(stderr.String(), "0.92.0") {
+			t.Fatalf("stdout=%q stderr=%q", &stdout, &stderr)
 		}
 
-		assertFreshDisposition(t, state)
+		events := freshEvents(t, state)
+		launched := slices.ContainsFunc(events, func(event runEvent) bool {
+			return event.Tool == "devcontainer" && event.Args[0] == "up"
+		})
+
+		if !launched {
+			t.Fatalf("native launch did not follow admission: %v", events)
+		}
+
+		assertFreshDisposition(t, state, "exited")
 	})
 
 	t.Run("picker cancellation", func(t *testing.T) {
