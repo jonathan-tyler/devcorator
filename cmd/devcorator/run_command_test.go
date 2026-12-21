@@ -19,7 +19,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
-	"github.com/jonathan-tyler/devcorator/internal/clitest"
+	"github.com/jonathan-tyler/devcorator/tests/clitest"
 	"golang.org/x/sys/unix"
 )
 

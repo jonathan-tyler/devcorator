@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
-	"github.com/jonathan-tyler/devcorator/internal/clitest"
+	"github.com/jonathan-tyler/devcorator/tests/clitest"
 )
 
 func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
