@@ -61,6 +61,8 @@ func (native NativeEnvironment) LaunchFresh(ctx context.Context, request core.Ap
 	}
 
 	native.freshLabel, native.freshEngine = label, native.enginePath()
+	native.watchStartupStops = request.OverlayProfileFolder != ""
+
 	up := []string{"up", "--id-label", label, "--docker-path", engine, "--docker-compose-path", compose}
 	environment.ExecOptions = []string{"--docker-path", request.DockerPath, "--docker-compose-path", request.DockerComposePath}
 	customized := request.OverlayProfileFolder != "" || len(request.AdditionalInputs) != 0 || request.AuthSecret != ""

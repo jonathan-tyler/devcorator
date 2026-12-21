@@ -16,7 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func runOwnedStartup(command *exec.Cmd) error {
+func runOwnedStartup(command *exec.Cmd, reportStop func()) error {
 	var mutex sync.Mutex
 	retired := false
 	cancel := command.Cancel
@@ -37,7 +37,7 @@ func runOwnedStartup(command *exec.Cmd) error {
 	}
 
 	group := command.Process.Pid
-	exitErr := observeStartupExit(group)
+	exitErr := observeStartupExit(group, reportStop)
 
 	mutex.Lock()
 	retired = true
@@ -53,16 +53,38 @@ func runOwnedStartup(command *exec.Cmd) error {
 	return errors.Join(command.Wait(), cleanupErr)
 }
 
-func observeStartupExit(pid int) error {
-	const waitPID = 1   // Linux waitid P_PID.
-	var info [16]uint64 // Linux siginfo_t is 128 bytes.
+func observeStartupExit(pid int, reportStop func()) error {
+	const (
+		waitPID      = 1 // Linux waitid P_PID.
+		childStopped = 5 // Linux siginfo_t CLD_STOPPED.
+	)
+
+	// Linux siginfo_t is 128 bytes, with si_code after the first two ints.
+	var info struct {
+		_    [2]int32
+		code int32
+		_    [29]int32
+	}
+
+	options := unix.WEXITED | unix.WNOWAIT
+
+	if reportStop != nil {
+		options |= unix.WSTOPPED
+	}
 
 	for {
 		_, _, result := syscall.Syscall6(unix.SYS_WAITID, waitPID, uintptr(pid),
-			uintptr(unsafe.Pointer(&info[0])), unix.WEXITED|unix.WNOWAIT, 0, 0)
+			uintptr(unsafe.Pointer(&info)), uintptr(options), 0, 0)
 
 		switch result {
 		case 0:
+			// Leave the stop untouched. Watch only for exit after reporting it.
+			if reportStop != nil && info.code == childStopped {
+				reportStop()
+				options &^= unix.WSTOPPED
+				continue
+			}
+
 			return nil
 		case syscall.EINTR:
 			continue

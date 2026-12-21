@@ -213,6 +213,21 @@ func freshNative(args []string, state, mode string) int {
 		id := strings.TrimSpace(string(output))
 
 		switch mode {
+		case "startup-hook-success", "startup-hook-failure", "startup-feature-hook":
+			if mode == "startup-feature-hook" {
+				fmt.Fprintln(os.Stderr, `{"type":"raw","level":3,"timestamp":1767323045000,"text":"\u001b[1mRunning the onCreateCommand from Feature 'synthetic'...\u001b[0m\r\n\r\n","channel":"postCreate"}`)
+			} else {
+				fmt.Fprint(os.Stderr, "[2026-01-02T03:04:05.000Z] Running the postCreateCommand from devcontainer.json...\r\n\r\n")
+			}
+
+			if code := readRunTerminal(state, "hook"); code != 0 {
+				return code
+			}
+
+			if mode == "startup-hook-failure" {
+				fmt.Fprintln(os.Stderr, "synthetic hook failed")
+				return 42
+			}
 		case "startup-tty-after-allocation":
 			return readRunTerminal(state, "hook")
 		case "startup-tty-failure":

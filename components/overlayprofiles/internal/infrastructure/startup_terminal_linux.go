@@ -12,13 +12,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func runStartupCommand(command *exec.Cmd) (err error) {
+func runStartupCommand(command *exec.Cmd, phase string) (err error) {
 	terminal := int(os.Stdin.Fd())
 	caller := syscall.Getpgrp()
 	foreground, queryErr := unix.IoctlGetInt(terminal, unix.TIOCGPGRP)
 
 	if queryErr != nil || foreground != caller {
-		return runOwnedStartup(command)
+		return runOwnedStartup(command, nil)
 	}
 
 	// The child sets its foreground group between fork and exec, before a
@@ -32,7 +32,15 @@ func runStartupCommand(command *exec.Cmd) (err error) {
 		}
 	}()
 
-	return runOwnedStartup(command)
+	var reportStop func()
+
+	if phase != "" && command.Stderr != nil {
+		diagnostics := &startupDiagnostics{output: command.Stderr, phase: phase}
+		command.Stderr = diagnostics
+		reportStop = diagnostics.reportStopped
+	}
+
+	return runOwnedStartup(command, reportStop)
 }
 
 func restoreStartupTerminal(terminal, caller int, child *os.Process) error {
@@ -50,11 +58,17 @@ func restoreStartupTerminal(terminal, caller int, child *os.Process) error {
 		}
 	}
 
+	return withSIGTTOUBlocked(func() error {
+		return unix.IoctlSetPointerInt(terminal, unix.TIOCSPGRP, caller)
+	})
+}
+
+// Keep wrapper terminal operations from stopping the caller after foreground
+// handoff. Do not change the process-wide disposition or child handling.
+func withSIGTTOUBlocked(operation func() error) (err error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	// The caller is now in the background. Block SIGTTOU only on this thread
-	// while taking the terminal back, without changing child signal handling.
 	const (
 		blockSignalMask = 0
 		setSignalMask   = 2
@@ -70,13 +84,14 @@ func restoreStartupTerminal(terminal, caller int, child *os.Process) error {
 		return errno
 	}
 
-	err = unix.IoctlSetPointerInt(terminal, unix.TIOCSPGRP, caller)
-	_, _, errno = syscall.RawSyscall6(syscall.SYS_RT_SIGPROCMASK, setSignalMask,
-		uintptr(unsafe.Pointer(&previous)), 0, unsafe.Sizeof(previous), 0, 0)
+	defer func() {
+		_, _, restoreErr := syscall.RawSyscall6(syscall.SYS_RT_SIGPROCMASK, setSignalMask,
+			uintptr(unsafe.Pointer(&previous)), 0, unsafe.Sizeof(previous), 0, 0)
 
-	if errno != 0 {
-		return errors.Join(err, errno)
-	}
+		if restoreErr != 0 {
+			err = errors.Join(err, restoreErr)
+		}
+	}()
 
-	return err
+	return operation()
 }

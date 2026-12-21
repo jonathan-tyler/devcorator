@@ -23,8 +23,10 @@ type NativeEnvironment struct {
 	Diagnostics io.Writer
 	Output      io.Writer
 	Engine      string
-	freshLabel  string
-	freshEngine string
+
+	freshLabel        string
+	freshEngine       string
+	watchStartupStops bool
 
 	replayEngine string
 	replaySince  string
@@ -139,7 +141,18 @@ func (native NativeEnvironment) command(ctx context.Context, program string, arg
 		command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGTERM) }
 		command.WaitDelay = 3 * time.Second
 
-		if err := runStartupCommand(command); err != nil {
+		var phase string
+
+		if native.watchStartupStops && program == "devcontainer" && len(args) != 0 {
+			switch args[0] {
+			case "up":
+				phase = "devcontainer up"
+			case "run-user-commands":
+				phase = "devcontainer run-user-commands"
+			}
+		}
+
+		if err := runStartupCommand(command, phase); err != nil {
 			return output.Bytes(), fmt.Errorf("%s failed: %w (see diagnostics)", program, err)
 		}
 
