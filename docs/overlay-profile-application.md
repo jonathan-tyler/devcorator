@@ -109,8 +109,8 @@ but `exec --mount-workspace-git-root child --help` leaves `child --help` opaque 
 requires native admission. A selector-looking inline native value, e.g.
 `--remote-env=--overlay=not-selected`, does not select an overlay profile.
 
-The adapter's boundary facts come from the tested `@devcontainers/cli` 0.93.0
-implementation (`dist/spec-node/devContainersSpecCLI.js` in the installed package):
+The adapter's boundary facts come from the Dev Container CLI implementation
+(`dist/spec-node/devContainersSpecCLI.js` in the installed package):
 command builders, including hidden booleans, and bundled yargs-parser token
 consumption. Dashed native boolean keys have camel-case aliases; explicit separate
 `true`/`false` values consume one token. Other long options consume a following
@@ -118,9 +118,9 @@ non-option or negative numeric token; the global `allow-cross-origin-auth-host`
 array has `nargs: 1`, not greedy consumption. Generic boolean negation is disabled;
 literal options such as `--no-cache` remain distinct boundary facts. Only those
 arity exceptions are retained, not native choices, defaults, validation or a
-fallback grammar. The tested pin remains
-`components/overlayprofiles/internal/core/devcontainer-cli-version.txt`; changing it requires
-rechecking these facts. Static provenance and controlled external-process tests
+fallback grammar. Recheck these facts when changing the
+[tested CLI pin](../components/overlayprofiles/internal/core/devcontainer-cli-version.txt).
+Static provenance and controlled external-process tests
 establish extraction behavior, not native acceptance or parity.
 Authoring subcommand grammars and native outcomes remain delegated to the CLI.
 
@@ -358,13 +358,13 @@ establish which image or customization you are using. Keep effective state while
 Failed creation/lifecycle retains effective state for diagnosis and does not report
 a partially configured container as a customized success.
 
-These identity rules follow the admitted CLI baseline's
+Upstream implementation references for these identity rules:
 [label lookup](https://github.com/devcontainers/cli/blob/v0.93.0/src/spec-node/utils.ts),
 [container selection/start/create](https://github.com/devcontainers/cli/blob/v0.93.0/src/spec-node/singleContainer.ts)
 and [command contracts](https://github.com/devcontainers/cli/blob/v0.93.0/src/spec-node/devContainersSpecCLI.ts).
 See the [configuration reference](https://containers.dev/implementors/json_reference/)
-for workspace, Feature and lifecycle properties. Recheck version-specific behavior
-when changing the admitted version.
+for workspace, Feature and lifecycle properties. The tagged links record the
+implementation inspected, not the current tested CLI pin.
 
 ### Command effects and shared workspace safety
 

@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$1" = --version ]; then
-  printf '0.93.0\n'
+  printf '%s\n' "${TEST_CLI_VERSION:?Set the fixture CLI version}"
   exit 0
 fi
 

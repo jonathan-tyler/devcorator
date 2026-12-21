@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 func TestPodmanStartEventSubscription(t *testing.T) {
@@ -70,7 +72,9 @@ func TestPodmanStartEventSubscription(t *testing.T) {
 
 			command := exec.Command(binary, args...)
 			command.Dir = workspace
-			command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home, "QUERY=" + scenario.query, "SUBSCRIPTION=" + subscription}
+			command.Env = []string{"PATH=" + bin, "HOME=" + home, "XDG_CONFIG_HOME=" + home,
+				"QUERY=" + scenario.query, "SUBSCRIPTION=" + subscription, "TEST_CLI_VERSION=" + overlayprofiles.SupportedDevContainerCLI()}
+
 			var stdout, stderr bytes.Buffer
 			command.Stdout, command.Stderr = &stdout, &stderr
 

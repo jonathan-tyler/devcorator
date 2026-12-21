@@ -25,6 +25,21 @@ func writeFile(t *testing.T, path, text string, mode os.FileMode) {
 	}
 }
 
+func installNativeTools(t *testing.T, bin string) {
+	t.Helper()
+	t.Setenv("TEST_CLI_VERSION", overlayprofiles.SupportedDevContainerCLI())
+
+	for _, tool := range []string{"podman", "devcontainer"} {
+		data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		writeFile(t, filepath.Join(bin, tool), string(data), 0700)
+	}
+}
+
 func TestOverlayProfileValidationPrecedesFacilities(t *testing.T) {
 	t.Setenv("PATH", "/nonexistent")
 
@@ -91,15 +106,7 @@ func TestNativeOverlayProfileDelegatesUntouchedMetadata(t *testing.T) {
 				t.Setenv("OVERLAY_PROFILE_TEST_EXISTING", "")
 				t.Setenv("OVERLAY_PROFILE_TEST_AUTH", "")
 
-				for _, tool := range []string{"podman", "devcontainer"} {
-					data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
-
-					if err != nil {
-						t.Fatal(err)
-					}
-
-					writeFile(t, filepath.Join(bin, tool), string(data), 0700)
-				}
+				installNativeTools(t, bin)
 
 				projectConfig := `{"image":"example.test/project:1"}`
 				profileConfig := `{"features":{}}`
@@ -250,15 +257,7 @@ func TestNativeOverlayProfileCreateAndReuse(t *testing.T) {
 	t.Setenv("OVERLAY_PROFILE_TEST_EXISTING", "")
 	t.Setenv("OVERLAY_PROFILE_TEST_AUTH", "")
 
-	for _, tool := range []string{"podman", "devcontainer"} {
-		data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
-
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		writeFile(t, filepath.Join(bin, tool), string(data), 0700)
-	}
+	installNativeTools(t, bin)
 
 	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer.json"), `{"image":"example.test/project@sha256:fixed","remoteUser":"nonroot","postStartCommand":"echo ready","features":{"./ordered":{},"./support":{}}}`, 0600)
 	writeFile(t, filepath.Join(workspace, ".devcontainer", "devcontainer-lock.json"), `{"features":{}}`, 0600)
@@ -433,15 +432,7 @@ func TestNativeStartupOptionsRemainScalar(t *testing.T) {
 			t.Setenv("OVERLAY_PROFILE_TEST_ARGUMENTS", arguments)
 			t.Setenv("TMPDIR", t.TempDir())
 
-			for _, tool := range []string{"podman", "devcontainer"} {
-				data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
-
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				writeFile(t, filepath.Join(bin, tool), string(data), 0700)
-			}
+			installNativeTools(t, bin)
 
 			writeFile(t, filepath.Join(workspace, ".devcontainer.json"), `{"image":"example.test/project:1"}`, 0600)
 			writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{}}`, 0600)

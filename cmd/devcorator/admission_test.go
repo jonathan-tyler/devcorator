@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
+	"github.com/jonathan-tyler/devcorator/internal/clitest"
 )
 
 func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
@@ -19,15 +22,19 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
 
+	pin := overlayprofiles.SupportedDevContainerCLI()
+	older, newer, _ := clitest.ReleaseNeighbors(t, pin)
+	const probe = "#!/bin/sh\nprintf '%s\\n' \"$PROBE_VERSION\"\n"
+
 	for _, scenario := range []struct {
 		name, script, observed string
 		mode                   os.FileMode
 	}{
 		{name: "missing"},
-		{name: "unreadable", script: "#!/bin/sh\nprintf '0.93.0\\n'\n", mode: 0600},
+		{name: "unreadable", script: probe, mode: 0600},
 		{name: "empty", script: "#!/bin/sh\nexit 0\n", mode: 0700},
 		{name: "malformed", script: "#!/bin/sh\nprintf 'not-a-version\\n'\n", observed: "not-a-version", mode: 0700},
-		{name: "failed probe", script: "#!/bin/sh\nprintf '0.93.0\\n'\nexit 37\n", observed: "0.93.0", mode: 0700},
+		{name: "failed probe", script: probe + "exit 37\n", observed: pin, mode: 0700},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			workspace, profile, bin, temporary := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
@@ -52,7 +59,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 			for _, operation := range [][]string{{"up", "--workspace-folder", workspace, "--overlay", profile}, {"run", "--", "true"}, {"build"}, {"exec", "printf", "hello"}, {"features", "info", "example.test/features/proof:1"}, {"templates", "apply", "--template-id", "example.test/template:1"}, {"read-configuration"}, {"set-up"}, {"run-user-commands"}, {"outdated"}, {"upgrade"}} {
 				command := exec.Command(binary, operation...)
 				command.Dir = workspace
-				command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "TMPDIR=" + temporary, "DELEGATION_MARKER=" + mutation}
+				command.Env = []string{"PATH=" + bin, "HOME=" + workspace, "TMPDIR=" + temporary, "DELEGATION_MARKER=" + mutation, "PROBE_VERSION=" + pin}
 				output, err := command.CombinedOutput()
 				exit, ok := err.(*exec.ExitError)
 
@@ -60,7 +67,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 					t.Fatalf("%q: expected actionable rejection: %v %s", operation, err, output)
 				}
 
-				for _, diagnostic := range []string{"observed \"" + scenario.observed + "\"", "@devcontainers/cli@0.93.0", "PATH", "devcontainer --version"} {
+				for _, diagnostic := range []string{"observed \"" + scenario.observed + "\"", "@devcontainers/cli@" + pin, "PATH", "devcontainer --version"} {
 					if !strings.Contains(string(output), diagnostic) {
 						t.Errorf("%q: missing %q in %s", operation, diagnostic, output)
 					}
@@ -79,13 +86,16 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 		})
 	}
 
-	for _, scenario := range []struct{ name, version, operation string }{
-		{"lower", "0.92.0", "features"},
-		{"tested", "0.93.0", "features"},
-		{"higher on up", "0.94.0", "up"},
+	for _, scenario := range []struct {
+		name, version, operation string
+		wantWarning              bool
+	}{
+		{"lower", older, "features", true},
+		{"tested", pin, "features", false},
+		{"higher on up", newer, "up", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			checkAdmissionTiming(t, binary, scenario.version, scenario.operation)
+			checkAdmissionTiming(t, binary, pin, scenario.version, scenario.operation, scenario.wantWarning)
 		})
 	}
 
@@ -94,7 +104,7 @@ func TestNativeAdmissionOutsideSourceCheckout(t *testing.T) {
 	})
 }
 
-func checkAdmissionTiming(t *testing.T, binary, version, operation string) {
+func checkAdmissionTiming(t *testing.T, binary, pin, version, operation string, wantWarning bool) {
 	t.Helper()
 	workspace, bin := t.TempDir(), t.TempDir()
 	args := []string{"features", "info", "reference with spaces", "--native-opt=a b"}
@@ -165,7 +175,7 @@ exit 37
 	t.Logf("version=%s warning=%s delegation=%s exit=%d stdout=%q stderr=%q",
 		version, warningAt, delegatedAt, exit.ExitCode(), output.String(), lines)
 
-	if version == "0.93.0" {
+	if !wantWarning {
 		if warningAt != 0 || delegatedAt >= 2500*time.Millisecond || len(lines) != 1 {
 			t.Fatalf("tested CLI warned or paused: delegation at %s, stderr %q", delegatedAt, lines)
 		}
@@ -179,7 +189,7 @@ exit 37
 		t.Fatalf("expected early warning and one three-second wait; warning at %s, delegation at %s", warningAt, delegatedAt)
 	}
 
-	if len(lines) != 2 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], "0.93.0") || !strings.Contains(lines[0], "will continue") {
+	if len(lines) != 2 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], pin) || !strings.Contains(lines[0], "will continue") {
 		t.Fatalf("expected one warning naming both CLI versions before native diagnostics, got %q", lines)
 	}
 }

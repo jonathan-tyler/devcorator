@@ -43,7 +43,7 @@ Use Devcorator to:
 1. **Reuse a set of Features**\
    Save your Feature selections and options in one overlay profile and use it across compatible projects.
 2. **Use local Features without adding them to the repo**\
-   The Dev Container CLI resolves local Feature paths relative to the selected configuration file’s directory and checks that the resulting path stays within the workspace’s `.devcontainer/` tree.[^1] Devcorator lets you keep those Features in your overlay without editing the project’s Dev Container configuration.
+   The Dev Container CLI resolves local Feature paths relative to the selected configuration file’s directory. The Feature source must be in a subfolder of the workspace-root `.devcontainer/` directory.[^1] Devcorator lets you keep those Features in your overlay without editing the project’s Dev Container configuration.
 3. **Configure bind mounts alongside Features**\
    The Feature metadata schema[^2] accepts only `source`, `target`, and `type` in mount entries.[^3] Use a mount string in your overlay for options such as `readonly`.
 
@@ -134,6 +134,6 @@ Pass the overlay directory, not the `devcontainer.json` file, to `--overlay`.
 
 Footnotes:
 
-[^1]: [Dev Container CLI v0.91.0: local Feature paths](https://github.com/devcontainers/cli/blob/v0.91.0/src/spec-configuration/containerFeaturesConfiguration.ts)
+[^1]: [Dev Container Feature distribution: locally referenced Features](https://containers.dev/implementors/features-distribution/#addendum-locally-referenced)
 [^2]: [Dev Container Feature metadata schema](https://github.com/devcontainers/spec/blob/main/schemas/devContainerFeature.schema.json)
 [^3]: [Dev Containers spec issue #781: mount options in Features](https://github.com/devcontainers/spec/issues/781)

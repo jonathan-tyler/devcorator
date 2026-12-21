@@ -109,15 +109,7 @@ func TestOverlayProfileMountReuseDoesNotRestageOrRetrofit(t *testing.T) {
 	t.Setenv("OVERLAY_PROFILE_TEST_EXISTING", "")
 	t.Setenv("OVERLAY_PROFILE_TEST_AUTH", "")
 
-	for _, tool := range []string{"podman", "devcontainer"} {
-		data, err := os.ReadFile(filepath.Join("tests", "fixtures", "native-tools", tool))
-
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		writeFile(t, filepath.Join(bin, tool), string(data), 0700)
-	}
+	installNativeTools(t, bin)
 
 	writeFile(t, filepath.Join(workspace, ".devcontainer.json"), `{"image":"synthetic","workspaceFolder":"/project"}`, 0600)
 	writeFile(t, filepath.Join(profile, "devcontainer.json"), `{"features":{},"mounts":["type=bind,source=/synthetic/old,target=/data,readonly"]}`, 0600)

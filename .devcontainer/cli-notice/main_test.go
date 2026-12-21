@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
+	"github.com/jonathan-tyler/devcorator/internal/clitest"
 )
 
 type officialMetadata struct {
@@ -32,19 +35,24 @@ func (metadata officialMetadata) RoundTrip(request *http.Request) (*http.Respons
 }
 
 func TestDevelopmentStartNotice(t *testing.T) {
+	pin := overlayprofiles.SupportedDevContainerCLI()
+	older, newer, nextMajor := clitest.ReleaseNeighbors(t, pin)
+	release, _, _ := strings.Cut(pin, "+")
+
 	for _, scenario := range []struct {
-		name, body string
-		code       int
-		delay      time.Duration
-		want       bool
+		name, version, body string
+		code                int
+		delay               time.Duration
+		want                bool
 	}{
-		{name: "newer stable", body: `{"name":"@devcontainers/cli","version":"0.94.0"}`, want: true},
-		{name: "new major", body: `{"name":"@devcontainers/cli","version":"1.0.0"}`, want: true},
-		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.93.0"}`},
-		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.92.0"}`},
-		{name: "prerelease", body: `{"name":"@devcontainers/cli","version":"1.0.0-rc.1"}`},
-		{name: "build metadata", body: `{"name":"@devcontainers/cli","version":"0.94.0+test"}`, want: true},
-		{name: "wrong package", body: `{"name":"other","version":"1.0.0"}`},
+		{name: "newer stable", version: newer, want: true},
+		{name: "new major", version: nextMajor, want: true},
+		{name: "equal", version: pin},
+		{name: "older", version: older},
+		{name: "prerelease", version: nextMajor + "-rc.1"},
+		{name: "newer with build metadata", version: newer + "+test", want: true},
+		{name: "equal with build metadata", version: release + "+test"},
+		{name: "wrong package", body: fmt.Sprintf(`{"name":"other","version":%q}`, newer)},
 		{name: "malformed", body: `{"version":`},
 		{name: "invalid version", body: `{"name":"@devcontainers/cli","version":"01.91.0"}`},
 		{name: "oversized", body: strings.Repeat(" ", 65537)},
@@ -53,6 +61,12 @@ func TestDevelopmentStartNotice(t *testing.T) {
 		{name: "timeout", delay: 100 * time.Millisecond},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			body := scenario.body
+
+			if scenario.version != "" {
+				body = fmt.Sprintf(`{"name":"@devcontainers/cli","version":%q}`, scenario.version)
+			}
+
 			requests := 0
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				requests++
@@ -62,7 +76,7 @@ func TestDevelopmentStartNotice(t *testing.T) {
 					writer.WriteHeader(scenario.code)
 				}
 
-				fmt.Fprint(writer, scenario.body)
+				fmt.Fprint(writer, body)
 			}))
 
 			defer server.Close()
@@ -81,22 +95,30 @@ func TestDevelopmentStartNotice(t *testing.T) {
 				t.Fatalf("same start looked up metadata %d times", requests)
 			}
 
-			if scenario.want != strings.Contains(output.String(), "pinned 0.93.0; newer stable") {
-				t.Fatalf("notice wanted=%v, got %q", scenario.want, output.String())
+			if !scenario.want {
+				if output.Len() != 0 {
+					t.Fatalf("unexpected notice: %q", output.String())
+				}
+
+				return
 			}
 
-			if strings.Count(output.String(), "availability:") > 1 {
-				t.Fatalf("duplicate notice: %s", output.String())
+			want := fmt.Sprintf("pinned %s; newer stable %s is available", pin, scenario.version)
+
+			if strings.Count(output.String(), "availability:") != 1 || !strings.Contains(output.String(), want) {
+				t.Fatalf("expected one notice containing %q, got %q", want, output.String())
 			}
 		})
 	}
 }
 
 func TestRestartAllowsAnotherNotice(t *testing.T) {
+	pin := overlayprofiles.SupportedDevContainerCLI()
+	_, newer, _ := clitest.ReleaseNeighbors(t, pin)
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
-		fmt.Fprint(writer, `{"name":"@devcontainers/cli","version":"0.94.0"}`)
+		fmt.Fprintf(writer, `{"name":"@devcontainers/cli","version":%q}`, newer)
 	}))
 
 	defer server.Close()
@@ -106,7 +128,9 @@ func TestRestartAllowsAnotherNotice(t *testing.T) {
 	notice(client, state, "first-start", &output)
 	notice(client, state, "second-start", &output)
 
-	if requests != 2 || strings.Count(output.String(), "availability:") != 2 {
+	want := fmt.Sprintf("pinned %s; newer stable %s is available", pin, newer)
+
+	if requests != 2 || strings.Count(output.String(), "availability:") != 2 || strings.Count(output.String(), want) != 2 {
 		t.Fatalf("restart did not make one new notice: requests=%d output=%s", requests, output.String())
 	}
 }

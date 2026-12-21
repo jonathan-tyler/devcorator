@@ -19,6 +19,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
+	"github.com/jonathan-tyler/devcorator/internal/clitest"
 	"golang.org/x/sys/unix"
 )
 
@@ -150,7 +151,7 @@ func freshNative(args []string, state, mode string) int {
 		return 37
 	case "--version":
 		if mode == "untested-cli" {
-			fmt.Println("0.0.1")
+			fmt.Println(os.Getenv("TEST_CLI_VERSION"))
 		} else {
 			fmt.Println(overlayprofiles.SupportedDevContainerCLI())
 		}
@@ -776,14 +777,18 @@ func TestRunSelectionAndTerminals(t *testing.T) {
 	}
 
 	t.Run("untested native version", func(t *testing.T) {
+		pin := overlayprofiles.SupportedDevContainerCLI()
+		older, _, _ := clitest.ReleaseNeighbors(t, pin)
 		command, state := freshProcess(t, binary, "untested-cli", "--", "tool")
+
+		command.Env = append(command.Env, "TEST_CLI_VERSION="+older)
 		var stdout, stderr bytes.Buffer
 		command.Stdout, command.Stderr = &stdout, &stderr
 		err := command.Run()
 		requireFreshStatus(t, err, 0, stderr.Bytes())
 
 		if stdout.String() != "child stdout\n" || strings.Count(stderr.String(), "Warning:") != 1 ||
-			!strings.Contains(stderr.String(), "0.0.1") || !strings.Contains(stderr.String(), "0.93.0") {
+			!strings.Contains(stderr.String(), older) || !strings.Contains(stderr.String(), pin) {
 			t.Fatalf("stdout=%q stderr=%q", &stdout, &stderr)
 		}
 

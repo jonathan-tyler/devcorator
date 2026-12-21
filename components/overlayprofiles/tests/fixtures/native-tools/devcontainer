@@ -1,6 +1,6 @@
 #!/bin/sh
 case "$1" in
-  --version) printf '0.92.0\n' ;;
+  --version) printf '%s\n' "${TEST_CLI_VERSION:?Set the fixture CLI version}" ;;
   up)
     if [ -n "${OVERLAY_PROFILE_TEST_ARGUMENTS:-}" ]; then
       printf '%s\n' "$@" > "$OVERLAY_PROFILE_TEST_ARGUMENTS" || exit "$?"

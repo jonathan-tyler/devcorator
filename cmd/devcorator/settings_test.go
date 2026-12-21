@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
 )
 
 func TestAuthSettingsSelection(t *testing.T) {
@@ -86,7 +88,7 @@ func TestAuthSettingsSelection(t *testing.T) {
 
 			write(filepath.Join(profile, "devcontainer.json"), `{"features":{}}`, 0600)
 			write(filepath.Join(workspace, ".devcontainer.json"), `{"image":"example.test/project:1"}`, 0600)
-			write(filepath.Join(bin, "devcontainer"), "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '0.93.0\\n'; exit 0; fi\nprintf 'unexpected launch' >&2\nexit 99\n", 0700)
+			write(filepath.Join(bin, "devcontainer"), "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' \"$TEST_CLI_VERSION\"; exit 0; fi\nprintf 'unexpected launch' >&2\nexit 99\n", 0700)
 			write(filepath.Join(bin, "podman"), `#!/bin/sh
 case "$1" in
   info) printf 'true amd64\n' ;;
@@ -98,7 +100,7 @@ esac
 
 			args := []string{"up", "--workspace-folder", workspace, "--config", filepath.Join(workspace, ".devcontainer.json"), "--overlay", profile}
 			command := exec.Command(binary, args...)
-			command.Env = []string{"HOME=" + home, "PATH=" + bin}
+			command.Env = []string{"HOME=" + home, "PATH=" + bin, "TEST_CLI_VERSION=" + overlayprofiles.SupportedDevContainerCLI()}
 
 			if !scenario.unsetXDG {
 				command.Env = append(command.Env, "XDG_CONFIG_HOME="+xdg)

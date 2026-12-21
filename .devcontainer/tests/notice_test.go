@@ -22,6 +22,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jonathan-tyler/devcorator/components/overlayprofiles"
+	"github.com/jonathan-tyler/devcorator/internal/clitest"
 )
 
 func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
@@ -51,23 +54,32 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	pin := overlayprofiles.SupportedDevContainerCLI()
+	older, newer, _ := clitest.ReleaseNeighbors(t, pin)
+
 	for _, scenario := range []struct {
-		name, body string
-		code       int
-		delay      time.Duration
-		want       bool
-		offline    bool
+		name, version, body string
+		code                int
+		delay               time.Duration
+		want                bool
+		offline             bool
 	}{
-		{name: "newer stable", body: `{"name":"@devcontainers/cli","version":"0.94.0"}`, want: true},
-		{name: "equal", body: `{"name":"@devcontainers/cli","version":"0.93.0"}`},
-		{name: "older", body: `{"name":"@devcontainers/cli","version":"0.92.0"}`},
-		{name: "prerelease", body: `{"name":"@devcontainers/cli","version":"0.94.0-rc.1"}`},
+		{name: "newer stable", version: newer, want: true},
+		{name: "equal", version: pin},
+		{name: "older", version: older},
+		{name: "prerelease", version: newer + "-rc.1"},
 		{name: "malformed", body: `{"version":`},
 		{name: "rate limited", code: 429},
 		{name: "timeout", delay: 4 * time.Second},
 		{name: "offline", offline: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
+			body := scenario.body
+
+			if scenario.version != "" {
+				body = fmt.Sprintf(`{"name":"@devcontainers/cli","version":%q}`, scenario.version)
+			}
+
 			var requests atomic.Int32
 			proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				if request.Method != http.MethodConnect || request.Host != "registry.npmjs.org:443" {
@@ -111,7 +123,7 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 				response := &http.Response{
 					StatusCode: code, ProtoMajor: 1, ProtoMinor: 1,
 					Header: http.Header{"Content-Type": {"application/json"}},
-					Body:   io.NopCloser(strings.NewReader(scenario.body)), ContentLength: int64(len(scenario.body)),
+					Body:   io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)),
 				}
 
 				_ = response.Write(secure)
@@ -167,10 +179,20 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 					t.Fatalf("readiness failed/unbounded: %v %s", err, output.String())
 				}
 
-				want := scenario.want && attempt == 0
+				wantCount := 0
 
-				if got := strings.Contains(output.String(), "pinned 0.93.0; newer stable 0.94.0"); got != want {
-					t.Fatalf("notice wanted=%v, got %s", want, output.String())
+				if scenario.want && attempt == 0 {
+					wantCount = 1
+				}
+
+				if got := strings.Count(output.String(), "Dev Container CLI availability:"); got != wantCount {
+					t.Fatalf("wanted %d availability notices, got %s", wantCount, output.String())
+				}
+
+				wantNotice := fmt.Sprintf("pinned %s; newer stable %s is available", pin, scenario.version)
+
+				if wantCount == 1 && !strings.Contains(output.String(), wantNotice) {
+					t.Fatalf("expected notice containing %q, got %s", wantNotice, output.String())
 				}
 
 				t.Logf("attempt=%d elapsed=%s optional-phase=%s output=%s", attempt, time.Since(started), time.Since(readyAt), output.String())
@@ -180,8 +202,8 @@ func TestReadinessWithControlledOfficialMetadata(t *testing.T) {
 				t.Fatalf("wanted one lookup per actual PID 1 start, got %d", requests.Load())
 			}
 
-			if installed := command(t, "devcontainer", "--version"); installed != "0.93.0" {
-				t.Fatalf("notice changed installed baseline: %s", installed)
+			if installed := command(t, "devcontainer", "--version"); installed != pin {
+				t.Fatalf("notice changed installed baseline: got %q, want %q", installed, pin)
 			}
 		})
 	}
