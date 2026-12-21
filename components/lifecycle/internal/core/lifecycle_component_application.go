@@ -27,8 +27,10 @@ type Selectors struct {
 	ContainerID, WorkspaceFolder, ConfigFile string
 }
 
+const WorkspaceLabel = "devcontainer.local_folder"
+
 type Runtime interface {
-	IDs(context.Context) ([]string, error)
+	WorkspaceContainers(context.Context) ([]Container, error)
 	RunIDs(context.Context, string) ([]string, error)
 	Inspect(context.Context, string) (Container, error)
 	Stop(context.Context, string) error
@@ -49,7 +51,7 @@ func verifiedPath(value string) string {
 
 func identify(record Container) (Target, error) {
 	target := Target{ID: record.ID, Name: record.Name, State: record.State}
-	target.WorkspaceFolder = verifiedPath(record.Labels["devcontainer.local_folder"])
+	target.WorkspaceFolder = verifiedPath(record.Labels[WorkspaceLabel])
 
 	if target.ID == "" || strings.HasPrefix(target.ID, "-") || strings.ContainsAny(target.ID, " \t\r\n") || target.WorkspaceFolder == "" {
 		return target, fmt.Errorf("container %q lacks verified primary workspace identity", record.ID)
@@ -142,32 +144,34 @@ func (app LifecycleComponentApplication) candidates(ctx context.Context, selecto
 	return targets, nil
 }
 
+func (app LifecycleComponentApplication) inventoryRecords(ctx context.Context, id string) ([]Container, error) {
+	if id == "" {
+		return app.Runtime.WorkspaceContainers(ctx)
+	}
+
+	record, err := app.Runtime.Inspect(ctx, id)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if record.ID != id {
+		return nil, fmt.Errorf("inspect returned a different ID for %q; supply the exact full container ID", id)
+	}
+
+	return []Container{record}, nil
+}
+
 func (app LifecycleComponentApplication) inventory(ctx context.Context, selectors Selectors, action string, all bool) ([]Target, error) {
-	ids := []string{selectors.ContainerID}
+	records, err := app.inventoryRecords(ctx, selectors.ContainerID)
 
-	if selectors.ContainerID == "" {
-		var err error
-		ids, err = app.Runtime.IDs(ctx)
-
-		if err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
 	}
 
 	targets := []Target{}
-	seen := map[string]bool{}
 
-	for _, id := range ids {
-		record, err := app.Runtime.Inspect(ctx, id)
-
-		if err != nil {
-			return nil, err
-		}
-
-		if record.ID != id {
-			return nil, fmt.Errorf("inspect returned a different ID for %q; supply the exact full container ID", id)
-		}
-
+	for _, record := range records {
 		target, err := identify(record)
 
 		if err != nil {
@@ -179,11 +183,10 @@ func (app LifecycleComponentApplication) inventory(ctx context.Context, selector
 		}
 
 		if !matches(target, selectors) || (!all && target.State != "running") ||
-			(action != "" && !eligible(target, action, selectors.ContainerID != "")) || seen[target.ID] {
+			(action != "" && !eligible(target, action, selectors.ContainerID != "")) {
 			continue
 		}
 
-		seen[target.ID] = true
 		targets = append(targets, target)
 	}
 
