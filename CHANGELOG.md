@@ -3,18 +3,12 @@
 This file records notable changes to Devcorator and follows the
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
-## Unreleased
+## [Unreleased]
 
-### Changed
+## [0.1.0] - 2026-12-20
 
-- Commands that use the Dev Container CLI warn once about a version other than
-  the tested `0.92.0`, then continue automatically after three seconds.
-  Other versions are best effort; install `0.92.0` for the supported baseline.
-
-## 0.1.0
-
-Devcorator uses rootless Podman. Commands that invoke the Dev Container CLI
-require exactly `@devcontainers/cli` `0.92.0` and reject other versions.
+Devcorator uses rootless Podman. The tested and supported version of
+`@devcontainers/cli` is `0.92.0`.
 
 ### Added
 
@@ -29,6 +23,12 @@ require exactly `@devcontainers/cli` `0.92.0` and reject other versions.
   and `down` without invoking the Dev Container CLI.
 - Manage a local loopback registry for Dev Container Features with
   `devcorator registry`. Stopping the registry preserves its published data.
+
+### Changed
+
+- Commands that invoke another usable Dev Container CLI version warn once on
+  stderr, wait three seconds, then proceed automatically without prompting.
+  Other versions are best effort and are not officially supported.
 
 ### Fixed
 
@@ -61,3 +61,5 @@ require exactly `@devcontainers/cli` `0.92.0` and reject other versions.
   `devcorator registry`. Stopping the registry preserves its published data.
 
 [0.1.0-rc.1]: https://github.com/jonathan-tyler/devcorator/releases/tag/v0.1.0-rc.1
+[Unreleased]: https://github.com/jonathan-tyler/devcorator/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jonathan-tyler/devcorator/releases/tag/v0.1.0
